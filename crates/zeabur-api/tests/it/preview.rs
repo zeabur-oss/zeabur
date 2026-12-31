@@ -8,7 +8,7 @@ mod tests {
 
     use serde_json::{Value, json};
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
-    use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod, ResourceQuota};
+    use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ResourceQuota};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource};
 
@@ -55,7 +55,6 @@ mod tests {
                 NamespaceObjects {
                     namespace: "shop".to_owned(),
                     deployments: vec![web],
-                    pods: pods("web", 1, &json!({"cpu": "200m", "memory": "128Mi"})),
                     ..NamespaceObjects::default()
                 },
             )]),
@@ -119,51 +118,18 @@ mod tests {
         );
     }
 
-    /// `count` running pods of the Deployment `name`, each with `asks` as its requests.
-    fn pods(name: &str, count: usize, asks: &Value) -> Vec<Pod> {
-        let pod = |i: usize| {
-            json!({
-                "metadata": {"name": format!("{name}-abc-{i}"), "namespace": "shop",
-                    "labels": {"pod-template-hash": "abc"},
-                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
-                        "name": format!("{name}-abc"), "uid": "o", "controller": true}]},
-                "spec": {"containers": [{"name": "app", "resources": {"requests": asks}}]},
-                "status": {"phase": "Running"}
-            })
-        };
-        (0..count)
-            .map(|i| serde_json::from_value(pod(i)).unwrap())
-            .collect()
-    }
-
-    /// `web` runs three pods of 200m and `api` one of 200m. The quota `compute` is full with these
-    /// four; `roomy` is not.
-    fn full() -> MemoryCluster {
+    /// `web` runs three pods of 200m and `api` one, and `compute` allows `hard` of CPU.
+    fn two_services(hard: &str) -> MemoryCluster {
         let cluster = cluster("800m");
-        let asks = json!({"cpu": "200m", "memory": "128Mi"});
         cluster.update(|s| {
-            let shop = s.objects.get_mut("shop").unwrap();
-            let mut api = shop.deployments[0].clone();
+            let deployments = &mut s.objects.get_mut("shop").unwrap().deployments;
+            let mut api = deployments[0].clone();
             api.metadata.name = Some("api".to_owned());
-            shop.deployments[0].spec.as_mut().unwrap().replicas = Some(3);
-            shop.deployments.push(api);
-            shop.pods = [pods("web", 3, &asks), pods("api", 1, &asks)].concat();
-            let quota = |name: &str, hard: Value, used: Value| {
-                serde_json::from_value(json!({"metadata": {"name": name, "namespace": "shop"},
-                    "status": {"hard": hard, "used": used}}))
-                .unwrap()
-            };
-            s.resource_quotas.insert(
-                "shop".to_owned(),
-                vec![
-                    quota("roomy", json!({"pods": "50"}), json!({"pods": "4"})),
-                    quota(
-                        "compute",
-                        json!({"requests.cpu": "800m"}),
-                        json!({"requests.cpu": "800m"}),
-                    ),
-                ],
-            );
+            deployments[0].spec.as_mut().unwrap().replicas = Some(3);
+            deployments.push(api);
+            let quota = &mut s.resource_quotas.get_mut("shop").unwrap()[0];
+            quota.status.as_mut().unwrap().hard =
+                serde_json::from_value(json!({"requests.cpu": hard})).unwrap();
         });
         cluster
     }
@@ -190,253 +156,27 @@ mod tests {
                "requests": {"cpu": cpu}})
     }
 
-    /// Two pods go and two come: the quota that is full before is full after.
+    /// The pods that the plan removes can still run when the new ones start.
     #[tokio::test]
-    async fn pods_that_the_plan_removes_make_room_for_those_it_adds() {
-        let gone = json!({"op": "delete", "name": "web",
-            "resource": {"group": "apps", "version": "v1", "resource": "deployments"},
-            "resourceVersion": "41"});
-        for changes in [
-            json!([scaled("web", 1), scaled("api", 3)]),
-            json!([scaled("api", 3), scaled("web", 1)]),
-            json!([scaled("api", 4), gone]),
-            json!([scaled("api", 2), asks("web", "100m")]),
-        ] {
-            let cluster = full();
-            refuses_pod(&cluster, "api", 403, "Forbidden", NO_ROOM);
-            preview(&cluster, changes).await;
-        }
-    }
-
-    /// One pod goes and two come: the refusal is at the workload that grows, wherever it is in the
-    /// plan, and names the quota that is full.
-    #[tokio::test]
-    async fn a_refusal_is_at_the_change_that_adds_more_than_the_plan_removes() {
+    async fn a_full_quota_refuses_new_pods_whatever_else_the_plan_frees() {
         for (changes, at) in [
-            (json!([scaled("web", 2), scaled("api", 3)]), 1),
-            (json!([scaled("api", 3), scaled("web", 2)]), 0),
-            (json!([asks("web", "150m"), scaled("api", 3)]), 1),
+            (json!([scaled("web", 1), scaled("api", 2)]), 1),
+            (json!([scaled("api", 2), scaled("web", 1)]), 0),
+            (json!([asks("web", "100m"), scaled("api", 2)]), 1),
+            (json!([asks("api", "100m"), scaled("api", 2)]), 1),
         ] {
-            let cluster = full();
+            let cluster = two_services("800m");
             refuses_pod(&cluster, "api", 403, "Forbidden", NO_ROOM);
             let problem = refused(&cluster, changes).await;
             assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
             assert_eq!(problem["at"]["change"], at, "{problem}");
-            assert_eq!(
-                problem["why"]["params"],
-                json!({"quota": "compute", "resource": "requests.cpu", "hard": "800m",
-                       "used": "800m"})
-            );
         }
     }
 
-    /// `web` and `api` have one pod each, with 200m that a `LimitRange` gave it, and the quota
-    /// `compute` is full with the two. The template of `web` has `containers` more, and `web`
-    /// `replicas`.
-    fn defaulted(web: &Value, replicas: i32) -> MemoryCluster {
-        let cluster = cluster("400m");
-        let asks = json!({"cpu": "200m", "memory": "128Mi"});
-        let running = usize::try_from(replicas).unwrap();
-        cluster.update(|s| {
-            let shop = s.objects.get_mut("shop").unwrap();
-            let mut api = shop.deployments[0].clone();
-            api.metadata.name = Some("api".to_owned());
-            let template = |d: &mut Deployment, resources: &Value| {
-                let spec = d.spec.as_mut().unwrap().template.spec.as_mut().unwrap();
-                spec.containers[0].resources = serde_json::from_value(resources.clone()).unwrap();
-            };
-            template(&mut api, &json!({"requests": {"memory": "128Mi"}}));
-            template(&mut shop.deployments[0], web);
-            shop.deployments[0].spec.as_mut().unwrap().replicas = Some(replicas);
-            shop.deployments.push(api);
-            shop.pods = [pods("web", running, &asks), pods("api", 1, &asks)].concat();
-            let quota = json!({"metadata": {"name": "compute", "namespace": "shop"},
-                "status": {"hard": {"requests.cpu": "400m"}, "used": {"requests.cpu": "400m"}}});
-            s.resource_quotas.insert(
-                "shop".to_owned(),
-                vec![serde_json::from_value(quota).unwrap()],
-            );
-        });
-        for name in ["web", "api"] {
-            let message = NO_ROOM.replace("800m", "400m");
-            refuses_pod(&cluster, name, 403, "Forbidden", &message);
-        }
-        cluster
-    }
-
-    fn requests(name: &str, requests: &Value) -> Value {
-        json!({"op": "resources", "workload": {"kind": "Deployment", "name": name},
-               "requests": requests})
-    }
-
-    /// The new pods of `web` get the CPU of the `LimitRange` again, so they free none.
-    #[tokio::test]
-    async fn an_amount_that_the_template_leaves_out_makes_no_room() {
-        let cluster = defaulted(&json!({"requests": {"memory": "128Mi"}}), 1);
-        let changes = json!([
-            requests("web", &json!({"memory": "64Mi"})),
-            scaled("api", 2)
-        ]);
-        let problem = refused(&cluster, changes).await;
-        assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
-        assert_eq!(problem["at"]["change"], 1, "{problem}");
-    }
-
-    /// A limit without a request is the request too.
-    #[tokio::test]
-    async fn an_amount_that_the_template_states_makes_room() {
-        let api = requests("api", &json!({"cpu": "300m"}));
-        let cluster = defaulted(&json!({"requests": {"memory": "128Mi"}}), 1);
-        let web = requests("web", &json!({"cpu": "100m"}));
-        preview(&cluster, json!([web, api])).await;
-
-        let cluster = defaulted(&json!({"limits": {"cpu": "200m"}}), 1);
-        let web = json!({"op": "resources", "workload": {"kind": "Deployment", "name": "web"},
-                         "limits": {"cpu": "100m"}});
-        preview(&cluster, json!([web, api])).await;
-        let more = requests("api", &json!({"cpu": "350m"}));
-        assert_eq!(
-            refused(&cluster, json!([web, more])).await["at"]["change"],
-            1
-        );
-    }
-
-    /// The first pod of `web` would get its CPU from the `LimitRange`.
-    #[tokio::test]
-    async fn a_refusal_stands_for_a_first_pod_that_leaves_out_an_amount() {
-        let cluster = defaulted(&json!({}), 0);
-        let api = requests("api", &json!({"cpu": "150m"}));
-        let problem = refused(&cluster, json!([api, scaled("web", 1)])).await;
-        assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
-        assert_eq!(problem["at"]["change"], 1, "{problem}");
-    }
-
-    /// The replicas stay, so the full quota does not stop a smaller reservation.
-    #[tokio::test]
-    async fn a_smaller_request_is_allowed_beside_an_amount_that_is_not_known() {
-        let cluster = defaulted(&json!({"requests": {"memory": "128Mi"}}), 1);
-        let smaller = json!([requests("web", &json!({"memory": "64Mi"}))]);
-        preview(&cluster, smaller).await;
-
-        let cluster = defaulted(&json!({"requests": {"cpu": "200m"}}), 1);
-        with_runtime_class(&cluster);
-        preview(&cluster, json!([asks("web", "100m")])).await;
-    }
-
-    /// The memory of the new pod comes from the `LimitRange`, and its CPU is more than before or
-    /// was not stated.
-    #[tokio::test]
-    async fn a_refusal_stands_for_a_larger_request_beside_an_amount_that_is_left_out() {
-        for (before, cpu) in [
-            (json!({"requests": {"cpu": "200m"}}), "300m"),
-            (json!({}), "300m"),
-        ] {
-            let cluster = defaulted(&before, 1);
-            cluster.update(|s| {
-                let mut memory = read_quota(&json!([]), "requests.memory", "1Gi");
-                memory.metadata.name = Some("memory".to_owned());
-                s.resource_quotas.get_mut("shop").unwrap().push(memory);
-            });
-            let problem = refused(&cluster, json!([asks("web", cpu)])).await;
-            assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
-            assert_eq!(problem["at"]["change"], 0, "{problem}");
-        }
-    }
-
-    fn with_runtime_class(cluster: &MemoryCluster) {
-        cluster.update(|s| {
-            for workload in &mut s.objects.get_mut("shop").unwrap().deployments {
-                let template = &mut workload.spec.as_mut().unwrap().template;
-                template.spec.as_mut().unwrap().runtime_class_name = Some("gvisor".to_owned());
-            }
-        });
-    }
-
-    /// The four pods of 200m fill the quota of 800m, and the `RuntimeClass` can add an overhead to
-    /// each.
-    #[tokio::test]
-    async fn a_refusal_stands_for_a_pod_with_a_runtime_class() {
-        let changes = json!([scaled("web", 0), scaled("api", 4)]);
-        let cluster = full();
-        refuses_pod(&cluster, "api", 403, "Forbidden", NO_ROOM);
-        preview(&cluster, changes.clone()).await;
-        with_runtime_class(&cluster);
-        let problem = refused(&cluster, changes).await;
-        assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
-        assert_eq!(problem["at"]["change"], 1, "{problem}");
-    }
-
-    /// kube-apiserver names one full quota. The plan makes room in that one, but nothing tells
-    /// whether it does in the other.
-    #[tokio::test]
-    async fn a_refusal_stands_beside_a_quota_for_some_pods_only() {
-        let cluster = full();
-        refuses_pod(&cluster, "api", 403, "Forbidden", NO_ROOM);
-        let changes = json!([scaled("web", 1), scaled("api", 3)]);
-        let add = |scopes: Value, resource: &str| {
-            let mut quota = read_quota(&scopes, resource, "4");
-            quota.metadata.name = Some("other".to_owned());
-            cluster.update(|s| {
-                let quotas = s.resource_quotas.get_mut("shop").unwrap();
-                quotas.retain(|q| q.metadata.name.as_deref() != Some("other"));
-                quotas.push(quota);
-            });
-        };
-        for resource in ["count/secrets", "services", "requests.storage"] {
-            add(json!([]), resource);
-            preview(&cluster, changes.clone()).await;
-        }
-        for (scopes, resource) in [
-            (json!(["NotTerminating"]), "requests.cpu"),
-            (json!([]), "requests.ephemeral-storage"),
-        ] {
-            add(scopes, resource);
-            let problem = refused(&cluster, changes.clone()).await;
-            assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
-            assert_eq!(problem["at"]["change"], 1, "{problem}");
-        }
-    }
-
-    /// What the plan removes is not known to make room in a quota for some pods only, nor for a
-    /// resource other than CPU, memory and pods, so kube-apiserver's answer stands.
-    #[tokio::test]
-    async fn a_refusal_that_the_plan_cannot_judge_stands() {
-        for (scopes, resource, used) in [
-            (json!(["NotTerminating"]), "requests.cpu", "800m"),
-            (json!([]), "requests.example.com/gpu", "4"),
-        ] {
-            let cluster = full();
-            cluster.update(|s| {
-                let quota = read_quota(&scopes, resource, used);
-                s.resource_quotas.insert("shop".to_owned(), vec![quota]);
-            });
-            let message = format!(
-                "pods \"api-dry-run\" is forbidden: exceeded quota: compute, requested: \
-                 {resource}=1, used: {resource}={used}, limited: {resource}={used}"
-            );
-            refuses_pod(&cluster, "api", 403, "Forbidden", &message);
-            let problem = refused(&cluster, json!([scaled("web", 1), scaled("api", 3)])).await;
-            assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
-            assert_eq!(problem["at"]["change"], 1, "{problem}");
-        }
-    }
-
-    fn read_quota(scopes: &Value, resource: &str, amount: &str) -> ResourceQuota {
-        serde_json::from_value(json!({"metadata": {"name": "compute", "namespace": "shop"},
-            "spec": {"scopes": scopes},
-            "status": {"hard": {resource: amount}, "used": {resource: amount}}}))
-        .unwrap()
-    }
-
-    /// Each scale fits alone. The first one is admitted, so the refusal is at the second.
+    /// Each scale fits alone, so the refusal is at the second.
     #[tokio::test]
     async fn of_two_scales_that_fit_alone_the_second_is_refused() {
-        let cluster = full();
-        cluster.update(|s| {
-            let quota = &mut s.resource_quotas.get_mut("shop").unwrap()[1];
-            let status = quota.status.as_mut().unwrap();
-            status.hard = serde_json::from_value(json!({"requests.cpu": "1"})).unwrap();
-        });
+        let cluster = two_services("1");
         for one in [scaled("web", 4), scaled("api", 2)] {
             preview(&cluster, json!([one])).await;
         }
@@ -445,19 +185,20 @@ mod tests {
         assert_eq!(problem["at"]["change"], 1, "{problem}");
     }
 
-    /// The replicas stay and each reserves more.
+    /// The new pod replaces one, but the Pod of the dry run is one more.
     #[tokio::test]
-    async fn a_larger_request_is_held_to_the_quota() {
-        let problem = refused(&full(), json!([asks("api", "300m")])).await;
-        assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
-        assert_eq!(problem["at"]["change"], 0, "{problem}");
-        preview(&full(), json!([asks("web", "100m"), scaled("web", 6)])).await;
+    async fn a_full_quota_does_not_refuse_another_request_for_the_same_replicas() {
+        let cluster = two_services("800m");
+        refuses_pod(&cluster, "api", 403, "Forbidden", NO_ROOM);
+        for cpu in ["100m", "250m"] {
+            preview(&cluster, json!([asks("api", cpu)])).await;
+        }
     }
 
     /// A `LimitRange` maximum refuses the Pod, and its default limit makes a request above it
     /// invalid. Neither shows in the Deployment's own dry run.
     #[tokio::test]
-    async fn a_request_that_the_limit_range_does_not_allow_refuses_the_plan() {
+    async fn a_larger_request_that_the_limit_range_does_not_allow_is_refused() {
         for (code, reason, kind, words) in [
             (
                 403,
@@ -484,6 +225,7 @@ mod tests {
             assert_eq!(problem["kind"], kind, "{problem}");
             assert_eq!(problem["at"]["change"], 0, "{problem}");
             assert!(problem.to_string().contains(words), "{problem}");
+            preview(&cluster, json!([asks("web", "100m")])).await;
         }
     }
 

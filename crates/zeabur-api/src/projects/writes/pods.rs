@@ -2,34 +2,23 @@
 //!
 //! A `ResourceQuota` on `pods`, `requests.cpu` or `requests.memory` applies to Pods, not to the
 //! Deployment that makes them [k8s-quota], so the dry runs of a plan's own objects pass a scale
-//! past it. For each Deployment or StatefulSet that the plan starts, scales up or gives other
-//! requests or limits, one Pod built from its template is sent as a dry run, as the person.
-//! kube-apiserver refuses it for a quota, a `LimitRange` maximum or a Pod Security level, and
-//! answers it with the `LimitRange`'s default requests and limits filled in [k8s-limitrange]. Such
-//! a default can make the Pod invalid: a limit below the request it came without. Defaults come
-//! first, then the validation, then the maximums and the quota (`Store.create`, [k8s-store]).
+//! past it. For each Deployment or StatefulSet the plan starts or scales up, one Pod built from
+//! its template is sent as a dry run, as the person. kube-apiserver refuses it for a quota, a
+//! `LimitRange` maximum or a Pod Security level, and answers it with the `LimitRange`'s default
+//! requests and limits filled in [k8s-limitrange]. That Pod's requests and limits, times the pods
+//! the plan adds, are then held against each quota's `status.hard` and `status.used`. What the plan
+//! frees makes no room: the old pods can still run when the new ones start.
 //!
-//! The plan as a whole is then held against each quota's `status.hard` and `status.used`: the pods
-//! it adds, less the running pods it removes or replaces. A quota refuses a Pod only for a
-//! resource the Pod asks for (`CheckRequest`, [k8s-quota-admission]), so the refusal is at a
-//! workload that grows, whatever the order of the changes.
+//! A workload whose pods get larger requests or limits is tried too, for the `LimitRange`. A
+//! default limit below the request makes the Pod invalid. A quota's refusal does not count there,
+//! because the Pod of the dry run is one more beside those that it replaces.
 //!
-//! The dry run of one Pod does not know what the plan removes. When the plan removes pods and
-//! each amount of the refused Pod is known ([`known`]), the sum decides in place of a quota's
-//! refusal. Otherwise the refusal stands, except for a workload that takes no more than before.
+//! Not counted: the extra pods of a rolling update, DaemonSets (one pod per node) and quotas
+//! with scopes. When the person may not create Pods, or the quotas cannot be read, nothing is
+//! known and the plan goes on: the rollout shows the reason after apply.
 //!
-//! Not counted: the extra pods of a rolling update, DaemonSets (one pod per node), quotas with
-//! scopes and what a webhook adds to a refused Pod. When the person may not create Pods, or the
-//! quotas cannot be read, nothing is known and the plan goes on: the rollout shows the reason after
-//! apply.
-//!
-//! [k8s-pod-defaults]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/apis/core/v1/defaults.go
 //! [k8s-quota]: https://kubernetes.io/docs/concepts/policy/resource-quotas/
 //! [k8s-limitrange]: https://kubernetes.io/docs/concepts/policy/limit-range/
-//! [k8s-store]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go
-//! [k8s-quota-admission]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/admission/plugin/resourcequota/controller.go
-
-use std::collections::BTreeMap;
 
 use serde::de::DeserializeOwned;
 #[expect(
@@ -47,121 +36,33 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
     Volume,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, ContainerResources, WriteRequest};
+use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, WriteRequest};
 use zeabur_plan::{Change, Plan, PlanRequest, PlannedObject, Target, Write};
 
 use super::creations::secret_values;
 use crate::cluster::capacity::{Amount, bytes, millicores, pod_amounts};
 use crate::error::ApiError;
 
-/// A workload whose pods the plan adds, removes or replaces.
-struct Resized<'p> {
+/// A workload whose pods the plan adds or makes larger.
+struct Added<'p> {
     object: &'p PlannedObject,
     /// Its index in the plan.
     index: usize,
-    /// The replicas before the plan.
-    before: u64,
-    /// The replicas after it.
-    after: u64,
-    /// Pods that run now go.
-    removes: bool,
-    /// It gets more replicas, or each can take more than before.
-    grows: bool,
-    /// What starts its new pods; `None` when the plan only removes pods.
-    starts: Option<Starts>,
+    template: PodTemplateSpec,
+    /// A StatefulSet's `volumeClaimTemplates`.
+    claims: Vec<PersistentVolumeClaim>,
+    /// The pods it adds; 0 when they only get larger.
+    pods: u64,
     /// The index of the change that does it, in the request.
     change: Option<usize>,
 }
 
-/// What a workload makes its new pods from.
-struct Starts {
-    template: PodTemplateSpec,
-    /// A StatefulSet's `volumeClaimTemplates`.
-    claims: Vec<PersistentVolumeClaim>,
-}
-
-/// What pods take of a quota together.
-#[derive(Clone, Copy, Default)]
+/// What the added pods need together.
+#[derive(Default)]
 struct Need {
     pods: u64,
     requests: Amount,
     limits: Amount,
-}
-
-impl Need {
-    fn of(pod: &ClusterPod) -> Self {
-        let (requests, limits) = pod_amounts(pod);
-        Self {
-            pods: 1,
-            requests,
-            limits,
-        }
-    }
-
-    const fn times(self, count: u64) -> Self {
-        Self {
-            pods: self.pods.saturating_mul(count),
-            requests: self.requests.times(count),
-            limits: self.limits.times(count),
-        }
-    }
-
-    /// The amount of a quota's `resource`; `None` for one that a plan's pods do not change.
-    fn amount(&self, resource: &str) -> Option<u64> {
-        Some(match resource {
-            "pods" | "count/pods" => self.pods,
-            "cpu" | "requests.cpu" => self.requests.cpu,
-            "memory" | "requests.memory" => self.requests.memory,
-            "limits.cpu" => self.limits.cpu,
-            "limits.memory" => self.limits.memory,
-            _ => return None,
-        })
-    }
-}
-
-/// A quantity of a quota's `resource`, in the unit of [`Need::amount`].
-fn quantity(resource: &str, text: &str) -> Option<u64> {
-    if resource.ends_with("cpu") {
-        millicores(text)
-    } else {
-        bytes(text)
-    }
-}
-
-impl std::iter::Sum for Need {
-    fn sum<I: Iterator<Item = Self>>(needs: I) -> Self {
-        needs.fold(Self::default(), |mut sum, need| {
-            sum.pods = sum.pods.saturating_add(need.pods);
-            sum.requests.add(need.requests);
-            sum.limits.add(need.limits);
-            sum
-        })
-    }
-}
-
-/// What a workload's pods take now and after the plan.
-struct Step<'r, 'p> {
-    workload: &'r Resized<'p>,
-    now: Need,
-    after: Need,
-}
-
-impl Step<'_, '_> {
-    /// How much more of `resource` it takes after the plan.
-    fn growth(&self, resource: &str) -> u64 {
-        less(&self.after, &self.now, resource)
-    }
-
-    /// How much of `resource` it gives back.
-    fn freed(&self, resource: &str) -> u64 {
-        less(&self.now, &self.after, resource)
-    }
-}
-
-/// The amount of `resource` in `all` without that in `part`.
-fn less(all: &Need, part: &Need, resource: &str) -> u64 {
-    let of = |need: &Need| need.amount(resource).unwrap_or_default();
-    of(all).saturating_sub(of(part))
 }
 
 /// A Deployment's or StatefulSet's replicas, pod template and claim templates.
@@ -216,263 +117,173 @@ fn parse<K: DeserializeOwned>(kind: &str, object: &Value) -> Result<K, ApiError>
     })
 }
 
-/// The Deployments and StatefulSets whose pods `plan` adds, removes or replaces with pods of
-/// another size.
-fn resized<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Resized<'p>>, ApiError> {
-    let mut resized = Vec::new();
+/// The Deployments and StatefulSets that `plan` starts, scales up or gives larger pods.
+fn added<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Added<'p>>, ApiError> {
+    let mut added = Vec::new();
     for (index, object) in plan.objects.iter().enumerate() {
-        if object.target.api_version != "apps/v1" {
+        let kind = object.target.kind.as_str();
+        if object.target.api_version != "apps/v1" || matches!(object.write, Write::Delete { .. }) {
             continue;
         }
-        let read = |value| Workload::read(&object.target.kind, value).transpose();
-        let before = object.before.as_ref().map(read).transpose()?.flatten();
-        let after = match (&object.write, &object.after) {
-            (Write::Delete { .. }, _) | (_, None) => None,
-            (_, Some(value)) => read(value)?,
+        let Some(value) = &object.after else {
+            continue;
         };
-        let had = before.as_ref().map_or(0, |w| w.replicas);
-        let has = after.as_ref().map_or(0, |w| w.replicas);
-        let (old, new) = (asks(before.as_ref()), asks(after.as_ref()));
-        let other_size = has > 0 && old != new;
-        let larger = |(what, amount)| old.get(what).is_none_or(|old| amount > old);
-        let grows = has > had || new.len() != old.len() || new.iter().any(larger);
-        let starts = after.filter(|_| has > had || other_size).and_then(|w| {
-            Some(Starts {
-                template: w.template?,
-                claims: w.claims,
-            })
-        });
-        if starts.is_some() || has < had {
-            resized.push(Resized {
+        let Some(after) = Workload::read(kind, value).transpose()? else {
+            continue;
+        };
+        let before = match &object.before {
+            Some(before) => Workload::read(kind, before).transpose()?,
+            None => None,
+        };
+        let pods = after
+            .replicas
+            .saturating_sub(before.as_ref().map_or(0, |w| w.replicas));
+        let tried = pods > 0 || (after.replicas > 0 && before.is_some_and(|b| larger(&after, &b)));
+        if let (true, Some(template)) = (tried, after.template) {
+            added.push(Added {
                 object,
                 index,
-                before: had,
-                after: has,
-                removes: has < had || (had > 0 && other_size),
-                grows,
-                starts,
-                change: object.change.or_else(|| resized_by(request, object)),
+                template,
+                claims: after.claims,
+                pods,
+                change: object
+                    .change
+                    .or_else(|| changed_by(request, object, pods > 0)),
             });
         }
     }
-    Ok(resized)
+    Ok(added)
 }
 
-/// Each amount that a pod of `workload` states, by its container. A container and the
-/// `RuntimeClass` have an entry of their own, because a `LimitRange` and the class can add to them.
-fn asks(workload: Option<&Workload>) -> BTreeMap<String, Option<u64>> {
-    let mut asks = BTreeMap::new();
-    let Some(spec) = workload.and_then(|w| w.template.as_ref()?.spec.as_ref()) else {
-        return asks;
+/// Whether a pod of `new` states more CPU or memory than one of `old`.
+fn larger(new: &Workload, old: &Workload) -> bool {
+    let amounts = |workload: &Workload| {
+        let pod = Pod {
+            spec: workload.template.as_ref()?.spec.clone(),
+            ..Pod::default()
+        };
+        ClusterPod::of(&pod).ok().map(|pod| pod_amounts(&pod))
     };
-    let regular = spec.containers.iter().map(|c| (c, "container"));
-    let init = spec.init_containers.iter().flatten();
-    let init = init.map(|c| (c, c.restart_policy.as_deref().unwrap_or("init")));
-    let containers = regular
-        .chain(init)
-        .map(|(c, kind)| (format!("{kind} {}", c.name), c.resources.as_ref()));
-    let class = format!("class {:?}", spec.runtime_class_name);
-    for (of, stated) in containers.chain([(class, spec.resources.as_ref())]) {
-        let requests = stated.and_then(|r| r.requests.as_ref());
-        let limits = stated.and_then(|r| r.limits.as_ref());
-        for (list, amounts) in [("requests", requests), ("limits", limits)] {
-            for (name, amount) in amounts.into_iter().flatten() {
-                asks.insert(format!("{of} {list} {name}"), quantity(name, &amount.0));
-            }
-        }
-        asks.insert(of, None);
-    }
-    asks
+    let more = |new: Amount, old: Amount| new.cpu > old.cpu || new.memory > old.memory;
+    amounts(new)
+        .zip(amounts(old))
+        .is_some_and(|(new, old)| more(new.0, old.0) || more(new.1, old.1))
 }
 
-/// The change of `request` that scales `object` or changes its requests or limits.
-fn resized_by(request: &PlanRequest, object: &PlannedObject) -> Option<usize> {
+/// The change of `request` that scales `object`, or else gives its pods other requests or limits.
+fn changed_by(request: &PlanRequest, object: &PlannedObject, scales: bool) -> Option<usize> {
     let target = &object.target;
     request.changes.iter().position(|change| {
         matches!(change, Change::Scale { workload, .. } | Change::Resources { workload, .. }
-            if workload.kind.as_str() == target.kind && workload.name == target.name)
+            if matches!(change, Change::Scale { .. }) == scales
+                && workload.kind.as_str() == target.kind && workload.name == target.name)
     })
 }
 
-/// Refuses `plan` when a Pod it starts would be refused, or when it would go over a quota as a
-/// whole, at the change of the workload that crosses it. Returns what kube-apiserver warned about
-/// each workload's Pod, by the workload's index in `plan`.
+/// Refuses `plan` when a Pod it starts would be refused, or when its pods together would go
+/// over a quota, at the change of the workload that crosses it. Returns what kube-apiserver
+/// warned about each workload's Pod, by the workload's index in `plan`.
 pub(super) async fn dry_run(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
     plan: &Plan,
 ) -> Result<Vec<(usize, Vec<String>)>, ApiError> {
-    let resized = resized(request, plan)?;
+    let added = added(request, plan)?;
     let mut warned = Vec::new();
-    if resized.iter().all(|w| w.starts.is_none()) {
+    if added.is_empty() {
         return Ok(warned);
     }
     let quotas = cluster
         .list::<ResourceQuota>(Some(project))
         .await
         .unwrap_or_default();
-    let running = if quotas.is_empty() {
-        None
-    } else {
-        running(cluster, project).await
-    };
-    let removes = resized.iter().any(|w| w.removes);
-    let mut steps = Vec::new();
-    for workload in &resized {
-        let pods: Option<Vec<Need>> = running.as_ref().map(|pods| {
-            let own = pods.iter().filter(|pod| runs_for(pod, workload.object));
-            own.map(Need::of).collect()
-        });
-        let Some(starts) = &workload.starts else {
-            let pods = pods.unwrap_or_default();
-            let stay = usize::try_from(workload.after).unwrap_or(usize::MAX);
-            steps.push(Step {
-                workload,
-                now: pods.iter().copied().sum(),
-                after: pods.iter().copied().take(stay).sum(),
-            });
+    let mut need = Need::default();
+    for workload in &added {
+        let (pod, warnings) = admitted(cluster, project, plan, workload).await?;
+        if !warnings.is_empty() {
+            warned.push((workload.index, warnings));
+        }
+        let Some(pod) = pod else {
             continue;
         };
-        let one = match admitted(cluster, project, plan, workload, starts).await? {
-            Tried::Unknown => continue,
-            Tried::Admitted { need, warnings } => {
-                if !warnings.is_empty() {
-                    warned.push((workload.index, warnings));
-                }
-                need
-            }
-            Tried::NoRoom { problem, sent } => {
-                match known(starts, *sent, &quotas).filter(|_| removes) {
-                    Some(need) => need,
-                    None if workload.grows => return Err(ApiError::from(*problem)),
-                    // It takes no more than before. What it gives back is not known.
-                    None => continue,
-                }
-            }
-        };
-        steps.push(Step {
-            workload,
-            now: pods.map_or_else(|| one.times(workload.before), |pods| pods.into_iter().sum()),
-            after: one.times(workload.after),
-        });
+        let (requests, limits) = pod_amounts(&pod);
+        need.pods = need.pods.saturating_add(workload.pods);
+        need.requests.add(requests.times(workload.pods));
+        need.limits.add(limits.times(workload.pods));
+        if let Some(problem) = quotas
+            .iter()
+            .find_map(|quota| over(project, quota, &need, workload))
+        {
+            return Err(ApiError::from(problem));
+        }
     }
-    (0..steps.len())
-        .find_map(|at| {
-            quotas
-                .iter()
-                .find_map(|quota| over(project, quota, &steps, at))
-        })
-        .map_or(Ok(warned), |problem| Err(ApiError::from(problem)))
+    Ok(warned)
 }
 
-/// The pods of `project` that count toward a quota: one that ended does not (`QuotaV1Pod`,
-/// [k8s-quota-pods]). `None` when they cannot be read.
-///
-/// [k8s-quota-pods]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/quota/v1/evaluator/core/pods.go
-async fn running(cluster: &dyn Cluster, project: &str) -> Option<Vec<ClusterPod>> {
-    let pods = cluster.list::<Pod>(Some(project)).await.ok()?;
-    let mut pods: Vec<ClusterPod> = pods
-        .iter()
-        .map(ClusterPod::of)
-        .collect::<Result<_, _>>()
-        .ok()?;
-    pods.retain(|pod| !matches!(pod.phase.as_deref(), Some("Succeeded" | "Failed")));
-    Some(pods)
-}
-
-fn runs_for(pod: &ClusterPod, object: &PlannedObject) -> bool {
-    pod.workload
-        .as_ref()
-        .is_some_and(|w| w.kind == object.target.kind && w.name == object.target.name)
-}
-
-/// What kube-apiserver answered to one Pod of a workload.
-enum Tried {
-    /// It admits the Pod.
-    Admitted {
-        /// What the Pod takes, with the defaults filled in.
-        need: Need,
-        /// What kube-apiserver warned about.
-        warnings: Vec<String>,
-    },
-    /// A quota has no room for the Pod now.
-    NoRoom {
-        /// The refusal.
-        problem: Box<Problem>,
-        /// The Pod as it was sent, without a `LimitRange`'s defaults.
-        sent: Box<ClusterPod>,
-    },
-    /// It did not say, as when the person may not create Pods.
-    Unknown,
-}
-
-/// Sends one Pod of `workload` as a dry run.
-///
-/// # Errors
-///
-/// Admission refuses it for another reason than a quota, or it is invalid once the `LimitRange`'s
-/// defaults are filled in.
+/// One Pod of `workload` as kube-apiserver admits it, `None` when that is not known, and what
+/// kube-apiserver warned about it.
 async fn admitted(
     cluster: &dyn Cluster,
     project: &str,
     plan: &Plan,
-    workload: &Resized<'_>,
-    starts: &Starts,
-) -> Result<Tried, ApiError> {
+    workload: &Added<'_>,
+) -> Result<(Option<ClusterPod>, Vec<String>), ApiError> {
     // Generated, so a Pod already named like it can't answer 409 in place of admission.
     let name = format!("{}-dry-run-", workload.object.target.name);
     let target = Target::of::<Pod>(&name);
-    let unreadable = |error: serde_json::Error| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            format!("The dry-run Pod does not read: {error}"),
-        ))
-    };
-    let body = serde_json::to_value(pod(&workload.object.target.name, starts, &name, plan))
-        .map_err(unreadable)?;
     let write = WriteRequest {
         dry_run: true,
-        ..super::write_request(project, &target, &Write::create(body.clone()))
+        ..super::write_request(
+            project,
+            &target,
+            &Write::create(
+                serde_json::to_value(pod(workload, &name, plan)).map_err(|error| {
+                    ApiError::from(Problem::new(
+                        Kind::Internal,
+                        format!("The dry-run Pod does not serialize: {error}"),
+                    ))
+                })?,
+            ),
+        )
     };
-    let error = match cluster.write(&write).await {
+    match cluster.write(&write).await {
         Ok(written) => {
-            let Some(object) = written.object else {
-                return Ok(Tried::Unknown);
-            };
-            let pod = ClusterPod::from_object(object).map_err(unreadable)?;
-            return Ok(Tried::Admitted {
-                need: Need::of(&pod),
-                warnings: written.warnings,
-            });
+            let pod = written
+                .object
+                .map(|object| {
+                    ClusterPod::from_object(object).map_err(|error| {
+                        ApiError::from(Problem::new(
+                            Kind::Internal,
+                            format!("kube-apiserver answered the dry-run Pod with no Pod: {error}"),
+                        ))
+                    })
+                })
+                .transpose()?;
+            Ok((pod, written.warnings))
         }
-        Err(error) => error,
-    };
-    let what = super::shown(&target);
-    let mut problem = refused(cluster, &what, &write, error, &secret_values(plan)).await;
-    problem.at = at(workload);
-    if problem.kind == Kind::QuotaExceeded {
-        let sent = ClusterPod::from_object(body).map_err(unreadable)?;
-        return Ok(Tried::NoRoom {
-            problem: Box::new(problem),
-            sent: Box::new(sent),
-        });
+        Err(error) => {
+            let what = super::shown(&target);
+            let mut problem = refused(cluster, &what, &write, error, &secret_values(plan)).await;
+            let quota = problem.kind == Kind::QuotaExceeded && workload.pods > 0;
+            if !quota && !matches!(problem.kind, Kind::PolicyDenied | Kind::Invalid) {
+                return Ok((None, Vec::new()));
+            }
+            problem.at = at(workload);
+            Err(ApiError::from(problem))
+        }
     }
-    if matches!(problem.kind, Kind::PolicyDenied | Kind::Invalid) {
-        return Err(ApiError::from(problem));
-    }
-    Ok(Tried::Unknown)
 }
 
-/// A Pod of the template of the workload `owner`, whose name kube-apiserver generates from `name`.
-/// A StatefulSet's claim templates become the claims of its first replica, so both `volumeMounts`
+/// A Pod of `workload`'s template whose name kube-apiserver generates from `name`. A
+/// StatefulSet's claim templates become the claims of its first replica, so both `volumeMounts`
 /// and `volumeDevices` resolve (a block device takes only a claim); each replaces a template
 /// volume of its name, as the controller's `updateStorage` does. A dry run doesn't read the claim.
 /// A ServiceAccount that `plan` creates does not exist yet, and the ServiceAccount admission plugin
 /// refuses a Pod that names a missing one, so the Pod runs as `default` instead: quotas, limit
 /// ranges and Pod Security do not read it.
-fn pod(owner: &str, starts: &Starts, name: &str, plan: &Plan) -> Pod {
-    let mut spec = starts.template.spec.clone().unwrap_or_default();
+fn pod(workload: &Added<'_>, name: &str, plan: &Plan) -> Pod {
+    let mut spec = workload.template.spec.clone().unwrap_or_default();
     let account = spec
         .service_account_name
         .as_deref()
@@ -481,14 +292,14 @@ fn pod(owner: &str, starts: &Starts, name: &str, plan: &Plan) -> Pod {
         spec.service_account_name = None;
         spec.service_account = None;
     }
-    let claims: Vec<Volume> = starts
+    let claims: Vec<Volume> = workload
         .claims
         .iter()
         .filter_map(|claim| claim.metadata.name.as_deref())
         .map(|claim| Volume {
             name: claim.to_owned(),
             persistent_volume_claim: Some(PersistentVolumeClaimVolumeSource {
-                claim_name: format!("{claim}-{owner}-0"),
+                claim_name: format!("{claim}-{}-0", workload.object.target.name),
                 read_only: None,
             }),
             ..Volume::default()
@@ -503,7 +314,7 @@ fn pod(owner: &str, starts: &Starts, name: &str, plan: &Plan) -> Pod {
         metadata: ObjectMeta {
             name: None,
             generate_name: Some(name.to_owned()),
-            ..starts.template.metadata.clone().unwrap_or_default()
+            ..workload.template.metadata.clone().unwrap_or_default()
         },
         spec: Some(spec),
         status: None,
@@ -519,7 +330,7 @@ fn creates_account(plan: &Plan, account: &str) -> bool {
     })
 }
 
-fn at(workload: &Resized<'_>) -> Option<ProblemAt> {
+fn at(workload: &Added<'_>) -> Option<ProblemAt> {
     workload.change.map(|change| ProblemAt {
         change,
         line: None,
@@ -527,17 +338,15 @@ fn at(workload: &Resized<'_>) -> Option<ProblemAt> {
     })
 }
 
-/// The problem when the workload of the step `at` takes the plan over `quota`: what all steps give
-/// back does not make room for what the steps up to it add.
+/// The problem when `need` goes over `quota`, for the pods `workload` adds last.
 fn over(
     project: &str,
     quota: &ResourceQuota,
-    steps: &[Step<'_, '_>],
-    at: usize,
+    need: &Need,
+    workload: &Added<'_>,
 ) -> Option<Problem> {
-    let (resource, hard, used) = exceeded(quota, steps, at)?;
+    let (resource, hard, used) = exceeded(quota, need)?;
     let quota = quota.metadata.name.as_deref()?;
-    let workload = steps.get(at)?.workload;
     let name = workload.object.target.name.as_str();
     let field = |part: &str| {
         ObjectReference::complete("v1", "ResourceQuota", Some(project), quota)
@@ -545,7 +354,10 @@ fn over(
     };
     let mut problem = Problem::new(
         Kind::QuotaExceeded,
-        format!("The change to {name} would take the project over its limit {quota}."),
+        format!(
+            "Adding {} pods to {name} would take the project over its limit {quota}.",
+            workload.pods
+        ),
     );
     problem.summary = problem.summary.with("name", name);
     problem.why = Some(
@@ -568,94 +380,35 @@ fn over(
             .with("quota", quota)
             .with("object", name),
     );
-    problem.at = self::at(workload);
+    problem.at = at(workload);
     Some(problem)
 }
 
-/// What `sent`, a Pod that a quota refused, takes. `None` when an amount is not known: its
-/// `RuntimeClass` can add an overhead, one of `quotas` counts only some pods, or [`answers_for`] is
-/// false for a resource.
-fn known(starts: &Starts, mut sent: ClusterPod, quotas: &[ResourceQuota]) -> Option<Need> {
-    let spec = starts.template.spec.as_ref();
-    if spec.is_some_and(|s| s.runtime_class_name.is_some()) {
-        return None;
-    }
-    // As `SetDefaults_Pod` does [k8s-pod-defaults].
-    for container in sent.containers.iter_mut().chain(&mut sent.init_containers) {
-        let stated = std::mem::replace(&mut container.requests, container.limits.clone());
-        container.requests.extend(stated);
-    }
-    let answers = |quota: &ResourceQuota| {
-        let hard = quota.status.as_ref().and_then(|s| s.hard.as_ref());
-        !is_scoped(quota) && hard.is_some_and(|hard| hard.keys().all(|r| answers_for(&sent, r)))
-    };
-    // A quota refused the Pod, so without one they were not read.
-    (!quotas.is_empty() && quotas.iter().all(answers)).then(|| Need::of(&sent))
-}
-
-/// What a quota counts by a name of its own, without CPU and memory.
-#[rustfmt::skip]
-const OTHER_OBJECTS: [&str; 9] = [
-    "pods", "configmaps", "persistentvolumeclaims", "replicationcontrollers", "requests.storage",
-    "secrets", "services", "services.loadbalancers", "services.nodeports",
-];
-
-/// Whether a quota's `resource` is one that `pod` states for each container, or that counts pods,
-/// other objects or their storage.
-fn answers_for(pod: &ClusterPod, resource: &str) -> bool {
-    let (list, name) = resource.split_once('.').unwrap_or(("requests", resource));
-    let states = |of: &ContainerResources| {
-        let amounts = if list == "limits" {
-            &of.limits
-        } else {
-            &of.requests
-        };
-        matches!(name, "cpu" | "memory") && amounts.contains_key(name)
-    };
-    let mut containers = pod.containers.iter().chain(&pod.init_containers);
-    OTHER_OBJECTS.contains(&resource)
-        || resource.starts_with("count/")
-        || resource.contains(".storageclass.storage.k8s.io/")
-        || pod.pod_resources.as_ref().is_some_and(states)
-        || containers.all(states)
-}
-
-/// Whether `quota` counts only some of the project's pods.
-fn is_scoped(quota: &ResourceQuota) -> bool {
-    quota.spec.as_ref().is_some_and(|s| {
-        s.scopes.as_ref().is_some_and(|v| !v.is_empty()) || s.scope_selector.is_some()
-    })
-}
-
-/// The first resource of an unscoped `quota` that the step `at` takes past `status.hard`, with the
+/// The first resource of an unscoped `quota` that `need` takes past `status.hard`, with the
 /// quota's hard and used amounts.
-fn exceeded<'q>(
-    quota: &'q ResourceQuota,
-    steps: &[Step<'_, '_>],
-    at: usize,
-) -> Option<(&'q str, String, String)> {
-    if is_scoped(quota) {
+fn exceeded<'q>(quota: &'q ResourceQuota, need: &Need) -> Option<(&'q str, String, String)> {
+    let scoped = quota.spec.as_ref().is_some_and(|s| {
+        s.scopes.as_ref().is_some_and(|v| !v.is_empty()) || s.scope_selector.is_some()
+    });
+    if scoped {
         return None;
     }
-    let step = steps.get(at)?;
     let status = quota.status.as_ref()?;
     let used = status.used.as_ref();
     status.hard.as_ref()?.iter().find_map(|(resource, hard)| {
-        if step.growth(resource) == 0 {
-            return None;
-        }
+        let (amount, read): (u64, fn(&str) -> Option<u64>) = match resource.as_str() {
+            "pods" | "count/pods" => (need.pods, bytes),
+            "cpu" | "requests.cpu" => (need.requests.cpu, millicores),
+            "memory" | "requests.memory" => (need.requests.memory, bytes),
+            "limits.cpu" => (need.limits.cpu, millicores),
+            "limits.memory" => (need.limits.memory, bytes),
+            _ => return None,
+        };
         let used = used
             .and_then(|u| u.get(resource))
             .map_or_else(|| "0".to_owned(), |q| q.0.clone());
-        let grown = steps.iter().take(at.saturating_add(1));
-        let needs = grown
-            .map(|s| s.growth(resource))
-            .fold(quantity(resource, &used)?, u64::saturating_add);
-        let room = steps
-            .iter()
-            .map(|s| s.freed(resource))
-            .fold(quantity(resource, &hard.0)?, u64::saturating_add);
-        (needs > room).then(|| (resource.as_str(), hard.0.clone(), used))
+        let over = amount > 0 && read(&used)?.saturating_add(amount) > read(&hard.0)?;
+        over.then(|| (resource.as_str(), hard.0.clone(), used))
     })
 }
 
@@ -681,7 +434,9 @@ mod tests {
     }
 
     fn account_of(plan: &Plan) -> Option<String> {
-        let starts = Starts {
+        let workload = Added {
+            object: &plan.objects[0],
+            index: 0,
             template: PodTemplateSpec {
                 metadata: None,
                 spec: Some(PodSpec {
@@ -690,8 +445,10 @@ mod tests {
                 }),
             },
             claims: Vec::new(),
+            pods: 1,
+            change: Some(0),
         };
-        pod("web", &starts, "web-dry-run-", plan)
+        pod(&workload, "web-dry-run-", plan)
             .spec?
             .service_account_name
     }
@@ -714,7 +471,9 @@ mod tests {
             name: name.to_owned(),
             ..Volume::default()
         };
-        let starts = Starts {
+        let workload = Added {
+            object: &plan.objects[0],
+            index: 0,
             template: PodTemplateSpec {
                 metadata: None,
                 spec: Some(PodSpec {
@@ -741,8 +500,10 @@ mod tests {
                 },
                 ..PersistentVolumeClaim::default()
             }],
+            pods: 1,
+            change: Some(0),
         };
-        let pod = pod("db", &starts, "db-dry-run-", &plan);
+        let pod = pod(&workload, "db-dry-run-", &plan);
         assert_eq!(pod.metadata.generate_name.as_deref(), Some("db-dry-run-"));
         assert_eq!(
             pod.spec.and_then(|s| s.volumes),
@@ -767,7 +528,7 @@ mod tests {
         let mut plan = plan(&[planned("Deployment", "web")]);
         plan.objects[0].after = Some(json!({"spec": {"replicas": "three"}}));
         let request: PlanRequest = serde_json::from_value(json!({"changes": []})).unwrap();
-        let Err(ApiError(problem)) = resized(&request, &plan) else {
+        let Err(ApiError(problem)) = added(&request, &plan) else {
             panic!("a Deployment with text replicas parsed");
         };
         assert_eq!(problem.kind, Kind::Internal);
