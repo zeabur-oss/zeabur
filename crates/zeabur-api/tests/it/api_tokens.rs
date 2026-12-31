@@ -410,6 +410,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_role_a_token_gets_after_the_review_stays_and_keeps_the_token_listed() {
+        let access =
+            |projects: &Value| json!({"op": "tokenAccess", "name": "ci", "projects": projects});
+        let given = json!([{"project": "shop", "role": "developer"}]);
+        for (reviewed, expected) in [
+            (access(&json!([])), StatusCode::OK),
+            (
+                json!({"op": "deleteToken", "name": "ci"}),
+                StatusCode::CONFLICT,
+            ),
+        ] {
+            let cluster = signed_in("zeabur:ada");
+            let viewer = json!([{"project": "shop", "role": "viewer"}]);
+            let (status, ..) = change(&cluster, create("ci", &viewer, 3600)).await;
+            assert_eq!(status, StatusCode::OK);
+            let app = TestApi::new(&cluster).with_settings(settings()).router();
+            let (_, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&reviewed)).await;
+            let (status, body, _) = change(&cluster, access(&given)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let before = writes(&cluster).len();
+            let apply = json!({"change": reviewed, "writes": plan["writes"]});
+            let (status, body) = send(&app, "POST", "/api/v1/members/apply", Some(&apply)).await;
+            assert_eq!(status, expected, "{body}");
+            assert_eq!(writes(&cluster).split_off(before), Vec::<String>::new());
+            let listed = tokens(&cluster).await;
+            assert_eq!(item(&listed, "ci").unwrap()["projects"], given);
+        }
+    }
+
+    #[tokio::test]
     async fn a_token_is_issued_only_for_a_reviewed_request_and_only_for_an_api_token() {
         let cluster = signed_in("zeabur:ada");
         let (status, ..) = change(&cluster, create("ci", &json!([]), 3600)).await;

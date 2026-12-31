@@ -80,6 +80,48 @@ test("a removed member is gone", async ({ page }) => {
   expect(await stored(page, "bob")).toBeUndefined()
 })
 
+test("a member who gets a role during their removal stays listed with it until it is reviewed", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Bob Chen" }).click()
+  await page.getByRole("button", { name: "Remove member" }).click()
+  const ask = page.getByRole("dialog", { name: "Remove Bob Chen?" })
+  const confirm = ask.getByRole("button", { name: "Remove Bob Chen" })
+  await expect(confirm).toBeEnabled()
+  await changeMember(page.request, {
+    op: "project",
+    username: "bob",
+    project: "lab",
+    role: "viewer",
+  })
+  await confirm.click()
+  await expect(ask).toContainText("someone gave them access to lab after your review")
+  await expect(page.getByText("Removed Bob Chen")).toHaveCount(0)
+  expect((await stored(page, "bob"))?.projects).toEqual([{ project: "lab", role: "viewer" }])
+  await confirm.click()
+  await expect(page.getByText("Removed Bob Chen")).toBeVisible()
+  expect(await stored(page, "bob")).toBeUndefined()
+})
+
+test("a role changed while another admin takes it away is still shown", async ({ page }) => {
+  await page.getByRole("button", { name: "Bob Chen" }).click()
+  const bob = page.getByRole("dialog", { name: "Bob Chen" })
+  await bob.getByRole("combobox", { name: "Role in shop" }).click()
+  await page.getByRole("option", { name: "No access" }).click()
+  await bob.getByRole("button", { name: "Review changes" }).click()
+  await expect(bob.getByRole("button", { name: "Save access" })).toBeEnabled()
+  await changeMember(page.request, {
+    op: "project",
+    username: "bob",
+    project: "shop",
+    role: "viewer",
+  })
+  await bob.getByRole("button", { name: "Save access" }).click()
+  await expect(bob).toHaveCount(0)
+  const row = page.getByRole("main").getByRole("listitem").filter({ hasText: "Bob Chen" })
+  await expect(row).toContainText(/Viewer in .*shop/)
+})
+
 test("a link that was not copied is not lost by closing the drawer", async ({ page }) => {
   await page.getByRole("button", { name: "Frank Wu" }).click()
   await page.getByRole("dialog").getByRole("button", { name: "Create link" }).click()
