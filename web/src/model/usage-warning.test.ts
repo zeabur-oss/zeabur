@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test"
 
-import { aboveRequest, busiest, outOfMemory, rowWarnings } from "@/model/usage-warning"
-import { containerStatus, origin, pod, projectUsage, service as serviceOf } from "@/test/fixtures"
+import { aboveRequest, busiest, rowWarnings } from "@/model/usage-warning"
+import { origin, pod, projectUsage, service as serviceOf } from "@/test/fixtures"
 
 const MiB = 2 ** 20
 
@@ -22,64 +22,6 @@ describe("usage above the request", () => {
     expect(aboveRequest("bytes", "1Mi", undefined)).toBeUndefined()
     expect(aboveRequest("bytes", "", 300 * MiB)).toBeUndefined()
     expect(aboveRequest("cpu", "abc", 5)).toBeUndefined()
-  })
-})
-
-describe("containers that ran out of memory", () => {
-  const ended = (name: string, reason: string, finished?: string) =>
-    containerStatus({ name, lastTermination: { exitCode: 137, reason, finishedAt: finished } })
-  const service = serviceOf({
-    pods: [
-      pod({
-        name: "a",
-        containerStatuses: [ended("app", "OOMKilled", "2026-11-28T10:00:00Z")],
-      }),
-      pod({
-        name: "b",
-        containerStatuses: [
-          ended("app", "OOMKilled", "2026-11-29T08:00:00Z"),
-          ended("sidecar", "Error", "2026-11-29T09:00:00Z"),
-        ],
-      }),
-    ],
-  })
-
-  test("names each container whose last run ended OOMKilled, with the latest time", () => {
-    expect(outOfMemory(service).get("app")).toStrictEqual({ at: "2026-11-29T08:00:00Z" })
-  })
-
-  test("leave out a container that stopped for another reason", () => {
-    expect(outOfMemory(service).get("sidecar")).toBeUndefined()
-  })
-
-  test("reads the current stop of a run that has ended before the one before it", () => {
-    const run = (terminated: string, last: string) =>
-      serviceOf({
-        pods: [
-          pod({
-            name: "job",
-            containerStatuses: [
-              containerStatus({
-                name: "task",
-                terminated: {
-                  exitCode: 137,
-                  reason: terminated,
-                  finishedAt: "2026-11-29T10:00:00Z",
-                },
-                lastTermination: {
-                  exitCode: 137,
-                  reason: last,
-                  finishedAt: "2026-11-28T10:00:00Z",
-                },
-              }),
-            ],
-          }),
-        ],
-      })
-    expect(outOfMemory(run("OOMKilled", "Error")).get("task")).toStrictEqual({
-      at: "2026-11-29T10:00:00Z",
-    })
-    expect(outOfMemory(run("Error", "OOMKilled")).get("task")).toBeUndefined()
   })
 })
 

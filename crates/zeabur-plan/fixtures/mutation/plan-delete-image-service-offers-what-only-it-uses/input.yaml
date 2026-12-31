@@ -186,6 +186,17 @@ metadata:
     - {apiVersion: cert-manager.io/v1, kind: Certificate, name: web-tls, uid: cert-web-tls, controller: true}
 type: kubernetes.io/tls
 ---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: web-tls
+  namespace: demo
+  uid: cert-web-tls
+  resourceVersion: "48"
+  ownerReferences:
+    - {apiVersion: networking.k8s.io/v1, kind: Ingress, name: web, uid: i-web, controller: true}
+spec: {secretName: web-tls}
+---
 apiVersion: v1
 kind: Secret
 metadata:

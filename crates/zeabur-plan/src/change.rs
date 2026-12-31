@@ -768,6 +768,9 @@ pub struct ChangeReads {
     pub servers: bool,
     /// What Zeabur made for a deleted database (see the `made` module).
     pub made: bool,
+    /// The owners of other kinds that the project's objects name, through which they go with an
+    /// object that is deleted.
+    pub owners: bool,
 }
 
 impl ChangeReads {
@@ -789,6 +792,7 @@ impl ChangeReads {
             node_capacity: self.node_capacity || other.node_capacity,
             servers: self.servers || other.servers,
             made: self.made || other.made,
+            owners: self.owners || other.owners,
         }
     }
 }
@@ -982,11 +986,15 @@ impl Change {
             } => ChangeReads {
                 made: *owned && crate::owned::workload_of(resource, name).is_none(),
                 builds: *owned && crate::owned::workload_of(resource, name).is_some(),
+                owners: true,
+                ..none
+            },
+            Self::RemoveDomain { .. } => ChangeReads {
+                owners: true,
                 ..none
             },
             Self::Env { .. }
             | Self::StopKeepingFile { .. }
-            | Self::RemoveDomain { .. }
             | Self::Redirect(_)
             | Self::BasicAuth(_)
             | Self::IpAllow(_)
@@ -2424,6 +2432,14 @@ pub enum Warning {
         label: String,
         /// The resources not listed, as `<plural>` or `<plural>.<group>`.
         resources: Vec<String>,
+    },
+    /// The person may not list claims, so what is deleted leaves these, which its pods mount.
+    #[serde(rename_all = "camelCase")]
+    ClaimsUnlisted {
+        /// The deleted object.
+        target: ObjectName,
+        /// The claims that stay, by the names its pod templates give them.
+        claims: Vec<String>,
     },
     /// These workloads still use the deleted object. Without a ConfigMap or Secret, their pods that
     /// start later fail to start. A claim in use stays until no pod uses it [k8s-in-use]. Without

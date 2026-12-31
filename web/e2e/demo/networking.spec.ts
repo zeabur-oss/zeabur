@@ -7,13 +7,18 @@ import { expect, test } from "../fixtures"
 const url = "/projects/shop/services/Deployment/web?tab=networking"
 const host = "www.shop.example.com"
 
-/** Answers the checks of web with www.shop.example.com's DNS as `dns()` has it. */
-async function answer(page: Page, dns: () => Partial<Schemas.DomainCheck>) {
+type Found = Partial<Schemas.DomainCheck> & Partial<Pick<Schemas.RouteTraceView, "state">>
+
+/** Answers the checks of web with www.shop.example.com as `found()` has it. */
+async function answer(page: Page, found: () => Found) {
   await page.route("**/services/deployment/web/trace", async (route: Route) => {
     const response = await route.fetch()
     const trace = (await response.json()) as Schemas.ServiceTrace
+    const { state, ...dns } = found()
     const routes = trace.routes.map((r) =>
-      r.address === host && r.domain ? { ...r, domain: { ...r.domain, ...dns() } } : r,
+      r.address === host && r.domain
+        ? { ...r, state: state ?? r.state, domain: { ...r.domain, ...dns } }
+        : r,
     )
     await route.fulfill({ response, json: { ...trace, routes } })
   })
@@ -21,7 +26,7 @@ async function answer(page: Page, dns: () => Partial<Schemas.DomainCheck>) {
 
 test("a domain without a record is finished from its block", async ({ page }) => {
   await page.setViewportSize({ width: 860, height: 900 })
-  let dns: Partial<Schemas.DomainCheck> = {}
+  let dns: Found = {}
   await answer(page, () => dns)
   await page.goto(url)
   const row = page.getByRole("listitem").filter({ hasText: host })
@@ -42,17 +47,17 @@ test("a domain without a record is finished from its block", async ({ page }) =>
     }),
   ).toBe(true)
 
-  dns = { dns: "elsewhere", setup: "elsewhere", resolved: ["198.51.100.7"] }
+  dns = { state: "elsewhere", dns: "elsewhere", setup: "elsewhere", resolved: ["198.51.100.7"] }
   await block.getByRole("button", { name: "Check again" }).click()
   await expect(block).toContainText("Now 198.51.100.7")
   await expect(block).toContainText("203.0.113.10")
 
-  dns = { dns: "unknown", setup: "unknown" }
+  dns = { state: "unknown", dns: "unknown", setup: "unknown" }
   await block.getByRole("button", { name: "Check again" }).click()
   await expect(block).toContainText("The cluster got no DNS result")
   await expect(row).not.toContainText("No DNS record found")
 
-  dns = { dns: "pointsHere", setup: "valid", resolved: ["203.0.113.10"] }
+  dns = { state: "reachable", dns: "pointsHere", setup: "valid", resolved: ["203.0.113.10"] }
   await block.getByRole("button", { name: "Check again" }).click()
   await expect(block).toContainText("Record found")
 })

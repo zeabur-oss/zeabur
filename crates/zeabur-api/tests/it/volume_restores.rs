@@ -67,7 +67,7 @@ pub(crate) mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn schedule(endpoint: &str) -> DynamicObject {
+    pub(crate) fn schedule(endpoint: &str) -> DynamicObject {
         object(json!({
             "apiVersion": "k8up.io/v1", "kind": "Schedule",
             "metadata": {"name": "data-backup", "namespace": "shop"},
@@ -85,7 +85,7 @@ pub(crate) mod tests {
         }))
     }
 
-    fn snapshot(id: &str, date: &str, repository: &str, path: &str) -> DynamicObject {
+    pub(crate) fn snapshot(id: &str, date: &str, repository: &str, path: &str) -> DynamicObject {
         object(json!({
             "apiVersion": "k8up.io/v1", "kind": "Snapshot",
             "metadata": {"name": id.get(..8).unwrap(), "namespace": "shop"},
@@ -105,7 +105,7 @@ pub(crate) mod tests {
         }))
     }
 
-    fn k8up(dynamic: Vec<DynamicObject>) -> MemoryCluster {
+    pub(crate) fn k8up(dynamic: Vec<DynamicObject>) -> MemoryCluster {
         let served = [
             ("schedules", "Schedule"),
             ("backups", "Backup"),

@@ -7,8 +7,14 @@
 //!   garbage collector, and the deletion lists it already.
 //! - **Used by nothing else.** A Secret that another database or object store, or what Zeabur made
 //!   for one, names stays, with the reason.
+//! - **Two of one name.** Operators of two engines can each have a database `pg`, and the label
+//!   does not say which one an object is for. Then an object goes only when its operator's kind or
+//!   a reference from this root leads to it; one that the other database names, or that nothing
+//!   leads to, stays.
 //! - **Not listed.** The resources that could not be listed are named in a warning, with the label
 //!   that finds what they hold.
+
+use std::collections::BTreeSet;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(
@@ -92,6 +98,65 @@ fn mentions(value: &Value, name: &str) -> bool {
     }
 }
 
+/// `object` stays: `database` uses it.
+fn used_by(object: &Fetched, database: &str) -> Warning {
+    Warning::Stays {
+        object: ObjectName::of(kind_of(&object.object), &object.name),
+        reason: KeptReason::UsedByDatabase,
+        workloads: Vec::new(),
+        owner: None,
+        tool: None,
+        database: Some(database.to_owned()),
+        pods: Vec::new(),
+    }
+}
+
+/// An object of [`MadeReads::objects`], by its plural and name.
+fn key(object: &Fetched) -> (&str, &str) {
+    (&object.resource.resource, &object.name)
+}
+
+/// The API group of the databases whose operator reads the kinds of `group`: the backup plugin of
+/// `CloudNativePG` has its own.
+fn operator(group: &str) -> &str {
+    match group {
+        "barmancloud.cnpg.io" => "postgresql.cnpg.io",
+        group => group,
+    }
+}
+
+/// The objects of `reads` that the operator of root `name`, a `resource`, has a kind for, and
+/// those that the root or one of these names. An object of a kind of `other`, the operator of the
+/// other root of this name, is not among them: it can have the name of one that this root names.
+fn reached<'a>(
+    reads: &'a MadeReads,
+    resource: &ResourceRef,
+    name: &str,
+    other: &str,
+) -> BTreeSet<(&'a str, &'a str)> {
+    let root = reads
+        .roots
+        .iter()
+        .filter(|d| d.resource == *resource && d.name == name);
+    let own = reads
+        .objects
+        .iter()
+        .filter(|o| operator(&o.resource.group) == resource.group);
+    let mut out: BTreeSet<_> = own.clone().map(key).collect();
+    let mut sources: Vec<&Fetched> = root.chain(own).collect();
+    while let Some(source) = sources.pop() {
+        for object in &reads.objects {
+            if operator(&object.resource.group) != other
+                && mentions(&source.object, &object.name)
+                && out.insert(key(object))
+            {
+                sources.push(object);
+            }
+        }
+    }
+    out
+}
+
 /// What deleting root `name`, a `resource`, also deletes from `reads`.
 ///
 /// # Errors
@@ -126,22 +191,28 @@ pub(crate) fn made(
             })
         })
     };
+    let twin = reads.roots.iter().find(|d| {
+        d.name == name && d.resource.group != resource.group && label_of(&d.resource) == label
+    });
+    let split = twin.map(|twin| {
+        let ours = reached(reads, resource, name, &twin.resource.group);
+        let theirs = reached(reads, &twin.resource, name, &resource.group);
+        (ours, theirs)
+    });
     for (object, meta) in &objects {
         if !made_for(meta, None, Some((label, name))) || owned(meta) || object.resource == *resource
         {
             continue;
         }
+        if let Some((ours, theirs)) = &split
+            && (theirs.contains(&key(object)) || !ours.contains(&key(object)))
+        {
+            out.warnings.push(used_by(object, name));
+            continue;
+        }
         let is_secret = object.resource.group.is_empty() && object.resource.resource == "secrets";
         match is_secret.then(|| user(&object.name)).flatten() {
-            Some(database) => out.warnings.push(Warning::Stays {
-                object: ObjectName::of(kind_of(&object.object), &object.name),
-                reason: KeptReason::UsedByDatabase,
-                workloads: Vec::new(),
-                owner: None,
-                tool: None,
-                database: Some(database),
-                pods: Vec::new(),
-            }),
+            Some(database) => out.warnings.push(used_by(object, &database)),
             None => out
                 .deleted
                 .push((object.resource.clone(), object.name.clone())),

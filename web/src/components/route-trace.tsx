@@ -5,16 +5,14 @@ import XCircleFillIcon from "~icons/ph/x-circle-fill"
 
 import type { Schemas } from "@/api/client"
 import { useBrowserCheck } from "@/components/browser-check"
-import { useDomainWords } from "@/components/domain-setup"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
-import { useSentence, useT } from "@/i18n"
+import { useSentence, useT, type Translate } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { checkUrl } from "@/model/browser-check"
-import { severity } from "@/model/severity"
 
 type Route = Schemas.RouteTraceView
 type HopStatus = Schemas.HopStatus
@@ -31,11 +29,22 @@ const statusTone: Record<HopStatus, string> = {
   unknown: "text-tertiary",
 }
 
-const verdict = {
-  ok: { health: "ok", key: "trace.reachable" },
-  failed: { health: severity.unreachable, key: "trace.unreachable" },
-  unknown: { health: "idle", key: "trace.unverified" },
+const stateWords = {
+  noReplica: "trace.noReplica",
+  noRecord: "domain.noRecord",
+  certificateFailed: "domain.cert.failed",
+  elsewhere: "domain.elsewhere",
+  issuing: "domain.pending",
+  reachable: "trace.reachable",
+  unreachable: "trace.unreachable",
+  unknown: "trace.unverified",
 } as const
+
+/** How an address of the service `name` stands, in words. */
+export function addressWords(t: Translate, state: Schemas.AddressState, name: string): string {
+  if (state === "waitsForService") return t("trace.waiting", name)
+  return state === "stopped" ? t("trace.stopped", name) : t(stateWords[state])
+}
 
 /** Whether its certificate is one of the checks, so that people reach it over HTTPS. */
 export const hasTls = (route: Route) => route.hops.some((h) => h.step === "certificate")
@@ -57,59 +66,23 @@ export function RouteChecks({ route }: { route: Route }) {
   )
 }
 
-/** The state of an address as the cluster knows it, as a dot and its words; undefined where only a
- * browser can tell. */
-export function useAddressWords() {
+/** How a domain stands, as a dot and its words. Where the cluster can't tell, the browser checks it
+ * once `ref`, which goes on its row, is on screen. That the browser reaches a domain (`works`) is
+ * said beside the server's answer. */
+export function useAddressState(route: Route | undefined, name: string, works: boolean) {
   const t = useT()
-  const words = useDomainWords()
-  return (route: Route, waiting: string | undefined) => {
-    const lead = conclusion(route, waiting)
-    if (lead.kind === "browser") return undefined
-    if (lead.kind === "setup") return words(lead.check)
-    if (waiting) return { health: "idle" as const, text: waiting }
-    return { health: verdict[route.status].health, text: t(verdict[route.status].key) }
-  }
-}
-
-/** The same for a row of its own. `ref` goes on the row, whose domain the browser checks once it is
- * on screen where the cluster can't tell. */
-export function useAddressState(route: Route | undefined, waiting: string | undefined) {
-  const t = useT()
-  const words = useAddressWords()
-  const lead = route && conclusion(route, waiting)
-  const browser = useBrowserCheck(
-    route?.address ?? "",
-    lead?.kind === "browser" && lead.tls,
-    lead?.kind === "browser",
-  )
-  const said =
-    route &&
-    (words(route, waiting) ?? { health: browser.health, text: t(`browserCheck.${browser.state}`) })
-  return { ref: browser.ref, said }
-}
-
-type Lead =
-  | { kind: "setup"; check: NonNullable<Route["domain"]> }
-  | { kind: "browser"; tls: boolean }
-  | { kind: "verdict" }
-
-/** The domain's setup when it is what to say. A check that failed needs someone; a certificate
- * being issued does not. */
-function openSetup({ domain, status }: Route) {
-  if (!domain || domain.setup === "valid") return undefined
-  return domain.setup === "pending" && status === "failed" ? undefined : domain
-}
-
-/** One conclusion: the record or certificate to fix first, else the browser's check where the
- * cluster could not tell, else the cluster's verdict. The rest waits in the checks. */
-function conclusion(route: Route, waiting: string | undefined): Lead {
-  if (waiting) return { kind: "verdict" }
-  const check = openSetup(route)
-  if (check) return { kind: "setup", check }
-  const tls = hasTls(route)
-  const unverified = route.kind === "domain" && route.status === "unknown"
-  if (unverified && checkUrl(route.address, tls) !== undefined) return { kind: "browser", tls }
-  return { kind: "verdict" }
+  const tls = route !== undefined && hasTls(route)
+  const asks = route?.state === "unknown" && checkUrl(route.address, tls) !== undefined
+  const browser = useBrowserCheck(route?.address ?? "", tls, asks)
+  if (!route) return { ref: browser.ref }
+  if (asks)
+    return {
+      ref: browser.ref,
+      said: { health: browser.health, text: t(`browserCheck.${browser.state}`) },
+    }
+  const words = addressWords(t, route.state, name)
+  const text = works ? t("browserCheck.stillReachable", words) : words
+  return { ref: browser.ref, said: { health: route.health, text } }
 }
 
 /** Each hop from the address to a ready replica as Zeabur checked it. */

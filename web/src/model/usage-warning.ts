@@ -24,21 +24,6 @@ export function busiest(
   return most
 }
 
-/** By container name, the containers whose latest stop in some pod was `OOMKilled`, with when the
- * latest such stop was. A container that is stopped now (a run of a task) has its stop in
- * `terminated`, the one before in `lastTermination`. */
-export function outOfMemory(service: Service): Map<string, { at?: string }> {
-  const found = new Map<string, { at?: string }>()
-  for (const status of service.pods.flatMap((p) => p.containerStatuses ?? [])) {
-    const stop = status.terminated ?? status.lastTermination
-    if (stop?.reason !== "OOMKilled") continue
-    const at = stop.finishedAt ?? undefined
-    const before = found.get(status.name)?.at
-    found.set(status.name, { at: before && (!at || before > at) ? before : at })
-  }
-  return found
-}
-
 /** The usage (cores or bytes) when it is above the request as typed; `undefined` without a usage
  * or a readable request. */
 export function aboveRequest(

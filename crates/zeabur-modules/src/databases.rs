@@ -1018,12 +1018,15 @@ impl Database {
             display_name: display_name(&object.metadata),
             provenance: zeabur_graph::provenance(&object.metadata),
             group: None,
-            origin: zeabur_model::ObjectReference::complete(
-                &format!("{}/{}", read.group, read.version),
-                read.kind,
-                Some(namespace),
-                &name,
-            ),
+            origin: zeabur_model::ObjectReference {
+                uid: object.metadata.uid.clone(),
+                ..zeabur_model::ObjectReference::complete(
+                    &format!("{}/{}", read.group, read.version),
+                    read.kind,
+                    Some(namespace),
+                    &name,
+                )
+            },
             engine: provider.engine,
             provider: provider.module.id.to_owned(),
             api_version: format!("{}/{}", read.group, read.version),

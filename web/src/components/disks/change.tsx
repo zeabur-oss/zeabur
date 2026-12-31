@@ -60,12 +60,17 @@ export function ChangeDisk({
   saveLabel?: string
   onBackups?: () => void
 }) {
-  const { project, service, row, mount, removable, onSave } = props
-  const deletion = useDiskDeletion(project, claimOf(mount), backupUser(service), {
-    workload: { kind: service.kind, name: service.name },
-    container: row.container,
-    mountPath: mount.mountPath,
-  })
+  const { project, service, row, mount, disk, removable, onSave } = props
+  const deletion = useDiskDeletion(
+    project,
+    { name: claimOf(mount), uid: disk.uid },
+    backupUser(service),
+    {
+      workload: { kind: service.kind, name: service.name },
+      container: row.container,
+      mountPath: mount.mountPath,
+    },
+  )
   const leave = (then: () => void) => () => {
     onClose()
     then()

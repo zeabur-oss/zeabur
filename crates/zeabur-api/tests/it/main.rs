@@ -9,6 +9,7 @@
 )]
 
 mod account;
+mod affected_objects;
 mod ai_builder;
 mod api;
 mod api_tokens;

@@ -799,12 +799,15 @@ impl ObjectStorage {
         Self {
             display_name: databases::display_name(&seaweed.metadata),
             provenance: zeabur_graph::provenance(&seaweed.metadata),
-            origin: zeabur_model::ObjectReference::complete(
-                API_VERSION,
-                "Seaweed",
-                Some(namespace),
-                &name,
-            ),
+            origin: zeabur_model::ObjectReference {
+                uid: seaweed.metadata.uid.clone(),
+                ..zeabur_model::ObjectReference::complete(
+                    API_VERSION,
+                    "Seaweed",
+                    Some(namespace),
+                    &name,
+                )
+            },
             state: State::Unknown,
             readiness: None,
             conditions: Vec::new(),

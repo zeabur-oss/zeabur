@@ -515,7 +515,7 @@ pub(crate) async fn read(
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
     let http_routes = objects.http_routes.clone();
     let (mut snapshot, mut unreadable) = snapshot(objects, now);
-    owners::read(cluster, &mut snapshot).await;
+    snapshot.owners = owners::read(cluster, &snapshot).await;
     let mut projection = zeabur_graph::project(&snapshot);
     if projection.services.is_empty() {
         exists(cluster, project).await?;

@@ -1,10 +1,12 @@
 // What a server's row on the home page and in the cluster share.
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
+import { nodesQuery } from "@/api/queries"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
-import type { Fill } from "@/model/node-health"
+import { barLimits, fillHealth, type Fill } from "@/model/node-health"
 
 /** The name; its link covers the whole card or row. */
 export function ServerLink({ name, className }: { name: string; className?: string }) {
@@ -24,10 +26,12 @@ export function ServerLink({ name, className }: { name: string; className?: stri
 }
 
 export const ROOMS = ["cpu", "memory", "disk"] as const
-export type Room = (typeof ROOMS)[number]
+type Room = (typeof ROOMS)[number]
 
+/** A fill of a node in words and colours. */
 export function useFillText() {
   const t = useT()
+  const thresholds = useQuery(nodesQuery).data?.thresholds
   const { cores, memoryPair, percent } = useQuantityFormat()
   const amounts = (room: Room, { amount, whole }: Fill) =>
     room === "cpu"
@@ -35,7 +39,16 @@ export function useFillText() {
       : t("node.bytesOf", ...memoryPair(amount, whole))
   const share = ({ basis, share: of }: Fill) =>
     basis === "used" ? percent(of) : t("cluster.reservedShare", percent(of))
-  return { amounts, share }
+  const tone = (room: Room, fill: Fill) => {
+    const health = fillHealth(thresholds, room, fill)
+    return health === "fail"
+      ? "text-fail-strong"
+      : health === "warn"
+        ? "text-warn-strong"
+        : undefined
+  }
+  const limits = (room: Room, fill?: Fill) => barLimits(thresholds, room, fill?.basis)
+  return { amounts, share, tone, limits }
 }
 
 export function NotMeasured() {

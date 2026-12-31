@@ -68,6 +68,7 @@ pub(super) fn build_failed(service: &Service, selected: &ProjectBuild) -> Diagno
         remedy: Remedy::ReadBuild,
         caused_by: None,
         port_fix: None,
+        browser_check: None,
         cause_unknown: false,
     }
 }

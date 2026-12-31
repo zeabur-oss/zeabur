@@ -465,7 +465,10 @@ pub(crate) fn claim(
     let storage_class = spec.and_then(|s| s.storage_class_name.clone());
     let ignores_size = provisioner(claim, classes).map(|driver| is_local_path(driver, local));
     ClaimStorage {
-        origin: ObjectReference::complete("v1", "PersistentVolumeClaim", Some(project), &name),
+        origin: ObjectReference {
+            uid: claim.metadata.uid.clone(),
+            ..ObjectReference::complete("v1", "PersistentVolumeClaim", Some(project), &name)
+        },
         claim: name,
         mounted: None,
         unused_since: unused_since(claim),

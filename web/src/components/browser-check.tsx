@@ -3,8 +3,7 @@ import { useEffect } from "react"
 import type { Schemas } from "@/api/client"
 import { useSeen } from "@/lib/in-view"
 import { store } from "@/lib/stores"
-import { domainIn, verdictOf } from "@/model/address-reach"
-import { severity } from "@/model/severity"
+import { verdictOf } from "@/model/address-reach"
 import { CHECK_EVERY, check, checkUrl, due, type BrowserCheck } from "@/model/browser-check"
 
 type Diagnosis = Schemas.Diagnosis
@@ -36,14 +35,14 @@ export function useBrowserChecks(): (address: string, tls: boolean) => BrowserCh
   }
 }
 
-const httpsUrl = (address?: string) => (address ? checkUrl(address, true) : undefined)
+const httpsUrl = (address?: string | null) => (address ? checkUrl(address, true) : undefined)
 
 /** Whether each of `diagnoses` is a problem: a domain without a DNS record that points here is
  * checked from the browser over https, which a CDN serves also where the cluster does not. It is
  * checked again when the diagnoses were read again (`readAt`), at most once a minute. */
 export function useVerdicts(diagnoses: Diagnosis[], readAt: number) {
   const results = checks.useValue()
-  const urls = diagnoses.flatMap((d) => httpsUrl(domainIn(d)) ?? []).join(" ")
+  const urls = diagnoses.flatMap((d) => httpsUrl(d.browserCheck) ?? []).join(" ")
   useEffect(() => {
     for (const url of urls.split(" ").filter(Boolean))
       if (due(checks.get().get(url), Date.now())) start(url)
@@ -79,7 +78,7 @@ export function useBrowserCheck(address: string, tls: boolean, on = true) {
 
 const browserHealth = {
   reachable: "ok",
-  unreachable: severity.dnsElsewhere,
+  unreachable: "warn",
   checking: "idle",
   skipped: "idle",
 } as const

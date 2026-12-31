@@ -1006,6 +1006,18 @@ const isPlain = (warning: Schemas.PlanWarning): warning is PlainWarning =>
   warning.type === "buildsPermissionDenied" ||
   warning.type === "gatewaysUnknown"
 
+function claimsText(
+  t: Translate,
+  warning: Extract<Schemas.PlanWarning, { type: "claimDataMayBeLost" | "claimsUnlisted" }>,
+): Said {
+  if (warning.type === "claimsUnlisted")
+    return namedText(t, warning.claims, (list) =>
+      t("warn.claimsUnlisted", warning.target.name, list),
+    )
+  const said = claimDataSaid(t, warning)
+  return { text: said.text, health: said.kept ? "warn" : "fail" }
+}
+
 function warningText(
   t: Translate,
   warning: Exclude<
@@ -1030,10 +1042,9 @@ function warningText(
       )
     case "stays":
       return { text: staysSentence(t, warning), health: "idle" }
-    case "claimDataMayBeLost": {
-      const said = claimDataSaid(t, warning)
-      return { text: said.text, health: said.kept ? "warn" : "fail" }
-    }
+    case "claimDataMayBeLost":
+    case "claimsUnlisted":
+      return claimsText(t, warning)
     case "rightsMissing":
       return namedText(
         t,
@@ -1095,6 +1106,7 @@ function warningSentence(
         | "buildsUnknown"
         | "rightsMissing"
         | "claimDataMayBeLost"
+        | "claimsUnlisted"
         | "recreated"
         | "deletesProject"
         | "removesFinalizers"

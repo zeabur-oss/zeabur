@@ -8,33 +8,18 @@ import { ListRow } from "@/components/list-row"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { isRefused } from "@/lib/status"
+import { verdictWords } from "@/model/backup-verdict"
 import { nextStep, type Cause, type NextStep } from "@/model/cluster-backup-page"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
 
-function what(t: Translate, cause: Cause): string {
-  switch (cause.kind) {
-    case "location":
-      return t(
-        `clusterBackups.cause.${cause.location?.problem ?? "other"}`,
-        cause.location?.name ?? "",
-      )
-    case "data":
-      return t("clusterBackups.cause.data", cause.affected)
-    case "timesUnknown":
-      return t("clusterBackups.cause.timesUnknown", cause.schedule ?? "")
-    default:
-      return t(`clusterBackups.cause.${cause.kind}`)
-  }
-}
-
 /** Failures say since when nothing has been backed up. */
-function useTitle(cause: Cause): string {
+function useTitle(cause: Cause, { verdict }: Schemas.ClusterBackups): string {
   const { t, locale } = useI18n()
-  const said = what(t, cause)
-  const failing = ["location", "failed", "partial", "missed"].includes(cause.kind)
-  return failing && cause.since
-    ? t("clusterBackups.cause.since", said, formatDayTime(cause.since, locale))
+  if (cause.kind === "data") return t("clusterBackups.cause.data", cause.affected)
+  const said = verdictWords(t, { ...verdict, state: cause.kind })
+  return verdict.since
+    ? t("clusterBackups.cause.since", said, formatDayTime(verdict.since, locale))
     : said
 }
 
@@ -95,7 +80,7 @@ export function CauseCard({
   children?: ReactNode
 }) {
   const t = useT()
-  const title = useTitle(cause)
+  const title = useTitle(cause, data)
   const detail = useDetail(cause, data)
   const step = nextStep(data, cause)
   const button =

@@ -81,7 +81,7 @@ pub(crate) async fn get(
         &mut unreadable,
     )
     .await;
-    super::owners::read(cluster.as_ref(), &mut snapshot).await;
+    snapshot.owners = super::owners::read(cluster.as_ref(), &snapshot).await;
     let mut placement = zeabur_graph::placement::place(&Input {
         snapshot: &snapshot,
         http_routes: &http_routes,

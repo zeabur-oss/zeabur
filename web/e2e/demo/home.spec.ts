@@ -42,7 +42,7 @@ test("a failed cluster backup is on Home, with a button to the backups", async (
   await page.goto("/")
   const list = attention(page)
   await list.getByRole("button", { name: /more$/ }).click()
-  const row = list.getByRole("listitem").filter({ hasText: "The last backup didn't finish." })
+  const row = list.getByRole("listitem").filter({ hasText: "The last backup failed" })
   await row.getByRole("link", { name: "View backups" }).click()
   await expect(page).toHaveURL(/\/cluster\/backups$/)
 })

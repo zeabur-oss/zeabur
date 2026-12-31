@@ -23,28 +23,8 @@ import {
   type DnsSetup,
 } from "@/model/domains"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { severity } from "@/model/severity"
 
 type DomainCheck = Schemas.DomainCheck
-
-const configHealth = {
-  valid: "ok",
-  invalid: severity.unreachable,
-  pending: severity.issuingCertificate,
-  elsewhere: severity.dnsElsewhere,
-  unknown: "idle",
-} as const
-
-/** Whether a domain is set up, as a dot and its words. */
-export function useDomainWords() {
-  const t = useT()
-  return ({ setup, dns }: DomainCheck) => {
-    if (setup === "invalid" && dns === "missing")
-      return { health: severity.dnsMissing, text: t("domain.noRecord") }
-    const text = setup === "invalid" ? t("domain.cert.failed") : t(`domain.${setup}`)
-    return { health: configHealth[setup], text }
-  }
-}
 
 /** Until when an issued certificate is valid; nothing for any other. */
 export function CertificateNote({ certificate }: { certificate: DomainCheck["certificate"] }) {
@@ -96,7 +76,7 @@ function CertificateTrouble({
   return (
     <div className="flex flex-col gap-1">
       <p className="flex flex-wrap items-center gap-1.5 font-medium">
-        <StatusDot health={failed ? severity.certificateFailed : severity.issuingCertificate} />
+        <StatusDot health={certificate.health} />
         {failed ? t("domain.cert.failed") : t("domain.cert.issuing")}
         {failed ? (
           <span className="font-normal text-secondary">{t("domain.cert.retries")}</span>
@@ -246,8 +226,8 @@ type DnsRecords = Exclude<DnsSetup, { as: "name" }>
 
 const foundHealth = {
   found: "ok",
-  missing: severity.dnsMissing,
-  elsewhere: severity.dnsElsewhere,
+  missing: "fail",
+  elsewhere: "warn",
   unknown: "idle",
 } as const
 

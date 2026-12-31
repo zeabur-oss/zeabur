@@ -47,10 +47,10 @@ describe("deployments on the axis", () => {
   })
 })
 
-const stopped = (finishedAt: string, reason: string): Schemas.ContainerTermination => ({
+const stopped = (finishedAt: string, outOfMemory: boolean): Schemas.ContainerTermination => ({
   exitCode: 137,
   finishedAt,
-  reason,
+  outOfMemory,
 })
 const crashed = pod({
   name: "web-1",
@@ -61,7 +61,7 @@ const crashed = pod({
       name: "web",
       restarts: 3,
       waiting: { reason: "CrashLoopBackOff" },
-      lastTermination: stopped(day(25), "OOMKilled"),
+      lastTermination: stopped(day(25), true),
     }),
   ],
 })
@@ -129,7 +129,7 @@ describe("the run whose last lines are shown", () => {
       ready: false,
       cause: "crashing",
       containerStatuses: [
-        containerStatus({ name: "web", restarts: 4, lastTermination: stopped(day(25), "Error") }),
+        containerStatus({ name: "web", restarts: 4, lastTermination: stopped(day(25), false) }),
       ],
     })
     const failing = service({ pods: [again] })

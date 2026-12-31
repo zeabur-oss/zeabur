@@ -1,8 +1,13 @@
 // The name a person types to confirm a plan that deletes something.
 import type { Schemas } from "@/api/client"
-import { isReachPolicy } from "@/model/project-reach"
 
 type Change = Schemas.Change
+
+/** Whether a deletion is of a policy that Connections from other projects writes (zeabur-model
+ * `PROJECT_POLICY` and `allow_name`). */
+const isReachPolicy = ({ resource, name }: Extract<Change, { op: "delete" }>) =>
+  resource.resource === "networkpolicies" &&
+  (name === "zeabur-project" || name.startsWith("zeabur-allow-from-"))
 
 /** The name a person types to confirm a plan that deletes something: the project's when it
  * deletes `project`, else the first object it deletes; `undefined` when there is none. The rules

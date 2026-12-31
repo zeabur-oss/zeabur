@@ -297,6 +297,8 @@ fn container_status(status: &ContainerStatus, init: bool) -> ContainerStatusSumm
 fn termination(terminated: &ContainerStateTerminated) -> ContainerTermination {
     ContainerTermination {
         reason: terminated.reason.clone(),
+        out_of_memory: PodCause::of(terminated.reason.as_deref(), false)
+            == Some(PodCause::OutOfMemory),
         exit_code: terminated.exit_code,
         started_at: terminated.started_at.as_ref().map(|time| time.0),
         finished_at: terminated.finished_at.as_ref().map(|time| time.0),

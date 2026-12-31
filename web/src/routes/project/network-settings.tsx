@@ -10,17 +10,12 @@ import { bounded } from "@/components/plan/groups"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
-import {
-  oneChangeEach,
-  otherPolicies,
-  reachEdit,
-  reachOf,
-  type ReachChoice,
-  type ReachEdit,
-} from "@/model/project-reach"
 import { Card } from "@zeabur-oss/design-system/components/card"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
+
+/** Only the projects of `from` can connect while it is `closed`. */
+type ReachChoice = Pick<Schemas.NetworkPolicyProjectReach, "closed" | "from">
 
 /** Who can connect, in one sentence. */
 export const reachText = (t: Translate, { closed, from }: ReachChoice): string => {
@@ -30,16 +25,6 @@ export const reachText = (t: Translate, { closed, from }: ReachChoice): string =
     : t("projectSettings.reachNone")
 }
 
-/** The changes of an edit, as the server builds them. */
-async function changesOf(project: string, { isolate, remove, allow }: ReachEdit) {
-  const drafts = await Promise.all([
-    ...remove.map((policy) => zeabur.getDisallowChanges(project, { policy })),
-    ...(isolate ? [zeabur.getIsolationChanges(project)] : []),
-    ...allow.map((from) => zeabur.getAllowChanges(project, { from })),
-  ])
-  return oneChangeEach(drafts.flatMap((draft) => draft.changes))
-}
-
 /** Which other projects may connect to this one. */
 export function ReachDrawer({
   project,
@@ -47,21 +32,22 @@ export function ReachDrawer({
   onClose,
 }: {
   project: string
-  reach: Schemas.NetworkPolicyReachability
+  reach: Schemas.NetworkPolicyProjectReach
   onClose: () => void
 }) {
   const t = useT()
   const gate = useGates(project)("changeNetworkPolicies")
-  const [choice, setChoice] = useState<ReachChoice>(() => reachOf(reach))
+  const [choice, setChoice] = useState<ReachChoice>(reach)
   const [failure, setFailure] = useState<unknown>()
   const { deploy, deploying, refusal, dialog } = useDeploy(project, onClose)
   const title = t("projectSettings.reach")
-  const others = otherPolicies(reach)
+  const { others } = reach
   const save = async () => {
     if (deploying || !gate.open) return
     setFailure(undefined)
     try {
-      const changes = await changesOf(project, reachEdit(reach, choice))
+      const { closed, from } = choice
+      const { changes } = await zeabur.getReachChanges(project, { closed, from })
       if (changes.length === 0) return onClose()
       await deploy({
         title: t("title.reach", project),
@@ -104,7 +90,7 @@ export function ReachDrawer({
         {choice.closed ? (
           <AllowedProjects
             project={project}
-            now={reachOf(reach).from}
+            now={reach.from}
             from={choice.from}
             disabled={!gate.open}
             onChange={(from) => setChoice({ closed: true, from })}

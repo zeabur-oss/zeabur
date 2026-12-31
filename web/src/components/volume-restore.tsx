@@ -222,6 +222,11 @@ function VolumeRestore({
         start={start}
         into={own ? into : undefined}
         places={places}
+        note={(backup) =>
+          restorable.find((s) => s.id === backup)?.beforeClaim
+            ? t("restore.volume.beforeClaim", claim)
+            : undefined
+        }
         source={() => (read.schedule ? null : <StoppedSource read={read} />)}
         newName={{
           label: t("volumeRestore.name"),
