@@ -95,11 +95,11 @@ describe("the trouble with the last backup", () => {
         ready: true,
         schedules: [],
         runs: [run({})],
-        standing: { state: "failing", health: "warn", restorableTo: "monday" },
+        archiveFailure: { since: "sunday" },
+        standing: { state: "failing", health: "warn", failingSince: "sunday" },
       },
     })
-    expect(backupTrouble(db)).toEqual({ as: "standing" })
-    expect(backupStanding(t, db, (at) => at).outlook).toBe("dbBackups.failing")
+    expect(backupTrouble(db)).toEqual({ as: "archive", since: "sunday" })
   })
 
   test("a good backup alone cannot confirm that schedules still run", () => {
