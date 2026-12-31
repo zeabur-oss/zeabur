@@ -1,3 +1,4 @@
+import { envSentence, fieldsOf } from "@/components/plan/ops/objects"
 import { fixed, type OpsOf } from "@/components/plan/ops/op"
 
 /** The sentence of building again, by whether it uses the cache. */
@@ -32,7 +33,11 @@ export const buildOps: OpsOf<
     action: (t) => t("action.upload"),
   },
   buildOptions: {
-    sentence: (t, c) => t("confirm.buildOptions", c.build),
+    sentence: (t, { build, env = [] }, plan) =>
+      t("common.sentences", [
+        ...(env.length > 0 ? [envSentence(t, env, fieldsOf(plan, "Build", build), build)] : []),
+        t("confirm.buildOptions", build),
+      ]),
     action: (t) => t("action.saveBuildOptions"),
   },
   setBuild: {

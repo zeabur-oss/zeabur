@@ -409,7 +409,7 @@ async fn compute_changes(
         },
         request,
     )
-    .map_err(plan_problem)?;
+    .map_err(|error| secrets::refused_plan(error, project, unreadable))?;
     made::refuse_taken_secret(&plan, snapshot, project)?;
     plan.warnings.extend(expanded.warnings);
     let policies: Vec<&str> = deleted(request)

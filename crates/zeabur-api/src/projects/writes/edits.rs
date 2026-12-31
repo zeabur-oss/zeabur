@@ -1,8 +1,8 @@
 //! What a plan reads before it edits an object as YAML, deletes it or restarts it: the object
-//! itself. The same for the Zeabur Builder `Build` it builds again, changes the options of, or
-//! tells of Keel. A plan that sets or removes a service's `Build`, or deletes a service with what
-//! it uses, reads every `Build` of the project: whether the service has one, and which others read
-//! its credentials or make its images.
+//! itself. The same for the Zeabur Builder `Build` it builds again or tells of Keel. A plan
+//! that sets or removes a service's `Build`, changes its options, or deletes a service with what it
+//! uses, reads every `Build` of the project: whether the service has one, and which others read its
+//! Secrets or make its images.
 
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_plan::servers::ServersChange;
@@ -79,7 +79,10 @@ pub(super) async fn edited_objects(
         let needed = request.changes.iter().any(|c| {
             matches!(
                 c,
-                Change::ChooseBuild { .. } | Change::SetBuild(_) | Change::RemoveBuild { .. }
+                Change::BuildOptions(_)
+                    | Change::ChooseBuild { .. }
+                    | Change::SetBuild(_)
+                    | Change::RemoveBuild { .. }
             )
         });
         let builds = project_builds(cluster, project, "Build", needed, &mut builds_refused)
@@ -111,7 +114,6 @@ pub(super) async fn edited_objects(
 fn edited<'a>(change: &'a Change, builds: &'a ResourceRef) -> Option<(&'a ResourceRef, &'a str)> {
     if let Change::Rebuild { build, .. }
     | Change::Upload { build }
-    | Change::BuildOptions(zeabur_plan::BuildOptionsChange { build, .. })
     | Change::AutoUpdate {
         update: zeabur_plan::Update::NewBuilds { build, .. },
         ..

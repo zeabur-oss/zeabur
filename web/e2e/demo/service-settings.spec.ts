@@ -617,3 +617,24 @@ test("a manual deployment keeps its repository visible in Settings and above bot
     ).toBeGreaterThanOrEqual(bottom)
   }
 })
+
+test("build options plan the paths and variables with one request", async ({ page }) => {
+  const asked: string[] = []
+  page.on("request", (request) => {
+    if (request.method() === "POST") asked.push(new URL(request.url()).pathname)
+  })
+  await page.goto("/projects/blog/services/Deployment/docs?tab=settings")
+  await page.getByRole("button", { name: "Edit Build options" }).click()
+  const drawer = page.getByRole("dialog")
+  const review = drawer.getByRole("button", { name: "Review changes" })
+  await expect(review).toBeDisabled()
+  await drawer.getByRole("button", { name: "Remove", exact: true }).click()
+  await drawer.getByLabel("Add or replace").fill("SENTRY_TOKEN=s3cret")
+  await review.click()
+  await expect(drawer).toContainText("NPM_TOKEN")
+  await expect(drawer).toContainText("SENTRY_TOKEN")
+  await expect(drawer).toContainText("A deleted value can't be restored here.")
+  expect(asked.filter((path) => path.startsWith("/api/v1/projects/blog/"))).toEqual([
+    "/api/v1/projects/blog/plan",
+  ])
+})

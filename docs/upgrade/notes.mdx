@@ -104,7 +104,7 @@ Only for scripts that send changes to `/api/v1/projects/<project>/plan` and `app
 | `createImageService` | `{"pullSecret": "team"}` | `{"pull": {"type": "secret", "name": "team"}}` |
 | `createImageService` | `{"registry": {"server": …}}` | `{"pull": {"type": "login", "server": …}}` |
 
-The variables of `createImageService` and `buildOptions` take the same `valueFrom`, but only from a Secret. A `probe` of another kind uses `tcpSocket`, `grpc` or `exec`. Reading an image with `/api/v1/projects/<project>/images/inspect` also takes `pull`.
+The variables of `createImageService` and `buildOptions` take the same `valueFrom`, but only from a Secret. A `value` in `buildOptions` now goes in the Secret `<build>-build-env`, which the build reads. A `probe` of another kind uses `tcpSocket`, `grpc` or `exec`. Reading an image with `/api/v1/projects/<project>/images/inspect` also takes `pull`.
 
 A variable now needs either `value` or `valueFrom`. For an empty variable, send `"value": ""`. A request with a wrong or unknown field in these changes gets `400`, and `detail` names the field.
 

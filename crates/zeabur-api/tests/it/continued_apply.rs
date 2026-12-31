@@ -264,6 +264,12 @@ mod tests {
                         "container": "site", "build": "nightly"},
                     {"op": "rebuild", "build": "nightly"}]),
             ),
+            case(
+                "build options",
+                deploy_from_git::tests::with_build_variables,
+                json!([{"op": "buildOptions", "build": "site", "env": [
+                    {"op": "set", "name": "A", "value": "n3w"}, {"op": "remove", "name": "B"}]}]),
+            ),
             case("deletion of a service", with_flags, delete_web()),
             // The database and its disk are both among the writes that are left.
             case(

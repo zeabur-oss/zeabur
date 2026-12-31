@@ -3078,44 +3078,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/builds/{build}/options":
-    post:
-      tags:
-      - projects
-      summary: |-
-        The changes to plan to give a `Build` the options of the form, read against the `Build` as it
-        is now. Nothing is written.
-      operationId: previewBuildOptions
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: build
-        in: path
-        description: The `Build`'s name
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/BuildOptionsForm"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/certificates/{secret}":
     get:
       tags:
@@ -10763,35 +10725,14 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/EnvEdit_SecretValueFrom"
-          description: The build variables to set or remove, `spec.env`.
+          description: |-
+            The build variables to set or remove, `spec.env`. A `value` goes in the `Build`'s Secret,
+            `<build>-build-env`, never in the `Build`.
         method:
           oneOf:
           - $ref: "#/components/schemas/BuildMethod"
             description: How it builds, `spec.builderRef`. The source and its credentials stay.
           - type: "null"
-    BuildOptionsForm:
-      type: object
-      description: What the options form holds.
-      required:
-      - directory
-      - dockerfile
-      properties:
-        directory:
-          type: string
-          description: The build context inside the repository or folder; empty for its root.
-        dockerfile:
-          type: string
-          description: The Dockerfile, relative to the context; empty for `Dockerfile`.
-        removed:
-          type: array
-          items:
-            type: string
-          description: The variables to remove.
-        set:
-          type: array
-          items:
-            $ref: "#/components/schemas/NameValue"
-          description: The variables to set, each with its value.
     BuildPermissionsPlan:
       type: object
       description: One RoleBinding creation per project that needs one.
