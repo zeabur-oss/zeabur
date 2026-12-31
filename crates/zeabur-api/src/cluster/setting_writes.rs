@@ -1,5 +1,5 @@
 //! `POST /api/v1/cluster/settings/apply`: sends the reviewed writes of any cluster setting, and the
-//! table of what each setting may write ([`table`]).
+//! table of what each setting may write (`table`).
 //!
 //! A new setting needs a plan, a [`ClusterSetting`] and its rows. Everything is written as the
 //! person, so RBAC decides whether they may.
