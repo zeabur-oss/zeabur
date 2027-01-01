@@ -151,7 +151,7 @@ A static website needs no Dockerfile. Railpack builds the pages and serves them 
 
 For any other project, enter the folder with the finished files, such as `dist`, in **Output folder** under **More settings**. The path starts from the root directory. Do the same when `package.json` has a `start` script of its own: without an output folder, Railpack runs that script instead. If there is a `build` script, it runs first.
 
-For a service that already exists, go to **Settings** → **Source and version** and select **Edit** on the **Build options** row. Change **Output folder** and apply it. Then open **More build actions** beside **Build again** in **Deployments** and select **Build again without the cache**, because an ordinary build keeps the folder of the last successful one. Clear the field to let Railpack find the folder again.
+For a service that already exists, go to **Settings** → **Source and version** and select **Edit** on the **Build options** row. Change **Output folder** and apply it. The new folder takes effect in the next build; to start one now, select **Build again** in **Deployments**. Clear the field to let Railpack find the folder again.
 
 ### Paths that don't exist
 
