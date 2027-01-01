@@ -226,7 +226,7 @@ mod tests {
                         (o.id.kind, database.id.kind),
                         (ScheduledBackup, Cluster)
                             | (BackupPolicy, MySQLCluster)
-                            | (PhysicalBackup, MariaDB)
+                            | (Backup, MariaDB)
                     )
             };
             let mut objects = self.project.objects.iter();
@@ -376,8 +376,8 @@ mod tests {
         })
     }
 
-    /// The collisions of names in `project`.
-    fn collisions(project: &Project) -> Vec<&'static str> {
+    /// The kinds of name collision, each with whether `project` has it.
+    fn collisions(project: &Project) -> [(&'static str, bool); 10] {
         let objects = &project.objects;
         let is_root = |o: &&Object| o.id.kind.is_workload() || o.id.kind.is_database();
         let of_name = |name: &str| {
@@ -471,9 +471,6 @@ mod tests {
                     .any(|o| o.names.iter().map(selected).sum::<usize>() > 1),
             ),
         ]
-        .into_iter()
-        .filter_map(|(collision, has)| has.then_some(collision))
-        .collect()
     }
 
     /// The rules only say something about projects in which names collide.
@@ -484,13 +481,10 @@ mod tests {
         let mut found: BTreeMap<&str, u32> = BTreeMap::new();
         for _ in 0..PROJECTS {
             let project = project().new_tree(&mut runner).unwrap().current();
-            for collision in collisions(&project) {
-                *found.entry(collision).or_default() += 1;
-            }
-            if taken(&project).is_some_and(|taken| taken.len() > 1) {
-                *found
-                    .entry("the deletion takes something along")
-                    .or_default() += 1;
+            let along = taken(&project).is_some_and(|taken| taken.len() > 1);
+            let takes = ("the deletion takes something along", along);
+            for (collision, has) in collisions(&project).into_iter().chain([takes]) {
+                *found.entry(collision).or_default() += u32::from(has);
             }
         }
         for (collision, times) in found {

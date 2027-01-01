@@ -111,9 +111,11 @@ fn used_by(object: &Fetched, database: &str) -> Warning {
     }
 }
 
-/// An object of [`MadeReads::objects`], by its plural and name.
-fn key(object: &Fetched) -> (&str, &str) {
-    (&object.resource.resource, &object.name)
+/// An object of [`MadeReads::objects`], by its group, plural and name: two operators have
+/// `backups`.
+fn key(object: &Fetched) -> [&str; 3] {
+    let resource = &object.resource;
+    [&resource.group, &resource.resource, &object.name]
 }
 
 /// The API group of the databases whose operator reads the kinds of `group`: the backup plugin of
@@ -133,7 +135,7 @@ fn reached<'a>(
     resource: &ResourceRef,
     name: &str,
     operators: &BTreeSet<&str>,
-) -> BTreeSet<(&'a str, &'a str)> {
+) -> BTreeSet<[&'a str; 3]> {
     let root = reads
         .roots
         .iter()

@@ -7,7 +7,7 @@
       "type": "stays",
       "object": {"kind": "NetworkPolicy", "name": "web-egress-limit"},
       "reason": "shared",
-      "workloads": [{"kind": "StatefulSet", "name": "web"}]
+      "workloads": [{"kind": "StatefulSet", "name": "worker"}]
     }
   ]
 }

@@ -33,12 +33,12 @@ spec:
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: web
+  name: worker
   namespace: demo
-  uid: s-web
+  uid: s-worker
   resourceVersion: "61"
 spec:
-  serviceName: web
+  serviceName: worker
   selector:
     matchLabels: {app: web}
   template:

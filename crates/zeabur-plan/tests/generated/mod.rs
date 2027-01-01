@@ -50,7 +50,8 @@ pub(crate) enum Kind {
     NetworkPolicy,
     ScheduledBackup,
     BackupPolicy,
-    PhysicalBackup,
+    /// Of MariaDB.
+    Backup,
 }
 
 use Kind::*;
@@ -90,7 +91,7 @@ impl Kind {
             BackupPolicy => ("moco.cybozu.com/v1beta2", "backuppolicies"),
             MariaDB => ("k8s.mariadb.com/v1alpha1", "mariadbs"),
             MaxScale => ("k8s.mariadb.com/v1alpha1", "maxscales"),
-            PhysicalBackup => ("k8s.mariadb.com/v1alpha1", "physicalbackups"),
+            Backup => ("k8s.mariadb.com/v1alpha1", "backups"),
             Seaweed => ("seaweed.seaweedfs.com/v1", "seaweeds"),
             Certificate => ("cert-manager.io/v1", "certificates"),
             Pod => ("v1", "pods"),
@@ -109,7 +110,7 @@ impl Kind {
         self.is_database()
             || matches!(
                 self,
-                MaxScale | Certificate | ScheduledBackup | BackupPolicy | PhysicalBackup
+                MaxScale | Certificate | ScheduledBackup | BackupPolicy | Backup
             )
     }
 
@@ -127,8 +128,7 @@ impl Kind {
             Secret => &[Cluster, Certificate, Deployment, MariaDB],
             PersistentVolumeClaim => &[StatefulSet, Cluster, MySQLCluster],
             Deployment | DaemonSet | CronJob | Cluster | MySQLCluster | MariaDB | Seaweed
-            | Ingress | HTTPRoute | NetworkPolicy | ScheduledBackup | BackupPolicy
-            | PhysicalBackup => &[],
+            | Ingress | HTTPRoute | NetworkPolicy | ScheduledBackup | BackupPolicy | Backup => &[],
         }
     }
 
@@ -139,7 +139,7 @@ impl Kind {
                 &[Secret, ConfigMap, PersistentVolumeClaim]
             }
             Cluster | MySQLCluster | MariaDB | Seaweed | ScheduledBackup | BackupPolicy
-            | PhysicalBackup => &[Secret],
+            | Backup => &[Secret],
             Service | NetworkPolicy => &[Pod],
             Ingress => &[Service, Secret],
             HTTPRoute => &[Service],
@@ -160,7 +160,7 @@ impl Kind {
             PersistentVolumeClaim => format!("storage-{app}-{ordinal}"),
             NetworkPolicy => format!("{app}-egress-limit"),
             MaintenanceIngress => format!("{app}-maintenance"),
-            ScheduledBackup | BackupPolicy | PhysicalBackup => format!("{app}-backups"),
+            ScheduledBackup | BackupPolicy | Backup => format!("{app}-backups"),
             Secret if ordinal == 1 => format!("{app}-tls"),
             _ => app.to_owned(),
         }
@@ -526,7 +526,7 @@ fn owner(kinds: &'static [Kind]) -> BoxedStrategy<Id> {
 fn label(kind: Kind) -> BoxedStrategy<Option<Label>> {
     let names = |to: fn(String) -> Label| app().prop_map(move |app| to(app.to_owned()));
     let label = match kind {
-        ScheduledBackup | BackupPolicy | PhysicalBackup => names(Label::Database).boxed(),
+        ScheduledBackup | BackupPolicy | Backup => names(Label::Database).boxed(),
         Secret => prop_oneof![
             names(Label::Service),
             names(Label::Database),
@@ -718,8 +718,8 @@ pub(crate) fn project() -> impl Strategy<Value = Project> {
             ScheduledBackup,
             BackupPolicy,
             BackupPolicy,
-            PhysicalBackup,
-            PhysicalBackup,
+            Backup,
+            Backup,
             Deployment,
         ],
     );
