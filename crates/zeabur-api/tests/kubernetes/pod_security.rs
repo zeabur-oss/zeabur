@@ -62,12 +62,7 @@ async fn warnings(app: &Router, ns: &str, changes: Value, name: &str) -> Vec<Str
 async fn a_workload_that_breaks_restricted_is_planned_with_the_servers_warning() {
     let sandbox = Sandbox::new("zeabur-pod-security", rules()).await;
     let ns = sandbox.namespace().to_owned();
-    let made = zeabur_plan::project_namespace(
-        &zeabur_plan::Conventions::ZEABUR,
-        &ns,
-        None,
-        PodSecurityLevel::Baseline,
-    );
+    let made = zeabur_plan::project_namespace(&ns, None, PodSecurityLevel::Baseline);
     let labels = &made["metadata"]["labels"];
     assert_eq!(labels[PodSecurityLevel::ENFORCE], "baseline");
     Api::<Namespace>::all(sandbox.admin().clone())

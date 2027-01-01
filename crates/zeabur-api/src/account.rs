@@ -32,14 +32,13 @@
 //! [k8s-ssr]: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#self-subject-review
 //! [k8s-ssrr]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#checking-api-access
 
-use std::future::Future;
 use std::net::IpAddr;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::HeaderMap;
 use futures_util::StreamExt as _;
+use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, never_a_project};
@@ -56,22 +55,9 @@ use crate::own_terminal::{OwnTerminal, OwnTerminalUse};
 /// How many projects are reviewed at the same time.
 const CONCURRENCY: usize = 8;
 
-/// Finds the issuer's page where people manage how they sign in.
-pub trait SignInPage: Send + Sync {
-    /// Its URL, when the issuer names one.
-    fn find(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>>;
-}
-
-/// A fixed answer: none where there is no issuer to ask, or one for tests.
-#[derive(Debug, Clone, Default)]
-pub struct Fixed(pub Option<String>);
-
-impl SignInPage for Fixed {
-    fn find(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
-        let answer = self.0.clone();
-        Box::pin(async move { answer })
-    }
-}
+/// Finds the issuer's page where people manage how they sign in: its URL, when the issuer names
+/// one.
+pub type SignInPage = Arc<dyn Fn() -> BoxFuture<'static, Option<String>> + Send + Sync>;
 
 /// A product role in a project, from the person's rights there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
@@ -204,9 +190,10 @@ pub(crate) async fn get(
         cluster_admin(cluster.as_ref()),
         adopted(cluster.as_ref()),
         async {
-            match &state.settings.account_url {
-                Some(url) => Some(url.clone()),
-                None => state.sign_in.find().await,
+            match (&state.settings.account_url, &state.sign_in) {
+                (Some(url), _) => Some(url.clone()),
+                (None, Some(page)) => page().await,
+                (None, None) => None,
             }
         },
     );

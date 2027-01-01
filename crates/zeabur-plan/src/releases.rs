@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
+use utoipa::ToSchema;
 use zeabur_graph::Workload;
 use zeabur_model::{Message, WorkloadKind, WorkloadRef};
 
@@ -96,9 +97,8 @@ const POD_TEMPLATE_HASH: &str = "pod-template-hash";
 const REVISION_HASH: &str = "controller-revision-hash";
 
 /// How many of a release's pods there are and how many are ready.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = WorkloadReleasePods))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = WorkloadReleasePods)]
 pub struct ReleasePods {
     /// Ready.
     pub ready: i32,
@@ -107,10 +107,9 @@ pub struct ReleasePods {
 }
 
 /// One pod template a workload has run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "openapi", schema(as = WorkloadRelease))]
+#[schema(as = WorkloadRelease)]
 pub struct Release {
     /// Its number; higher is newer.
     pub revision: i64,
@@ -145,11 +144,11 @@ pub struct Release {
     /// Its pods.
     pub pods: ReleasePods,
     /// The pod template, as the workload would hold it again after a rollback.
-    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    #[schema(value_type = Object)]
     pub template: PodTemplateJson,
     /// `template` as YAML, written as the object's YAML view writes it.
     #[serde(default)]
-    #[cfg_attr(feature = "openapi", schema(required = true))]
+    #[schema(required = true)]
     pub template_yaml: String,
 }
 

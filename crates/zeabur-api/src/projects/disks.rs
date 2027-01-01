@@ -16,7 +16,6 @@ use utoipa::ToSchema;
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, created_by_claim_template};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, PodSpec};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::images::{DataStore, data_store_image};
 use zeabur_model::adapters::operators::database_engine;
 use zeabur_model::{Ownership, ResourceKind, WorkloadKind, display_name};
@@ -181,7 +180,7 @@ impl Workload {
             user: DiskUser {
                 kind,
                 name: key.name.clone(),
-                display_name: display_name(meta.annotations.as_ref(), &Conventions::ZEABUR),
+                display_name: display_name(meta.annotations.as_ref()),
                 app_name: app
                     .filter(|app| !app.is_empty() && **app != key.name)
                     .cloned(),

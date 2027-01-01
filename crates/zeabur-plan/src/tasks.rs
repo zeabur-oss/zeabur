@@ -22,6 +22,7 @@ use zeabur_graph::Workload;
 use zeabur_model::adapters::LABEL_TASK_OF;
 use zeabur_model::adapters::group::group_with;
 use zeabur_model::kernel::dns::is_dns_label;
+use zeabur_model::kernel::names::LABEL_GROUP;
 use zeabur_model::{StartCommand, WorkloadKind, WorkloadRef};
 
 use crate::TaskConcurrency;
@@ -99,8 +100,8 @@ impl<'a> Planner<'a> {
         let pod = task_pod(&spec, &container.spec, task.command, &task.from.name)?;
         let mut labels = service_labels(task.name);
         labels.insert(LABEL_TASK_OF.to_owned(), task.from.name.clone());
-        if let Some(group) = group_with(found.meta().labels.as_ref(), self.conventions) {
-            labels.insert(self.conventions.group_label.to_string(), group.to_owned());
+        if let Some(group) = group_with(found.meta().labels.as_ref()) {
+            labels.insert(LABEL_GROUP.to_owned(), group.to_owned());
         }
         let cron_job = CronJob {
             metadata: ObjectMeta {
