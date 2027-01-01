@@ -92,8 +92,6 @@
 pub mod crd;
 pub mod writes;
 
-use std::collections::BTreeMap;
-
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 #[expect(
@@ -110,10 +108,9 @@ use self::crd::{
     ConditionStatus, ObjectStore, ScheduledBackup,
 };
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, stored_and_newest};
-use crate::database_standing::Standing;
 use crate::databases::{
-    self, AppUser, ArchiveBreak, ArchiveBreakReason, ArchiveFailure, Backups, Connection, Database,
-    Engine, RecoveryWindow, State, Store,
+    self, AppUser, ArchiveBreak, ArchiveBreakReason, ArchiveFailure, Backups, Connection,
+    DatabaseRead, Details, Engine, Overview, RecoveryWindow, State, Store,
 };
 use crate::{Module, Read, filled, try_parsed};
 
@@ -580,8 +577,7 @@ fn unreadable_store(name: &str, error: &str) -> ApiStatus {
 /// ([`store_name`]), not yet in use, so a half-applied setup shows as such. A store that does not
 /// read leaves the backups unknown, and `backups.errors` names it.
 ///
-/// The `Cluster` also stays as read for [`Database::object`], so an edit starts from every field
-/// the cluster has. A `Cluster` with no status yet is starting.
+/// A `Cluster` with no status yet is starting.
 ///
 /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
 /// kind, so one that does not read is named.
@@ -604,7 +600,7 @@ pub fn database(
     stores: &[DynamicObject],
     scheduled: &[DynamicObject],
     backups: &[DynamicObject],
-) -> Result<Database, crate::NotReadable> {
+) -> Result<DatabaseRead, crate::NotReadable> {
     let cluster = try_parsed::<Cluster>(object)?;
     let spec = &cluster.spec;
     let status = cluster.status.unwrap_or_default();
@@ -777,52 +773,38 @@ pub fn database(
         .and_then(|s| s.object.metadata.creation_timestamp.as_ref())
         .map(|t| t.0);
     let archive_failure = archive_failure(conditions, store.as_ref());
-    Ok(Database {
-        display_name: databases::display_name(&object.metadata),
-        provenance: zeabur_graph::provenance(&object.metadata),
-        group: None,
-        origin: zeabur_model::ObjectReference::complete(
-            OPERATOR,
-            "Cluster",
-            Some(namespace),
-            &name,
-        ),
-        engine: Engine::Postgresql,
-        provider: MODULE.id.to_owned(),
-        api_version: format!("{}/{}", CLUSTERS.group, CLUSTERS.version),
-        api_group: CLUSTERS.group.to_owned(),
-        api_group_version: CLUSTERS.version.to_owned(),
-        kind: CLUSTERS.kind.to_owned(),
-        resource: CLUSTERS.resource.to_owned(),
-        state,
-        readiness: Some(
-            readiness::generic(&object.metadata, &generic_status(conditions)).readiness,
-        ),
-        conditions: crate::conditions(object)?,
-        message: filled(status.phase_reason.as_ref()),
-        phase,
-        members,
-        ready,
-        primary,
-        version,
-        patch_version: None,
-        automatic_updates: None,
-        image,
-        storage: storage.and_then(|s| filled(s.size.as_ref())),
-        storage_class: storage.and_then(|s| filled(s.storage_class.as_ref())),
-        claims: Vec::new(),
-        resources: spec.resources.clone(),
-        connection: Connection {
-            host: format!("{service}.{namespace}.svc"),
-            port: 5432,
-            database: Some(application.database),
-            username: Some(application.username),
-            secret_name: own_secret.unwrap_or_else(|| format!("{name}-app")),
-            username_key: Some("username".to_owned()),
-            password_key: "password".to_owned(),
-            options: None,
+    Ok(DatabaseRead {
+        overview: Overview {
+            state,
+            members,
+            ready,
+            primary,
+            version,
+            storage: storage.and_then(|s| filled(s.size.as_ref())),
+            storage_class: storage.and_then(|s| filled(s.storage_class.as_ref())),
+            connection: Connection {
+                host: format!("{service}.{namespace}.svc"),
+                port: 5432,
+                database: Some(application.database),
+                username: Some(application.username),
+                secret_name: own_secret.unwrap_or_else(|| format!("{name}-app")),
+                username_key: Some("username".to_owned()),
+                password_key: "password".to_owned(),
+                options: None,
+            },
+            app,
         },
-        app,
+        details: Details {
+            readiness: Some(
+                readiness::generic(&object.metadata, &generic_status(conditions)).readiness,
+            ),
+            phase,
+            message: filled(status.phase_reason.as_ref()),
+            image,
+            resources: spec.resources.clone(),
+            restored: databases::restored(&object.metadata, state, copy),
+            ..Details::default()
+        },
         backups: Backups {
             ready: backup_errors.is_empty()
                 && state == State::Ready
@@ -833,27 +815,15 @@ pub fn database(
                 .filter(|s| s.destination.is_some())
                 .map(|s| s.endpoint.clone())
                 .collect(),
-            mariadb: BTreeMap::new(),
             store,
             schedules: found.schedules,
             runs: found.runs,
             stored: has_backup,
-            current: None,
-            standing: Standing::default(),
             recovery_window: recovery_window.filter(|_| backup_errors.is_empty()),
             archive_failure,
             errors: backup_errors,
+            ..Backups::default()
         },
-        backup_abilities: None,
-        shell: None,
-        created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        per_thread_caches: None,
-        object: databases::written(object),
-        pods: Vec::new(),
-        restored: databases::restored(&object.metadata, state, copy),
-        unmanaged: false,
-        errors: Vec::new(),
-        name,
     })
 }
 
@@ -1088,6 +1058,7 @@ pub fn rollouts(
 mod tests {
     use super::*;
     use crate::backups::Coverage;
+    use crate::databases::Database;
 
     fn database(
         namespace: &str,
@@ -1096,7 +1067,16 @@ mod tests {
         scheduled: &[DynamicObject],
         backups: &[DynamicObject],
     ) -> Database {
-        super::database(namespace, object, stores, scheduled, backups).unwrap()
+        crate::cases::database(
+            &CLUSTERS,
+            namespace,
+            object,
+            &[
+                (OBJECT_STORES, stores),
+                (SCHEDULED_BACKUPS, scheduled),
+                (BACKUPS, backups),
+            ],
+        )
     }
 
     fn object(value: serde_json::Value) -> DynamicObject {
@@ -1220,8 +1200,8 @@ mod tests {
                                 "name": "std", "major": 17}),
         );
         let db = database("shop", &pg, &[], &[], &[]);
-        assert_eq!(db.version.as_deref(), Some("17"));
-        assert_eq!(db.image, None);
+        assert_eq!(db.overview.version.as_deref(), Some("17"));
+        assert_eq!(db.details.image, None);
     }
 
     #[test]
@@ -1326,17 +1306,18 @@ mod tests {
             "spec": {"cluster": {"name": "pg"}}, "status": {"phase": "running"}
         }));
         let db = database("shop", &pg, &[store], &[], &[other, mine]);
-        assert_eq!(db.state, State::Ready);
-        assert_eq!(db.version.as_deref(), Some("18"));
+        assert_eq!(db.overview.state, State::Ready);
+        assert_eq!(db.overview.version.as_deref(), Some("18"));
         assert!(db.object.get("status").is_none());
         assert_eq!(db.object["spec"]["instances"], 2);
-        assert_eq!(db.primary.as_deref(), Some("pg-1"));
-        assert_eq!(db.storage_class.as_deref(), Some("longhorn"));
-        assert_eq!(db.connection.host, "pg-rw.shop.svc");
-        assert_eq!(db.connection.secret_name, "pg-app");
-        assert_eq!(db.connection.username.as_deref(), Some("app"));
+        assert_eq!(db.overview.primary.as_deref(), Some("pg-1"));
+        assert_eq!(db.overview.storage_class.as_deref(), Some("longhorn"));
+        assert_eq!(db.overview.connection.host, "pg-rw.shop.svc");
+        assert_eq!(db.overview.connection.secret_name, "pg-app");
+        assert_eq!(db.overview.connection.username.as_deref(), Some("app"));
         assert_eq!(
-            db.app
+            db.overview
+                .app
                 .as_ref()
                 .map(|a| (a.secret_name.as_str(), a.database.as_deref())),
             Some(("pg-app", Some("app")))
@@ -1621,7 +1602,7 @@ mod tests {
                 "spec": {"instances": 3},
                 "status": status
             }));
-            database("shop", &cluster, &[], &[], &[]).state
+            database("shop", &cluster, &[], &[], &[]).overview.state
         };
         let condition = |kind: &str, status: &str| {
             serde_json::json!({"type": kind, "status": status, "reason": "Reason",
@@ -1668,6 +1649,7 @@ mod tests {
                         "message":"","lastTransitionTime":"2026-10-22T16:02:41Z"}]}
             }));
             database("shop", &copy, &[], &[], &[])
+                .details
                 .restored
                 .unwrap()
                 .stage
@@ -1695,11 +1677,11 @@ mod tests {
         }));
         let copy = database("shop", &copy, &[], &[], &[]);
         assert_eq!(
-            copy.restored.unwrap().stage,
+            copy.details.restored.unwrap().stage,
             databases::RestoreStage::Failed
         );
         assert_eq!(
-            copy.message.as_deref(),
+            copy.details.message.as_deref(),
             Some("One or more instance Jobs failed")
         );
     }
@@ -1717,7 +1699,7 @@ mod tests {
             "spec": {"configuration": {"destinationPath": "s3://b/p"}}
         }));
         let db = database("shop", &pg, &[store], &[], &[]);
-        assert_eq!(db.state, State::Progressing);
+        assert_eq!(db.overview.state, State::Progressing);
         assert!(!db.backups.ready);
         assert!(!db.backups.store.unwrap().in_use);
     }
@@ -1823,10 +1805,9 @@ mod tests {
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
             "metadata": {"name": name, "namespace": "shop"}, "spec": {"instances": 1}
         }));
-        let mut database = super::database("shop", &cluster, &[], scheduled, runs).unwrap();
-        database.backups.standing =
-            crate::database_standing::standing(&database, None, Timestamp::UNIX_EPOCH);
-        Coverage::from(database)
+        let database = database("shop", &cluster, &[], scheduled, runs);
+        let standing = crate::database_standing::standing(&database, None, Timestamp::UNIX_EPOCH);
+        Coverage::of_database(database, standing)
     }
 
     #[test]
@@ -1939,12 +1920,15 @@ mod tests {
             "../fixtures/upstream/cloudnative-pg-v1.30.1/backup-example.yaml"
         ));
         let db = database("shop", &cluster, &[], &[], &[]);
-        assert_eq!(db.members, 3);
-        assert_eq!(db.version.as_deref(), Some("18.6"));
-        assert_eq!(db.storage.as_deref(), Some("1Gi"));
-        assert_eq!(db.storage_class.as_deref(), Some("standard"));
-        assert_eq!(db.connection.secret_name, "cluster-example-app-user");
-        assert!(db.resources.is_some());
+        assert_eq!(db.overview.members, 3);
+        assert_eq!(db.overview.version.as_deref(), Some("18.6"));
+        assert_eq!(db.overview.storage.as_deref(), Some("1Gi"));
+        assert_eq!(db.overview.storage_class.as_deref(), Some("standard"));
+        assert_eq!(
+            db.overview.connection.secret_name,
+            "cluster-example-app-user"
+        );
+        assert!(db.details.resources.is_some());
         assert_eq!(db.backups.errors, []);
         let found = findings("shop", &[schedule], &[backup], "pg-backup");
         assert_eq!(found.schedules[0].cron, "0 0 0 * * *");
@@ -1977,9 +1961,9 @@ mod tests {
             "status": {"phase": "aNewPhase", "extra": {"x": 1}}
         }));
         let db = database("shop", &cluster, &[], &[], &[]);
-        assert_eq!(db.state, State::Ready);
-        assert_eq!(db.storage.as_deref(), Some("5Gi"));
-        assert_eq!(db.message, None);
+        assert_eq!(db.overview.state, State::Ready);
+        assert_eq!(db.overview.storage.as_deref(), Some("5Gi"));
+        assert_eq!(db.details.message, None);
         let found = findings("shop", &[], &[backup], "pg");
         assert_eq!(found.runs[0].error, None);
         assert_eq!(found.runs[0].outcome, Outcome::Unknown);
@@ -1999,7 +1983,10 @@ mod tests {
             object(cluster)
         };
         let db = database("shop", &cluster(None), &[], &[], &[]);
-        assert_eq!((db.state, db.phase), (State::Progressing, None));
+        assert_eq!(
+            (db.overview.state, db.details.phase),
+            (State::Progressing, None)
+        );
         for status in [
             serde_json::json!({"readyInstances": "one"}),
             serde_json::json!({"conditions": [{"type": "Ready", "status": "Maybe",
@@ -2136,7 +2123,7 @@ mod tests {
         ] {
             let case = format!("{spec} {status}");
             let db = database("shop", &pg, &[store(spec, status)], &[], &[]);
-            assert_eq!(db.state, State::Ready, "{case}");
+            assert_eq!(db.overview.state, State::Ready, "{case}");
             assert!(!db.backups.ready, "{case}");
             assert!(!db.backups.stored, "{case}");
             assert_eq!(db.backups.recovery_window, None, "{case}");
@@ -2178,7 +2165,10 @@ mod tests {
                 "status": status
             }));
             let db = database("shop", &cluster, &[], &[], &[]);
-            assert_eq!(db.readiness.map(|r| (r.status, r.reason)), Some(readiness));
+            assert_eq!(
+                db.details.readiness.map(|r| (r.status, r.reason)),
+                Some(readiness)
+            );
             assert_eq!(db.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }

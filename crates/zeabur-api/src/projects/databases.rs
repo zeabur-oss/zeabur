@@ -41,17 +41,17 @@ use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, DynamicObject, LogOptions};
-use zeabur_model::adapters::Conventions;
-use zeabur_model::adapters::group::group_with;
-use zeabur_model::{PodSummary, Provenance, Reader, ServiceStatus};
+use zeabur_model::readiness::Condition;
+use zeabur_model::{PodSummary, Reader};
 use zeabur_modules::database_backups::Current;
-use zeabur_modules::database_standing::{Abilities, standing};
+use zeabur_modules::database_standing::{Abilities, Standing, standing};
 use zeabur_modules::databases::{
-    AppUser, Connection, Database, DatabaseProvider, DatabaseShell, Engine, Objects, PROVIDERS,
-    RestoreStage,
+    Backups, Database, DatabaseProvider, DatabaseShell, Details, Engine, Identity, Objects,
+    Overview, PROVIDERS, RestoreStage,
 };
 use zeabur_modules::{Read, databases, mariadb_operator, moco, percona_mongodb};
 
+use crate::cluster::catalog;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -93,13 +93,27 @@ pub struct ProjectDatabases {
     /// One per operator this build knows.
     pub operators: Vec<DatabaseOperator>,
     /// The databases, by engine, then name.
-    pub items: Vec<Database>,
+    pub items: Vec<DatabaseAnswer>,
     /// What could not be read.
     pub errors: Vec<Status>,
 }
 
 /// How long the project document waits for an operator's databases.
 pub(crate) const WITHIN: Duration = Duration::from_secs(3);
+
+/// What belongs to a database: its pods and claims, and where its terminal opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseMembers {
+    /// The PersistentVolumeClaims it owns, by name, along owner references; empty when they cannot
+    /// be read.
+    pub claims: Vec<String>,
+    /// The pods it owns, by name, along owner references; empty when they cannot be read.
+    pub pods: Vec<PodSummary>,
+    /// Where a terminal opens in it, and what runs there.
+    #[schema(value_type = Option<DatabaseShell>)]
+    pub shell: DatabaseShell,
+}
 
 /// A database in the project document.
 ///
@@ -108,106 +122,64 @@ pub(crate) const WITHIN: Duration = Duration::from_secs(3);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseSummary {
-    /// The object it is read from.
-    pub origin: zeabur_model::ObjectReference,
-    /// The engine.
-    pub engine: Engine,
-    /// The provider (module id).
-    pub provider: String,
-    /// The object's `apiVersion`.
-    pub api_version: String,
-    /// The API group of `apiVersion`.
-    pub api_group: String,
-    /// The version of `apiVersion`, without its group.
-    pub api_group_version: String,
-    /// The object's kind.
-    pub kind: String,
-    /// The object's plural resource name.
-    pub resource: String,
-    /// Its name.
-    pub name: String,
-    /// The name to show in place of `name`, from the object's display-name annotation.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub display_name: Option<String>,
-    /// Which tool manages the object, if any.
-    pub provenance: Provenance,
-    /// The group it is listed in, from its labels.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
-    /// How it is, for its status dot and word.
-    pub status: ServiceStatus,
-    /// Members asked for.
-    pub members: i64,
-    /// Members ready.
-    pub ready: i64,
-    /// The member taking writes.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub primary: Option<String>,
-    /// The server version, as reported, else from the image tag.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-    /// The size of each member's volume, as asked for.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub storage: Option<String>,
-    /// The `StorageClass` of each member's volume, as asked for; absent for the cluster's default.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub storage_class: Option<String>,
-    /// The PersistentVolumeClaims it owns, by name; empty when they cannot be read.
-    pub claims: Vec<String>,
-    /// Where and as whom to connect.
-    pub connection: Connection,
-    /// The user a service connects as; absent when the database has none.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub app: Option<AppUser>,
-    /// Where a terminal opens in it, and what runs there.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shell: Option<DatabaseShell>,
-    /// The pods it owns, by name; empty when they cannot be read.
-    pub pods: Vec<PodSummary>,
-    /// Zeabur shows it and edits its YAML, but does not create, delete, back up, restore or
-    /// export it.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub unmanaged: bool,
+    /// Which object it is.
+    #[serde(flatten)]
+    pub id: Identity,
+    /// What its operator says.
+    #[serde(flatten)]
+    pub overview: Overview,
+    /// What belongs to it.
+    #[serde(flatten)]
+    pub members: DatabaseMembers,
     /// The services that use it, whichever tool manages them. The project's `errors` name the
     /// kinds of workload that could not be read, so some of them can be missing.
     pub readers: Vec<Reader>,
-    /// The fields that do not read, or, naming no field, why the object does not read at all.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub errors: Vec<Status>,
 }
 
-impl From<Database> for DatabaseSummary {
-    fn from(database: Database) -> Self {
-        Self {
-            origin: database.origin,
-            engine: database.engine,
-            provider: database.provider,
-            api_version: database.api_version,
-            api_group: database.api_group,
-            api_group_version: database.api_group_version,
-            kind: database.kind,
-            resource: database.resource,
-            name: database.name,
-            display_name: database.display_name,
-            provenance: database.provenance,
-            group: database.group,
-            status: database.state.status(),
-            members: database.members,
-            ready: database.ready,
-            primary: database.primary,
-            version: database.version,
-            storage: database.storage,
-            storage_class: database.storage_class,
-            claims: database.claims,
-            connection: database.connection,
-            app: database.app,
-            shell: database.shell,
-            pods: database.pods,
-            unmanaged: database.unmanaged,
-            readers: Vec::new(),
-            errors: database.errors,
-        }
-    }
+/// One database cluster, with its backups, its restore and its settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = Database)]
+pub struct DatabaseAnswer {
+    /// Which object it is.
+    #[serde(flatten)]
+    pub id: Identity,
+    /// What its operator says, as in the project document.
+    #[serde(flatten)]
+    pub overview: Overview,
+    /// What its operator says besides.
+    #[serde(flatten)]
+    pub details: Details,
+    /// What belongs to it.
+    #[serde(flatten)]
+    pub members: DatabaseMembers,
+    /// Its `status.conditions`, as the operator writes them.
+    pub conditions: Vec<Condition>,
+    /// When it was created.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<Timestamp>,
+    /// A newer patch release of this line available from the catalog, on request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub patch_version: Option<String>,
+    /// Its backups.
+    pub backups: DatabaseBackups,
+    /// What Zeabur can do with its backups; absent when it does not back the database up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_abilities: Option<Abilities>,
+}
+
+/// A database's backups, and how they stand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseBackups {
+    /// What its objects say.
+    #[serde(flatten)]
+    pub read: Backups,
+    /// Where and when they go; absent while there is no store.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current: Option<Current>,
+    /// How they stand.
+    pub standing: Standing,
 }
 
 /// The databases in a project document.
@@ -227,17 +199,26 @@ impl DatabaseList {
     pub(crate) fn new(found: Found, snapshot: &Snapshot) -> Self {
         let Found {
             operators,
-            mut items,
+            items,
             errors,
             ..
         } = found;
-        if !items.is_empty() {
-            add_members(&mut items, &Members::of_project(snapshot));
-            sort(&mut items);
-        }
+        let items = if items.is_empty() {
+            Vec::new()
+        } else {
+            with_members(items, &Members::of_project(snapshot))
+        };
         Self {
             operators,
-            items: items.into_iter().map(DatabaseSummary::from).collect(),
+            items: items
+                .into_iter()
+                .map(|(database, members)| DatabaseSummary {
+                    id: database.id,
+                    overview: database.overview,
+                    members,
+                    readers: Vec::new(),
+                })
+                .collect(),
             errors,
         }
     }
@@ -255,28 +236,15 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<ProjectDatabases>, ApiError> {
-    let catalog = crate::cluster::catalog::current(&state).await;
-    let mut result = read(
-        cluster.as_ref(),
-        &catalog.components,
-        &project,
-        (state.clock)(),
-    )
-    .await?;
-    for database in &mut result.items {
-        if !database.unmanaged
-            && let Some(patch) = catalog.database_patches.get(&database.engine)
-            && patch.updates(database)
-        {
-            database.patch_version = Some(patch.version.clone());
-        }
-    }
-    Ok(Json(result))
+    let catalog = catalog::current(&state).await;
+    read(cluster.as_ref(), &catalog, &project, (state.clock)())
+        .await
+        .map(Json)
 }
 
 pub(crate) async fn read(
     cluster: &dyn Cluster,
-    catalogue: &[zeabur_catalog::Component],
+    catalog: &catalog::Current,
     project: &str,
     now: Timestamp,
 ) -> Result<ProjectDatabases, ApiError> {
@@ -286,64 +254,78 @@ pub(crate) async fn read(
     let Found {
         operators,
         mut items,
-        errors: unreadable,
+        errors,
         ..
-    } = read_found(cluster, catalogue, project, |_| true)
+    } = read_found(cluster, &catalog.components, project, |_| true)
         .await
         .map_err(failed)?;
     check_maria_restores(cluster, project, &mut items).await;
-    add_standings(&mut items, &operators, now);
-    for database in &mut items {
-        database.backups.current = Current::of(database);
-        if !database.unmanaged {
-            database.backup_abilities = Abilities::of(database.engine);
-        }
-    }
-    if !items.is_empty() {
+    let items = if items.is_empty() {
+        Vec::new()
+    } else {
         let members = Members::read(cluster, project, now).await.map_err(failed)?;
-        add_members(&mut items, &members);
+        let mut items = with_members(items, &members);
         explain_mysql_restores(cluster, project, &mut items, &members).await;
-    }
-    sort(&mut items);
+        items
+    };
+    let answer = |(database, members): (Database, DatabaseMembers)| {
+        let id = &database.id;
+        let patch = catalog.database_patches.get(&id.engine);
+        let patch = patch.filter(|patch| !id.unmanaged && patch.updates(&database));
+        DatabaseAnswer {
+            patch_version: patch.map(|patch| patch.version.clone()),
+            backup_abilities: Abilities::of(id.engine).filter(|_| !id.unmanaged),
+            backups: DatabaseBackups {
+                current: Current::of(&database),
+                standing: standing_of(&database, &operators, now),
+                read: database.backups,
+            },
+            id: database.id,
+            overview: database.overview,
+            details: database.details,
+            members,
+            conditions: database.conditions,
+            created_at: database.created_at,
+        }
+    };
     Ok(ProjectDatabases {
+        items: items.into_iter().map(answer).collect(),
         operators,
-        items,
-        errors: unreadable,
+        errors,
     })
 }
 
-/// Says how the backups of each database stand. `operators` are those it was read from.
-pub(crate) fn add_standings(
-    items: &mut [Database],
+/// How the backups of `database` stand. `operators` are those it was read from.
+pub(crate) fn standing_of(
+    database: &Database,
     operators: &[DatabaseOperator],
     now: Timestamp,
-) {
-    for database in items {
-        let unread = operators
-            .iter()
-            .find(|o| o.module == database.provider)
-            .and_then(|o| o.backups_error.as_ref());
-        database.backups.standing = standing(database, unread, now);
-    }
+) -> Standing {
+    let unread = operators
+        .iter()
+        .find(|o| o.module == database.id.provider)
+        .and_then(|o| o.backups_error.as_ref());
+    standing(database, unread, now)
 }
 
 /// Reads why each failed MySQL restore failed: only the log of its Job says.
 async fn explain_mysql_restores(
     cluster: &dyn Cluster,
     project: &str,
-    items: &mut [Database],
+    items: &mut [(Database, DatabaseMembers)],
     members: &Members<'_>,
 ) {
-    let failed = items.iter_mut().filter(|db| {
-        db.engine == Engine::Mysql
+    let failed = items.iter_mut().filter(|(db, _)| {
+        db.id.engine == Engine::Mysql
             && db
+                .details
                 .restored
                 .as_ref()
                 .is_some_and(|restored| restored.stage == RestoreStage::Failed)
     });
-    join_all(failed.map(|copy| async move {
-        let job = moco::restore_job(&copy.name);
-        let Some(pod) = copy.pods.iter().find(|pod| {
+    join_all(failed.map(|(copy, own)| async move {
+        let job = moco::restore_job(&copy.id.name);
+        let Some(pod) = own.pods.iter().find(|pod| {
             members
                 .pod(&pod.name)
                 .and_then(|pod| pod.metadata.labels.as_ref())
@@ -382,7 +364,10 @@ async fn check_maria_restores(cluster: &dyn Cluster, project: &str, items: &mut 
             }
             Err(error) => {
                 let status = crate::views::status_of(error);
-                for copy in copies.into_iter().filter_map(|db| db.restored.as_mut()) {
+                for copy in copies
+                    .into_iter()
+                    .filter_map(|db| db.details.restored.as_mut())
+                {
                     copy.unread.get_or_insert_with(|| status.clone());
                 }
             }
@@ -557,9 +542,8 @@ fn found(
         let (error, backups_error) = match clusters {
             Ok(clusters) => {
                 items.extend(clusters.iter().map(|c| {
-                    let mut database = (provider.database)(project, c, with)
-                        .unwrap_or_else(|error| Database::unreadable(provider, project, c, &error));
-                    if let Some(copy) = &mut database.restored
+                    let mut database = provider.database(project, c, with);
+                    if let Some(copy) = &mut database.details.restored
                         && copy.stage == RestoreStage::Unknown
                     {
                         copy.unread = with_errors
@@ -571,8 +555,6 @@ fn found(
                             })
                             .find_map(|(_, error)| error.clone());
                     }
-                    database.group = group_with(c.metadata.labels.as_ref(), &Conventions::ZEABUR)
-                        .map(str::to_owned);
                     database
                 }));
                 let backups_error = with_errors
@@ -618,46 +600,52 @@ pub(crate) async fn read_one(
     Ok((objects, unreadable))
 }
 
-fn sort(items: &mut [Database]) {
-    items.sort_by(|a, b| (a.engine, &a.name).cmp(&(b.engine, &b.name)));
-}
-
-/// Gives each database the pods and claims it owns, and where its terminal opens.
-fn add_members(items: &mut [Database], members: &Members<'_>) {
-    for database in items {
-        add_members_of(database, members);
-        database.shell = Some(database.terminal());
-    }
-}
-
-/// Gives a database the pods and claims it owns, and Dragonfly its master.
-fn add_members_of(database: &mut Database, members: &Members<'_>) {
-    (database.pods, database.claims) = members.of(&database.object);
-    // The Dragonfly Operator names its master only with a pod label.
-    if database.engine == Engine::Dragonfly {
-        database.primary = database
-            .pods
-            .iter()
-            .find(|pod| {
-                members
-                    .pod(&pod.name)
-                    .and_then(|pod| pod.metadata.labels.as_ref())
-                    .and_then(|labels| labels.get("role"))
-                    .is_some_and(|role| role == "master")
-            })
-            .map(|pod| pod.name.clone());
-        // Replicas roll first. Show the master's version until it switches.
-        let image = database
-            .primary
-            .iter()
-            .chain(database.pods.iter().map(|pod| &pod.name))
-            .filter_map(|name| members.pod(name))
-            .filter_map(|pod| pod.spec.as_ref())
-            .flat_map(|spec| &spec.containers)
-            .find(|container| container.name == "dragonfly")
-            .and_then(|container| container.image.as_deref());
-        if let Some(image) = image {
-            zeabur_modules::dragonfly::running_image(database, image);
+/// The databases, by engine, then name, each with what belongs to it.
+fn with_members(
+    mut items: Vec<Database>,
+    members: &Members<'_>,
+) -> Vec<(Database, DatabaseMembers)> {
+    items.sort_by(|a, b| (a.id.engine, &a.id.name).cmp(&(b.id.engine, &b.id.name)));
+    let with = |mut database: Database| {
+        let (pods, claims) = members.of(&database.object);
+        if database.id.engine == Engine::Dragonfly {
+            read_master(&mut database, &pods, members);
         }
+        let shell = database.terminal();
+        let own = DatabaseMembers {
+            claims,
+            pods,
+            shell,
+        };
+        (database, own)
+    };
+    items.into_iter().map(with).collect()
+}
+
+/// Gives a Dragonfly its master, which its operator names only with a pod label.
+fn read_master(database: &mut Database, pods: &[PodSummary], members: &Members<'_>) {
+    database.overview.primary = pods
+        .iter()
+        .find(|pod| {
+            members
+                .pod(&pod.name)
+                .and_then(|pod| pod.metadata.labels.as_ref())
+                .and_then(|labels| labels.get("role"))
+                .is_some_and(|role| role == "master")
+        })
+        .map(|pod| pod.name.clone());
+    // Replicas roll first. Show the master's version until it switches.
+    let image = database
+        .overview
+        .primary
+        .iter()
+        .chain(pods.iter().map(|pod| &pod.name))
+        .filter_map(|name| members.pod(name))
+        .filter_map(|pod| pod.spec.as_ref())
+        .flat_map(|spec| &spec.containers)
+        .find(|container| container.name == "dragonfly")
+        .and_then(|container| container.image.as_deref());
+    if let Some(image) = image {
+        zeabur_modules::dragonfly::running_image(database, image);
     }
 }

@@ -46,10 +46,9 @@ use self::crd::{
 use crate::backups::{
     Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, stored_and_newest,
 };
-use crate::database_standing::Standing;
 use crate::databases::{
-    self, AppUser, Backups, Connection, Database, Engine, PerThreadCaches, RestoreFailure,
-    RestoreStage, State, Store,
+    self, AppUser, Backups, Connection, DatabaseRead, Details, Engine, Overview, PerThreadCaches,
+    RestoreFailure, RestoreStage, State, Store,
 };
 use crate::merge_patch::Json;
 use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
@@ -300,17 +299,12 @@ fn backups_of(
                     .and_then(|s3| filled(s3.endpoint_url.as_ref()))
             })
             .collect(),
-        mariadb: BTreeMap::new(),
         store,
         schedules,
         runs,
         stored,
         ready,
-        current: None,
-        standing: Standing::default(),
-        recovery_window: None,
-        archive_failure: None,
-        errors: Vec::new(),
+        ..Backups::default()
     }
 }
 
@@ -479,7 +473,7 @@ pub fn database(
     cluster: &DynamicObject,
     backups: &[DynamicObject],
     restores: &[DynamicObject],
-) -> Result<Database, NotReadable> {
+) -> Result<DatabaseRead, NotReadable> {
     let parsed = try_parsed::<PerconaServerMongoDB>(cluster)?;
     let name = cluster.metadata.name.clone().unwrap_or_default();
     let spec = &parsed.spec;
@@ -509,69 +503,46 @@ pub fn database(
     let source = restored(cluster, state, backups, restores);
     let backups = backups_of(namespace, state, &parsed, &name, backups);
     let caches = per_thread_caches(spec, version.as_deref().or(image.as_deref()));
-    Ok(Database {
-        display_name: databases::display_name(&cluster.metadata),
-        provenance: zeabur_graph::provenance(&cluster.metadata),
-        group: None,
-        origin: zeabur_model::ObjectReference::complete(
-            "psmdb.percona.com/v1",
-            "PerconaServerMongoDB",
-            Some(namespace),
-            &name,
-        ),
-        engine: Engine::Mongodb,
-        provider: MODULE.id.to_owned(),
-        api_version: format!("{}/{}", CLUSTERS.group, CLUSTERS.version),
-        api_group: CLUSTERS.group.to_owned(),
-        api_group_version: CLUSTERS.version.to_owned(),
-        kind: CLUSTERS.kind.to_owned(),
-        resource: CLUSTERS.resource.to_owned(),
-        state,
-        readiness: None,
-        conditions: crate::conditions(cluster)?,
-        phase: word.and_then(wire_name),
-        message: status.and_then(|s| filled(s.message.as_ref())),
-        members,
-        ready,
-        primary: None,
-        version,
-        patch_version: None,
-        automatic_updates: Some(
-            spec.upgrade_options
-                .as_ref()
-                .is_some_and(crd::UpgradeOptions::updates),
-        ),
-        image,
-        storage: claim
-            .and_then(|c| c.resources.as_ref())
-            .and_then(|r| r.requests.as_ref())
-            .and_then(|r| r.get("storage"))
-            .map(|q| q.0.clone()),
-        storage_class: claim.and_then(|c| c.storage_class_name.clone()),
-        claims: Vec::new(),
-        resources: replset.and_then(|r| r.resources.clone()),
-        connection: Connection {
-            host: format!("{name}-{rs}.{namespace}.svc"),
-            port: 27017,
-            database: Some("admin".to_owned()),
-            username: None,
-            secret_name: secret,
-            username_key: Some("MONGODB_DATABASE_ADMIN_USER".to_owned()),
-            password_key: "MONGODB_DATABASE_ADMIN_PASSWORD".to_owned(),
-            options: Some(format!("replicaSet={rs}")),
+    Ok(DatabaseRead {
+        overview: Overview {
+            state,
+            members,
+            ready,
+            version,
+            storage: claim
+                .and_then(|c| c.resources.as_ref())
+                .and_then(|r| r.requests.as_ref())
+                .and_then(|r| r.get("storage"))
+                .map(|q| q.0.clone()),
+            storage_class: claim.and_then(|c| c.storage_class_name.clone()),
+            connection: Connection {
+                host: format!("{name}-{rs}.{namespace}.svc"),
+                port: 27017,
+                database: Some("admin".to_owned()),
+                username: None,
+                secret_name: secret,
+                username_key: Some("MONGODB_DATABASE_ADMIN_USER".to_owned()),
+                password_key: "MONGODB_DATABASE_ADMIN_PASSWORD".to_owned(),
+                options: Some(format!("replicaSet={rs}")),
+            },
+            app: app_user(&spec.users, &name),
+            ..Overview::default()
         },
-        app: app_user(&spec.users, &name),
+        details: Details {
+            phase: word.and_then(wire_name),
+            message: status.and_then(|s| filled(s.message.as_ref())),
+            automatic_updates: Some(
+                spec.upgrade_options
+                    .as_ref()
+                    .is_some_and(crd::UpgradeOptions::updates),
+            ),
+            image,
+            resources: replset.and_then(|r| r.resources.clone()),
+            per_thread_caches: caches,
+            restored: source,
+            ..Details::default()
+        },
         backups,
-        backup_abilities: None,
-        shell: None,
-        created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        per_thread_caches: caches,
-        object: databases::written(cluster),
-        pods: Vec::new(),
-        restored: source,
-        unmanaged: false,
-        errors: Vec::new(),
-        name,
     })
 }
 
@@ -580,13 +551,14 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::databases::Database;
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
     }
 
     fn database(namespace: &str, cluster: &DynamicObject, backups: &[DynamicObject]) -> Database {
-        super::database(namespace, cluster, backups, &[]).unwrap()
+        crate::cases::database(&CLUSTERS, namespace, cluster, &[(BACKUPS, backups)])
     }
 
     fn cluster(spec: Value, status: Option<Value>) -> DynamicObject {
@@ -618,7 +590,9 @@ mod tests {
         let caches = |image: &str, env: Value| {
             let spec =
                 json!({"image": image, "replsets": [{"name": "rs0", "size": 1, "env": env}]});
-            database("shop", &cluster(spec, None), &[]).per_thread_caches
+            database("shop", &cluster(spec, None), &[])
+                .details
+                .per_thread_caches
         };
         let tunables = |value: &str| json!([{"name": "GLIBC_TUNABLES", "value": value}]);
         let (seven, eight) = ("mongo:7.0.12", "mongo:8.0.4");
@@ -656,6 +630,7 @@ mod tests {
         let stage = |restores: &[DynamicObject]| {
             super::database("shop", &copy, &[], restores)
                 .unwrap()
+                .details
                 .restored
                 .unwrap()
                 .stage
@@ -731,6 +706,7 @@ mod tests {
         let failure = |restores: &[DynamicObject]| {
             super::database("shop", &copy, std::slice::from_ref(&daily), restores)
                 .unwrap()
+                .details
                 .restored
                 .unwrap()
                 .failure
@@ -802,11 +778,14 @@ mod tests {
             ),
         );
         let db = database("shop", &cluster, &[failed]);
-        assert_eq!(db.state, State::Ready);
-        assert_eq!((db.members, db.ready), (1, 1));
-        assert_eq!(db.storage_class.as_deref(), Some("local-path"));
-        assert_eq!(db.connection.host, "mongo-rs0.shop.svc");
-        assert_eq!(db.connection.secret_name, "percona-server-mongodb-users");
+        assert_eq!(db.overview.state, State::Ready);
+        assert_eq!((db.overview.members, db.overview.ready), (1, 1));
+        assert_eq!(db.overview.storage_class.as_deref(), Some("local-path"));
+        assert_eq!(db.overview.connection.host, "mongo-rs0.shop.svc");
+        assert_eq!(
+            db.overview.connection.secret_name,
+            "percona-server-mongodb-users"
+        );
         let store = db.backups.store.unwrap();
         assert_eq!(store.destination.as_deref(), Some("s3://b/shop"));
         assert_eq!(store.retention.as_deref(), Some("7"));
@@ -833,9 +812,12 @@ mod tests {
         changed.metadata.generation = Some(3);
         let db = database("shop", &changed, &[]);
         assert!(!db.backups.ready);
-        assert_eq!(db.state, State::Progressing);
+        assert_eq!(db.overview.state, State::Progressing);
         changed.data["status"]["observedGeneration"] = Value::Null;
-        assert_eq!(database("shop", &changed, &[]).state, State::Progressing);
+        assert_eq!(
+            database("shop", &changed, &[]).overview.state,
+            State::Progressing
+        );
     }
 
     #[test]
@@ -846,7 +828,10 @@ mod tests {
             None,
         );
         assert_eq!(
-            database("shop", &cluster, &[]).connection.secret_name,
+            database("shop", &cluster, &[])
+                .overview
+                .connection
+                .secret_name,
             "mongo-secrets"
         );
     }
@@ -860,8 +845,8 @@ mod tests {
             Some(json!({"state": "initializing"})),
         );
         let db = database("shop", &cluster, &[]);
-        assert_eq!(db.state, State::Progressing);
-        assert_eq!(db.app, None);
+        assert_eq!(db.overview.state, State::Progressing);
+        assert_eq!(db.overview.app, None);
         assert!(db.backups.schedules[0].paused);
         assert!(db.backups.store.is_none());
         assert!(!db.backups.ready);
@@ -878,6 +863,7 @@ mod tests {
                 ),
                 &[],
             )
+            .overview
             .app
         };
         let app = with(json!([{"name": "app", "db": "app",
@@ -904,8 +890,8 @@ mod tests {
     fn a_cluster_without_status_is_progressing_and_a_status_that_does_not_read_is_a_gap() {
         let spec = json!({"replsets": [{"name": "rs0", "size": 1}]});
         let db = database("shop", &cluster(spec.clone(), None), &[]);
-        assert_eq!(db.state, State::Progressing);
-        assert_eq!(db.phase, None);
+        assert_eq!(db.overview.state, State::Progressing);
+        assert_eq!(db.details.phase, None);
         for status in [
             json!("ready"),
             json!({"state": 3}),
@@ -925,11 +911,11 @@ mod tests {
                 Some(json!({"state": word, "observedGeneration": 2})),
             );
             let db = database("shop", &cluster, &[]);
-            assert_eq!(db.state, State::Paused);
-            let sent = serde_json::to_value(&db).unwrap();
+            assert_eq!(db.overview.state, State::Paused);
+            let sent = serde_json::to_value(&db.overview).unwrap();
             assert_eq!(sent["status"]["health"], "idle");
             assert_eq!(sent["status"]["word"], "paused");
-            assert_eq!(sent["phase"], word);
+            assert_eq!(db.details.phase.as_deref(), Some(word));
         }
     }
 
@@ -940,8 +926,8 @@ mod tests {
             Some(json!({"observedGeneration": 2, "state": "hibernating"})),
         );
         let db = database("shop", &cluster, &[]);
-        assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.phase.as_deref(), Some("hibernating"));
+        assert_eq!(db.overview.state, State::Unknown);
+        assert_eq!(db.details.phase.as_deref(), Some("hibernating"));
     }
 
     #[test]
@@ -992,7 +978,7 @@ mod tests {
                 backup("nobody", json!({}), None),
             ],
         );
-        assert_eq!(db.state, State::Ready);
+        assert_eq!(db.overview.state, State::Ready);
         let runs: Vec<_> = db
             .backups
             .runs
@@ -1038,8 +1024,8 @@ mod tests {
             Some(json!({"state": "archiving", "futureStatus": 1})),
         );
         let db = database("shop", &cluster, &[backup]);
-        assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.phase.as_deref(), Some("hibernating"));
+        assert_eq!(db.overview.state, State::Unknown);
+        assert_eq!(db.details.phase.as_deref(), Some("hibernating"));
         assert_eq!(db.backups.runs[0].outcome, Outcome::Unknown);
         assert_eq!(db.backups.runs[0].error, None);
     }
@@ -1054,9 +1040,9 @@ mod tests {
             "../fixtures/upstream/percona-server-mongodb-operator-v1.23.1/backup.yaml"
         ));
         let db = database("shop", &cluster, &[backup]);
-        assert_eq!(db.state, State::Progressing);
-        assert_eq!(db.members, 3);
-        assert_eq!(db.version.as_deref(), Some("8.0.32-14"));
+        assert_eq!(db.overview.state, State::Progressing);
+        assert_eq!(db.overview.members, 3);
+        assert_eq!(db.overview.version.as_deref(), Some("8.0.32-14"));
         assert_eq!(db.backups.runs[0].name, "backup1");
         assert_eq!(db.backups.runs[0].error, None);
     }
@@ -1067,7 +1053,7 @@ mod tests {
             let status = crate::cases::with(json!({"state": "ready"}), conditions.as_ref());
             let spec = json!({"replsets": [{"name": "rs0", "size": 1}]});
             let db = database("shop", &cluster(spec, Some(status)), &[]);
-            assert_eq!(db.readiness, None, "{readiness:?}");
+            assert_eq!(db.details.readiness, None, "{readiness:?}");
             assert_eq!(db.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }

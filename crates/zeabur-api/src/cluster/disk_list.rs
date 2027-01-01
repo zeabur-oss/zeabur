@@ -30,7 +30,7 @@ use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, DynamicObject, ResourceRef};
 use zeabur_model::{Listed, ProjectDetails, WorkloadKind};
-use zeabur_modules::databases::{Database, DatabaseProvider, Objects, PROVIDERS};
+use zeabur_modules::databases::{DatabaseProvider, Objects, PROVIDERS};
 use zeabur_modules::longhorn;
 
 use super::{WIDE_LIMIT, disks};
@@ -478,8 +478,7 @@ async fn databases(cluster: &dyn Cluster, provider: &DatabaseProvider) -> Read<D
     let resource = provider.clusters.resource();
     read(cluster, &resource, None, |object: DynamicObject| {
         let key = ObjectKey::of_meta(&resource.api_version(), &resource.kind, &object.metadata);
-        let database = (provider.database)(&key.namespace, &object, &Objects::default())
-            .unwrap_or_else(|e| Database::unreadable(provider, &key.namespace, &object, &e));
+        let database = provider.database(&key.namespace, &object, &Objects::default());
         DatabaseDisk::of(key, database)
     })
     .await

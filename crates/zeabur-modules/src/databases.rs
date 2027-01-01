@@ -10,7 +10,8 @@
 //! (replication settings, extensions, sharding) stays with each provider's objects.
 //!
 //! [`PROVIDERS`] describes each provider as data: the object it runs a database as, the other
-//! objects its databases are read with, and the function that turns them into a [`Database`].
+//! objects its databases are read with, and the function that reads them. It gives only what the
+//! operator says ([`DatabaseRead`]); [`DatabaseProvider::database`] adds which object it is.
 //!
 //! Connection details are read from the objects' spec and status, not from a Secret: a viewer
 //! may not read Secrets, and the host, port, database and user are not secret. The Secret that
@@ -32,6 +33,7 @@ use utoipa::ToSchema;
 )]
 use zeabur_kube::DynamicObject;
 use zeabur_model::adapters::Conventions;
+use zeabur_model::adapters::group::group_with;
 pub(crate) use zeabur_model::adapters::images::tag;
 use zeabur_model::kernel::names::LABEL_DATABASE;
 use zeabur_model::kernel::object::owned_by;
@@ -44,7 +46,6 @@ use crate::backups::{Location, Outcome, Recorded, Run, Schedule, Target, TargetK
 use crate::changes::{Edit, NoChange, edit_spec};
 use crate::database_backups::BackupChanges;
 use crate::database_restore::Restore;
-use crate::database_standing::{Abilities, Standing};
 use crate::merge_patch::{diff, object, spec_of};
 use crate::{Module, Read};
 
@@ -140,12 +141,12 @@ pub struct DatabaseProvider {
     /// The other objects of the project its databases are read with: their backups, backup
     /// policies and the Jobs that take backups.
     pub with: &'static [Read],
-    /// One of its databases, in a namespace, from its object and the objects of `with`; an error
-    /// when one of them does not read as its kind.
+    /// What one of its databases is, in a namespace, from its object and the objects of `with`; an
+    /// error when one of them does not read as its kind.
     ///
     /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
     /// kind, so one that does not read is named.
-    pub database: fn(&str, &ListedObject, &Objects) -> Result<Database, crate::NotReadable>,
+    pub read: fn(&str, &ListedObject, &Objects) -> Result<DatabaseRead, crate::NotReadable>,
     /// Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
     /// restore or export them.
     pub unmanaged: bool,
@@ -239,7 +240,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             crate::cloudnative_pg::SCHEDULED_BACKUPS,
             crate::cloudnative_pg::BACKUPS,
         ],
-        database: |namespace, cluster, with| {
+        read: |namespace, cluster, with| {
             use crate::cloudnative_pg::{BACKUPS, OBJECT_STORES, SCHEDULED_BACKUPS, database};
             database(
                 namespace,
@@ -273,7 +274,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
             crate::percona_mongodb::BACKUPS,
             crate::percona_mongodb::RESTORES,
         ],
-        database: |namespace, cluster, with| {
+        read: |namespace, cluster, with| {
             use crate::percona_mongodb::{BACKUPS, RESTORES, database};
             database(namespace, cluster, with.of(&BACKUPS), with.of(&RESTORES))
         },
@@ -293,7 +294,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
                     s.members,
                     s.resources,
                     s.storage,
-                    database.storage.as_deref(),
+                    database.overview.storage.as_deref(),
                 );
             })
         }),
@@ -308,7 +309,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Mongodb,
         clusters: crate::mongodb_kubernetes::CLUSTERS,
         with: &[],
-        database: |namespace, cluster, _| crate::mongodb_kubernetes::database(namespace, cluster),
+        read: |namespace, cluster, _| crate::mongodb_kubernetes::database(namespace, cluster),
         unmanaged: true,
         restart: false,
         backups: None,
@@ -321,7 +322,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Mysql,
         clusters: crate::moco::CLUSTERS,
         with: &[crate::moco::BACKUP_POLICIES, JOBS],
-        database: |namespace, cluster, with| {
+        read: |namespace, cluster, with| {
             use crate::moco::{BACKUP_POLICIES, database};
             database(
                 namespace,
@@ -354,7 +355,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Mariadb,
         clusters: crate::mariadb_operator::SERVERS,
         with: &[crate::mariadb_operator::BACKUPS, JOBS],
-        database: |namespace, server, with| {
+        read: |namespace, server, with| {
             use crate::mariadb_operator::{BACKUPS, database};
             database(namespace, server, with.of(&BACKUPS), with.of(&JOBS))
         },
@@ -383,7 +384,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Dragonfly,
         clusters: crate::dragonfly::STORES,
         with: &[],
-        database: |namespace, store, _| crate::dragonfly::database(namespace, store),
+        read: |namespace, store, _| crate::dragonfly::database(namespace, store),
         unmanaged: false,
         restart: false,
         backups: None,
@@ -394,6 +395,47 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
 ];
 
 impl DatabaseProvider {
+    /// The database that `object` is, in `namespace`, with what the provider reads of it and of the
+    /// objects `with` it. When that does not read, [`Identity::errors`] says why and the rest is
+    /// empty.
+    ///
+    /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+    /// kind, so one that does not read is named.
+    #[must_use]
+    pub fn database(&self, namespace: &str, object: &ListedObject, with: &Objects) -> Database {
+        let mut id = Identity::of(self, namespace, object);
+        let read = (self.read)(namespace, object, with)
+            .and_then(|reading| Ok((reading, crate::conditions(object)?)));
+        let (reading, conditions) = read.unwrap_or_else(|error| {
+            id.origin.uid.clone_from(&object.metadata.uid);
+            id.errors.push(Status::invalid_field(
+                &id.api_version,
+                &id.kind,
+                &id.name,
+                "",
+                &error.error,
+            ));
+            let details = Details {
+                message: Some(error.to_string()),
+                ..Details::default()
+            };
+            let reading = DatabaseRead {
+                details,
+                ..DatabaseRead::default()
+            };
+            (reading, Vec::new())
+        });
+        Database {
+            id,
+            overview: reading.overview,
+            details: reading.details,
+            backups: reading.backups,
+            conditions,
+            created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+            object: written(object),
+        }
+    }
+
     /// The provider whose databases of `engine` Zeabur manages.
     #[must_use]
     pub fn managed(engine: Engine) -> Option<&'static Self> {
@@ -424,7 +466,7 @@ impl DatabaseProvider {
 
 /// How a database is: the server's own conclusion from its readiness, or its operator's phase,
 /// joined with its member counts and a pause. Sent as the [`ServiceStatus`] of [`State::status`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum State {
     /// Every member is ready.
     Ready,
@@ -437,6 +479,7 @@ pub enum State {
     /// Paused or stopped on purpose.
     Paused,
     /// The status says nothing Zeabur can read yet.
+    #[default]
     Unknown,
 }
 
@@ -473,7 +516,7 @@ impl State {
 }
 
 /// Where and as whom to connect, inside the cluster.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = DatabaseConnection)]
 pub struct Connection {
@@ -553,10 +596,10 @@ impl Store {
     }
 }
 
-/// A database's backups.
+/// A database's backups, as its objects say them.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[schema(as = DatabaseBackups)]
+#[schema(as = DatabaseBackupsRead)]
 pub struct Backups {
     /// Where they go, when set up.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -579,15 +622,8 @@ pub struct Backups {
     /// A backup can start now: the database runs with its store. False between setting up
     /// backups and the operator restarting the members with them.
     pub ready: bool,
-    /// Where and when they go, worked out by [`crate::database_backups::Current::of`] when the
-    /// project's databases are listed; absent while there is no store.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub current: Option<crate::database_backups::Current>,
-    /// How they stand, worked out by [`crate::database_standing::standing`] when the project's
-    /// databases are listed.
-    pub standing: Standing,
     /// The times a new database can start from, for an engine that archives its write-ahead
-    /// log. Not sent: [`Standing`] says them.
+    /// log. Not sent: [`crate::database_standing::Standing`] says them.
     #[serde(skip)]
     pub recovery_window: Option<RecoveryWindow>,
     /// The archive of the write-ahead log fails; absent when it works or has not started.
@@ -752,10 +788,11 @@ pub struct DatabaseShell {
     pub command: Vec<String>,
 }
 
-/// One database cluster.
+/// Which object a database is, and which operator runs it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct Database {
+#[schema(as = DatabaseIdentity)]
+pub struct Identity {
     /// The object it is read from.
     pub origin: zeabur_model::ObjectReference,
     /// The engine.
@@ -783,21 +820,25 @@ pub struct Database {
     /// ([`zeabur_model::adapters::group::group_with`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// Zeabur shows it and edits its YAML, but does not create, delete, back up, restore or
+    /// export it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unmanaged: bool,
+    /// Why the object does not read as its definition, naming no field. What its operator says is
+    /// then empty: the row stands for an object that is there, not for a healthy one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<Status>,
+}
+
+/// What an operator says about a database, for every page that lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseOverview)]
+pub struct Overview {
     /// How it is, for its status dot and word.
     #[serde(rename = "status", serialize_with = "serialize_status")]
     #[schema(value_type = ServiceStatus)]
     pub state: State,
-    /// Its kstatus readiness; `None` for an operator that writes only a phase.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub readiness: Option<Readiness>,
-    /// Its `status.conditions`, as the operator writes them.
-    pub conditions: Vec<Condition>,
-    /// The operator's own words for it (`Cluster in healthy state`, `ready`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub phase: Option<String>,
-    /// The operator's message, when it says why.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
     /// Members asked for.
     pub members: i64,
     /// Members ready.
@@ -808,16 +849,6 @@ pub struct Database {
     /// The server version, as reported, else from the image tag.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
-    /// A newer patch release of this line available from the catalog, on request.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub patch_version: Option<String>,
-    /// Whether its operator moves it to newer patch releases on its own; absent for an operator
-    /// that has no such setting.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub automatic_updates: Option<bool>,
-    /// The server image.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub image: Option<String>,
     /// The size of each member's volume, as asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage: Option<String>,
@@ -825,57 +856,109 @@ pub struct Database {
     /// default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
-    /// The PersistentVolumeClaims it owns, by name, along owner references;
-    /// empty when they cannot be read.
-    pub claims: Vec<String>,
-    /// CPU and memory each member asks for and may use, as written.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<Object>)]
-    // Edge: shown as the operator stores them, so a quantity keeps its number or string form.
-    pub resources: Option<StoredJson>,
     /// Where and as whom to connect.
     pub connection: Connection,
     /// The user a service connects as; absent when the database has none (a MongoDB without
     /// `spec.users`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub app: Option<AppUser>,
-    /// Its backups.
-    pub backups: Backups,
-    /// What Zeabur can do with its backups; absent when it does not back the database up.
+}
+
+/// What an operator says about a database, for its own pages.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseDetails)]
+pub struct Details {
+    /// Its kstatus readiness; `None` for an operator that writes only a phase.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub backup_abilities: Option<Abilities>,
-    /// Where a terminal opens in it, and what runs there.
+    pub readiness: Option<Readiness>,
+    /// The operator's own words for it (`Cluster in healthy state`, `ready`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shell: Option<DatabaseShell>,
-    /// When it was created.
+    pub phase: Option<String>,
+    /// The operator's message, when it says why.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub created_at: Option<Timestamp>,
+    pub message: Option<String>,
+    /// Whether its operator moves it to newer patch releases on its own; absent for an operator
+    /// that has no such setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automatic_updates: Option<bool>,
+    /// The server image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// CPU and memory each member asks for and may use, as written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    // Edge: shown as the operator stores them, so a quantity keeps its number or string form.
+    pub resources: Option<StoredJson>,
     /// Whether each replica set of a MongoDB 8 that Zeabur manages has per-thread caches; absent
     /// for another database.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub per_thread_caches: Option<PerThreadCaches>,
-    /// The object as written, without `status` and `managedFields`: what an edit (turning
-    /// backups on) and a restored copy start from, so they change only what they name. Not sent.
-    #[serde(skip)]
-    // Edge: the object of the provider's kind, as written, for edits.
-    pub object: StoredJson,
-    /// The pods it owns, by name, along owner references; empty when they
-    /// cannot be read.
-    pub pods: Vec<zeabur_model::PodSummary>,
     /// The backup it was restored from, when Zeabur made it from one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restored: Option<Restored>,
-    /// Zeabur shows it and edits its YAML, but does not create, delete, back up, restore or
-    /// export it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub unmanaged: bool,
-    /// The fields that do not read, each leaving out only what needs it: the state without the
-    /// instance count, the connection without the bootstrap, a shown value without its field.
-    /// When the object does not match its definition at all, the error names no field and
-    /// everything else is empty: the row stands for an object that is there, not for a healthy
-    /// one.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub errors: Vec<Status>,
+}
+
+/// What a provider reads of a database. It leaves out what its operator does not say.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DatabaseRead {
+    /// For every page that lists it.
+    pub overview: Overview,
+    /// For its own pages.
+    pub details: Details,
+    /// Its backups.
+    pub backups: Backups,
+}
+
+/// One database cluster.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Database {
+    /// Which object it is.
+    pub id: Identity,
+    /// What its operator says, for every page that lists it.
+    pub overview: Overview,
+    /// What its operator says, for its own pages.
+    pub details: Details,
+    /// Its backups.
+    pub backups: Backups,
+    /// Its `status.conditions`, as the operator writes them.
+    pub conditions: Vec<Condition>,
+    /// When it was created.
+    pub created_at: Option<Timestamp>,
+    /// The object as written, without `status` and `managedFields`: what an edit (turning
+    /// backups on) and a restored copy start from, so they change only what they name.
+    // Edge: the object of the provider's kind, as written, for edits.
+    pub object: StoredJson,
+}
+
+impl Identity {
+    fn of(provider: &DatabaseProvider, namespace: &str, object: &ListedObject) -> Self {
+        let read = &provider.clusters;
+        let metadata = &object.metadata;
+        let api_version = format!("{}/{}", read.group, read.version);
+        let name = metadata.name.clone().unwrap_or_default();
+        Self {
+            origin: zeabur_model::ObjectReference::complete(
+                &api_version,
+                read.kind,
+                Some(namespace),
+                &name,
+            ),
+            engine: provider.engine,
+            provider: provider.module.id.to_owned(),
+            api_version,
+            api_group: read.group.to_owned(),
+            api_group_version: read.version.to_owned(),
+            kind: read.kind.to_owned(),
+            resource: read.resource.to_owned(),
+            name,
+            display_name: display_name(metadata),
+            provenance: zeabur_graph::provenance(metadata),
+            group: group_with(metadata.labels.as_ref(), &Conventions::ZEABUR).map(str::to_owned),
+            unmanaged: provider.unmanaged,
+            errors: Vec::new(),
+        }
+    }
 }
 
 /// Signs `mongosh` in with the users Secret that the Percona Operator mounts in each member.
@@ -916,22 +999,27 @@ impl Database {
             Ok(diff(&object(&after)?, &object(&before)?))
         };
         let resource = ResourceRef {
-            group: self.api_group.clone(),
-            version: self.api_group_version.clone(),
-            resource: self.resource.clone(),
+            group: self.id.api_group.clone(),
+            version: self.id.api_group_version.clone(),
+            resource: self.id.resource.clone(),
         };
-        let patch = patch().map_err(NoChange::unwritten(&self.kind))?;
-        edit_spec(resource, &self.kind, &self.name, patch)
+        let patch = patch().map_err(NoChange::unwritten(&self.id.kind))?;
+        edit_spec(resource, &self.id.kind, &self.id.name, patch)
     }
 
     /// The terminal of this database, for a cluster Zeabur could read.
     #[must_use]
     pub fn terminal(&self) -> DatabaseShell {
-        let name = &self.name;
-        let community = self.provider == crate::mongodb_kubernetes::MODULE.id;
-        let (first, container, command) = match self.engine {
+        let name = &self.id.name;
+        let community = self.id.provider == crate::mongodb_kubernetes::MODULE.id;
+        let (first, container, command) = match self.id.engine {
             Engine::Postgresql => {
-                let database = self.connection.database.as_deref().unwrap_or("app");
+                let database = self
+                    .overview
+                    .connection
+                    .database
+                    .as_deref()
+                    .unwrap_or("app");
                 (format!("{name}-1"), "postgres", vec!["psql", database])
             }
             Engine::Mongodb if community => {
@@ -972,7 +1060,7 @@ impl Database {
             ),
         };
         DatabaseShell {
-            pod: self.primary.clone().unwrap_or(first),
+            pod: self.overview.primary.clone().unwrap_or(first),
             container: container.to_owned(),
             command: command.into_iter().map(str::to_owned).collect(),
         }
@@ -982,8 +1070,13 @@ impl Database {
     /// person signs in with `db.auth()`. With TLS, the operator mounts its CA as the only file in
     /// `/var/lib/tls/ca/`; the member's certificate does not name localhost.
     fn community_shell(&self) -> Vec<String> {
-        let port = self.connection.port;
-        let options = self.connection.options.as_deref().unwrap_or_default();
+        let port = self.overview.connection.port;
+        let options = self
+            .overview
+            .connection
+            .options
+            .as_deref()
+            .unwrap_or_default();
         if options.split('&').any(|option| option == "tls=true") {
             let mongosh = format!(
                 "exec mongosh --port {port} --tls --tlsCAFile /var/lib/tls/ca/*.pem \
@@ -996,94 +1089,10 @@ impl Database {
             .to_vec()
     }
 
-    /// A row for `object`, which `provider` could not read because of `error`.
-    ///
-    /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
-    /// kind, so one that does not read is named.
-    #[must_use]
-    #[expect(
-        clippy::disallowed_types,
-        reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
-    )]
-    pub fn unreadable(
-        provider: &DatabaseProvider,
-        namespace: &str,
-        object: &DynamicObject,
-        error: &crate::NotReadable,
-    ) -> Self {
-        let name = object.metadata.name.clone().unwrap_or_default();
-        let read = &provider.clusters;
-        Self {
-            display_name: display_name(&object.metadata),
-            provenance: zeabur_graph::provenance(&object.metadata),
-            group: None,
-            origin: zeabur_model::ObjectReference {
-                uid: object.metadata.uid.clone(),
-                ..zeabur_model::ObjectReference::complete(
-                    &format!("{}/{}", read.group, read.version),
-                    read.kind,
-                    Some(namespace),
-                    &name,
-                )
-            },
-            engine: provider.engine,
-            provider: provider.module.id.to_owned(),
-            api_version: format!("{}/{}", read.group, read.version),
-            api_group: read.group.to_owned(),
-            api_group_version: read.version.to_owned(),
-            kind: read.kind.to_owned(),
-            resource: read.resource.to_owned(),
-            state: State::Unknown,
-            readiness: None,
-            conditions: Vec::new(),
-            phase: None,
-            message: Some(error.to_string()),
-            members: 0,
-            ready: 0,
-            primary: None,
-            version: None,
-            patch_version: None,
-            automatic_updates: None,
-            image: None,
-            storage: None,
-            storage_class: None,
-            claims: Vec::new(),
-            resources: None,
-            connection: Connection {
-                host: String::new(),
-                port: 0,
-                database: None,
-                username: None,
-                secret_name: String::new(),
-                username_key: None,
-                password_key: String::new(),
-                options: None,
-            },
-            app: None,
-            backups: Backups::default(),
-            backup_abilities: None,
-            shell: None,
-            created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
-            per_thread_caches: None,
-            object: written(object),
-            pods: Vec::new(),
-            restored: None,
-            unmanaged: provider.unmanaged,
-            errors: vec![Status::invalid_field(
-                &format!("{}/{}", read.group, read.version),
-                read.kind,
-                &name,
-                "",
-                &error.error,
-            )],
-            name,
-        }
-    }
-
     /// Why the object does not read at all, when it does not match its definition.
     #[must_use]
     pub fn unread(&self) -> Option<&Status> {
-        self.errors.iter().find(|e| e.names_whole_object())
+        self.id.errors.iter().find(|e| e.names_whole_object())
     }
 
     /// The database as a backup target.
@@ -1091,8 +1100,8 @@ impl Database {
     pub fn backup_target(&self) -> Target {
         Target {
             kind: TargetKind::Database,
-            name: self.name.clone(),
-            engine: Some(self.engine),
+            name: self.id.name.clone(),
+            engine: Some(self.id.engine),
         }
     }
 }

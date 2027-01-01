@@ -118,7 +118,8 @@ impl Patch {
     /// Whether it is offered to `database`: its operator does not update it on its own, and this
     /// release is newer.
     pub(crate) fn updates(&self, database: &Database) -> bool {
-        database.automatic_updates != Some(true) && self.applies(database.image.as_deref())
+        database.details.automatic_updates != Some(true)
+            && self.applies(database.details.image.as_deref())
     }
 
     fn applies(&self, image: Option<&str>) -> bool {

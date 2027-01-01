@@ -491,11 +491,11 @@ fn databases(
                 },
                 data: after.clone(),
             };
-            let database = (provider.database)("", &after, &Objects::default())?;
+            let read = (provider.read)("", &after, &Objects::default())?;
             starts.push(DatabaseStart {
                 name: object.target.name.clone(),
                 engine: provider.engine,
-                instances: i32::try_from(database.members).unwrap_or(1),
+                instances: i32::try_from(read.overview.members).unwrap_or(1),
             });
         }
     }

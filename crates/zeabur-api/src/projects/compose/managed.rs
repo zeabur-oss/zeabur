@@ -13,7 +13,7 @@ use zeabur_catalog::{Catalog, Template};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::adapters::images;
 use zeabur_model::kernel::s3::is_bucket_name;
-use zeabur_modules::databases::{AppUser, Connection, DatabaseProvider, Objects};
+use zeabur_modules::databases::{AppUser, Connection, DatabaseProvider, DatabaseRead, Objects};
 use zeabur_modules::seaweedfs::{self, writes};
 use zeabur_plan::compose::{
     ComposeService, ComposeVariable, Conversion, Counterpart, ManagedService, Part,
@@ -125,7 +125,7 @@ impl Maker<'_> {
             &inputs,
             0,
         )?;
-        let database = render
+        let DatabaseRead { overview, .. } = render
             .rendered
             .objects
             .iter()
@@ -133,22 +133,22 @@ impl Maker<'_> {
                 let object = dynamic(object)?;
                 let types = object.types.as_ref()?;
                 let provider = DatabaseProvider::of(&types.api_version, &types.kind)?;
-                (provider.database)(self.project, &object, &Objects::default()).ok()
+                (provider.read)(self.project, &object, &Objects::default()).ok()
             })
             .ok_or_else(|| unusable(&template))?;
-        let app = database.app.ok_or_else(|| unusable(&template))?;
+        let app = overview.app.ok_or_else(|| unusable(&template))?;
         Ok(Made {
             summary: ManagedService {
-                port: database.connection.port,
-                members: u32::try_from(database.members).unwrap_or(1),
-                storage: database.storage.unwrap_or_default(),
+                port: overview.connection.port,
+                members: u32::try_from(overview.members).unwrap_or(1),
+                storage: overview.storage.unwrap_or_default(),
                 version: (!own).then_some(version),
             },
             change: template_change(&template, inputs),
             render,
             target: Target {
                 counterpart,
-                connection: database.connection,
+                connection: overview.connection,
                 app,
             },
         })

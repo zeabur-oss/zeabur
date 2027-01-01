@@ -314,13 +314,13 @@ pub fn restore(
         .find(|p| p.name.as_deref() == Some(PLUGIN));
     let mut parameters = entry.and_then(|p| p.parameters).unwrap_or_default();
     let store = source.backups.store.as_ref();
-    let app = source.app.as_ref();
+    let app = source.overview.app.as_ref();
     let bootstrap = Bootstrap {
         recovery: Recovery {
-            source: source.name.clone(),
+            source: source.id.name.clone(),
             database: app
                 .and_then(|a| a.database.clone())
-                .or_else(|| source.connection.database.clone())
+                .or_else(|| source.overview.connection.database.clone())
                 .unwrap_or_else(|| "app".to_owned()),
             owner: app.map_or_else(|| "app".to_owned(), |a| a.username.clone()),
             target: match start {
@@ -335,7 +335,7 @@ pub fn restore(
         },
     };
     let archive = ExternalCluster {
-        name: source.name.clone(),
+        name: source.id.name.clone(),
         plugin: Archive {
             name: PLUGIN.to_owned(),
             parameters: ArchiveParameters {
@@ -344,7 +344,7 @@ pub fn restore(
                     .or_else(|| store.map(|s| Json::String(s.name.clone()))),
                 server_name: parameters
                     .remove("serverName")
-                    .unwrap_or_else(|| Json::String(source.name.clone())),
+                    .unwrap_or_else(|| Json::String(source.id.name.clone())),
             },
         },
     };
@@ -368,7 +368,7 @@ pub(crate) fn set_up_backups(
     current: Option<&Target>,
     keys: KeysSecret,
 ) -> Changes {
-    let name = database.name.as_str();
+    let name = database.id.name.as_str();
     let mut changes = key_changes(database, target, keys)?;
     // The ObjectStore names the region only when the Secret will hold it.
     let region = keys.region_saved || region_entry(database, target, keys).is_some();
@@ -400,7 +400,7 @@ pub(crate) fn stop_backups(database: &Database) -> Changes {
     let mut changes = Vec::from_iter(database.edit(|spec| with_plugin(spec, None))?);
     if own_schedule(database).is_some() {
         let current = current_target(database);
-        let schedule = |suspend| scheduled_backup(&database.name, &current, suspend);
+        let schedule = |suspend| scheduled_backup(&database.id.name, &current, suspend);
         changes.extend(write_object(
             &schedule(true),
             Some(&schedule(paused(database))),
@@ -413,11 +413,11 @@ pub(crate) fn stop_backups(database: &Database) -> Changes {
 pub(crate) fn back_up_now(database: &Database, name: &str) -> Result<Change, NoChange> {
     let store = database.backups.store.as_ref();
     let backup = backup(
-        &database.name,
+        &database.id.name,
         name,
         store.and_then(Store::location).as_ref(),
     );
-    created(&labelled(backup, &database.name), "Backup")
+    created(&labelled(backup, &database.id.name), "Backup")
 }
 
 /// The copy, which recovers from the backups of `source`.

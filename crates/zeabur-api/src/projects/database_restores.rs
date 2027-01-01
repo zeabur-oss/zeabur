@@ -170,6 +170,7 @@ pub(crate) async fn again(
         return Err(unread(status));
     }
     let failure = database
+        .details
         .restored
         .and_then(|restored| restored.failure)
         .ok_or_else(|| {
