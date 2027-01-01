@@ -55,9 +55,9 @@ use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason,
 
 use self::crd::{Backup, ConditionStatus, MariaDB, MariaDbSpec, S3};
 use crate::backups::{Location, Recorded, Run, Schedule, Target, TargetKind, stored_and_newest};
-use crate::database_standing::Standing;
 use crate::databases::{
-    self, AppUser, Backups, Connection, Database, Engine, RestoreStage, State, Store,
+    self, AppUser, Backups, Connection, Database, DatabaseRead, Details, Engine, Overview,
+    RestoreStage, State, Store,
 };
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
@@ -280,11 +280,8 @@ fn backups_of(
         schedules,
         runs,
         stored,
-        current: None,
-        standing: Standing::default(),
-        recovery_window: None,
-        archive_failure: None,
         errors,
+        ..Backups::default()
     }
 }
 
@@ -374,9 +371,8 @@ fn read_backups(
 
 /// One `MariaDB` as a database, with its `Backup`s and its backup Jobs.
 ///
-/// The `MariaDB` also stays as read for [`Database::object`], so an edit starts from every field
-/// the server has. A `Backup` of it that does not read is a gap of the backups, named in
-/// `Backups::errors`: what backups can do is not known, and the server still shows.
+/// A `Backup` of it that does not read is a gap of the backups, named in `Backups::errors`: what
+/// backups can do is not known, and the server still shows.
 ///
 /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
 /// kind, so one that does not read is named. A backup that does not read can still say whose it is.
@@ -393,7 +389,7 @@ pub fn database(
     object: &DynamicObject,
     backups: &[DynamicObject],
     jobs: &[DynamicObject],
-) -> Result<Database, NotReadable> {
+) -> Result<DatabaseRead, NotReadable> {
     let server = try_parsed::<MariaDB>(object)?;
     let spec = &server.spec;
     let name = object.metadata.name.clone().unwrap_or_default();
@@ -410,67 +406,43 @@ pub fn database(
     let condition = status.and_then(|s| s.conditions.iter().find(|c| c.kind == "Ready"));
     let (connection, app) = connection(namespace, &name, spec);
     let image = filled(spec.image.as_ref());
-    Ok(Database {
-        display_name: databases::display_name(&object.metadata),
-        provenance: zeabur_graph::provenance(&object.metadata),
-        group: None,
-        origin: zeabur_model::ObjectReference::complete(
-            "k8s.mariadb.com/v1alpha1",
-            "MariaDB",
-            Some(namespace),
-            &name,
-        ),
-        engine: Engine::Mariadb,
-        provider: MODULE.id.to_owned(),
-        api_version: format!("{}/{}", SERVERS.group, SERVERS.version),
-        api_group: SERVERS.group.to_owned(),
-        api_group_version: SERVERS.version.to_owned(),
-        kind: SERVERS.kind.to_owned(),
-        resource: SERVERS.resource.to_owned(),
-        state,
-        readiness: Some(readiness_of(&server)),
-        conditions: crate::conditions(object)?,
-        phase: condition.and_then(|c| c.reason.clone()),
-        message: failure.or_else(|| {
-            condition
-                .filter(|c| c.status != ConditionStatus::True)
-                .and_then(|c| filled(c.message.as_ref()))
-        }),
-        members,
-        ready,
-        primary: status.and_then(|s| filled(s.current_primary.as_ref())),
-        version: image
-            .as_deref()
-            .and_then(databases::tag)
-            .map(str::to_owned)
-            .or_else(|| status.and_then(|s| filled(s.default_version.as_ref()))),
-        patch_version: None,
-        automatic_updates: None,
-        image,
-        storage: spec
-            .storage
-            .as_ref()
-            .and_then(|s| s.size.as_ref())
-            .and_then(databases::quantity),
-        storage_class: spec
-            .storage
-            .as_ref()
-            .and_then(|s| filled(s.storage_class_name.as_ref())),
-        claims: Vec::new(),
-        resources: spec.resources.clone(),
-        connection,
-        app,
+    Ok(DatabaseRead {
+        overview: Overview {
+            state,
+            members,
+            ready,
+            primary: status.and_then(|s| filled(s.current_primary.as_ref())),
+            version: image
+                .as_deref()
+                .and_then(databases::tag)
+                .map(str::to_owned)
+                .or_else(|| status.and_then(|s| filled(s.default_version.as_ref()))),
+            storage: spec
+                .storage
+                .as_ref()
+                .and_then(|s| s.size.as_ref())
+                .and_then(databases::quantity),
+            storage_class: spec
+                .storage
+                .as_ref()
+                .and_then(|s| filled(s.storage_class_name.as_ref())),
+            connection,
+            app,
+        },
+        details: Details {
+            readiness: Some(readiness_of(&server)),
+            phase: condition.and_then(|c| c.reason.clone()),
+            message: failure.or_else(|| {
+                condition
+                    .filter(|c| c.status != ConditionStatus::True)
+                    .and_then(|c| filled(c.message.as_ref()))
+            }),
+            image,
+            resources: spec.resources.clone(),
+            restored: databases::restored(&object.metadata, state, copy),
+            ..Details::default()
+        },
         backups: read_backups(namespace, &name, state, backups, &jobs),
-        backup_abilities: None,
-        shell: None,
-        created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        per_thread_caches: None,
-        object: databases::written(object),
-        pods: Vec::new(),
-        restored: databases::restored(&object.metadata, state, copy),
-        unmanaged: false,
-        errors: Vec::new(),
-        name,
     })
 }
 
@@ -480,8 +452,9 @@ pub const RESTORE_FAILURES: &str = "regarding.kind=Job,reason=BackoffLimitExceed
 /// Only an unconfirmed MariaDB copy needs its Job's events.
 #[must_use]
 pub fn needs_restore_events(database: &Database) -> bool {
-    database.engine == Engine::Mariadb
+    database.id.engine == Engine::Mariadb
         && database
+            .details
             .restored
             .as_ref()
             .is_some_and(|copy| copy.stage == RestoreStage::Unknown)
@@ -492,8 +465,8 @@ pub fn check_restore(database: &mut Database, events: &[Event]) {
     let Some(created) = database.created_at else {
         return;
     };
-    let job = format!("{}-restore", database.name);
-    if let Some(copy) = &mut database.restored
+    let job = format!("{}-restore", database.id.name);
+    if let Some(copy) = &mut database.details.restored
         && events.iter().any(|event| {
             event.regarding.as_ref().and_then(|r| r.name.as_ref()) == Some(&job)
                 && zeabur_kube::port::last_seen(event)
@@ -516,7 +489,12 @@ mod tests {
         backups: &[DynamicObject],
         jobs: &[DynamicObject],
     ) -> Database {
-        super::database(namespace, object, backups, jobs).unwrap()
+        crate::cases::database(
+            &SERVERS,
+            namespace,
+            object,
+            &[(BACKUPS, backups), (databases::JOBS, jobs)],
+        )
     }
     use crate::backups::Outcome;
 
@@ -576,10 +554,10 @@ mod tests {
                 job("other-1", "other"),
             ],
         );
-        assert_eq!((db.state, db.ready), (State::Ready, 1));
-        assert_eq!(db.version.as_deref(), Some("11.8.3"));
-        assert_eq!(db.connection.host, "maria.shop.svc");
-        assert_eq!(db.connection.secret_name, "maria-app");
+        assert_eq!((db.overview.state, db.overview.ready), (State::Ready, 1));
+        assert_eq!(db.overview.version.as_deref(), Some("11.8.3"));
+        assert_eq!(db.overview.connection.host, "maria.shop.svc");
+        assert_eq!(db.overview.connection.secret_name, "maria-app");
         let store = db.backups.store.unwrap();
         assert_eq!(store.name, "maria-scheduled");
         assert_eq!(store.destination.as_deref(), Some("s3://b/maria"));
@@ -608,8 +586,8 @@ mod tests {
             "status":{"conditions":[{"type":"Failed","status":"True","reason":"BackoffLimitExceeded"}]}
         }));
         let db = database("shop", &server, &[], &[job]);
-        assert_eq!(db.restored.unwrap().stage, RestoreStage::Failed);
-        assert!(db.message.unwrap().contains("BackoffLimitExceeded"));
+        assert_eq!(db.details.restored.unwrap().stage, RestoreStage::Failed);
+        assert!(db.details.message.unwrap().contains("BackoffLimitExceeded"));
     }
 
     #[test]
@@ -622,7 +600,11 @@ mod tests {
                 "spec": {"storage": {"size": "5Gi"}},
                 "status": {"conditions": [condition, {"type":"BackupRestored","status":"True"}]}
             }));
-            database("shop", &server, &[], &[]).restored.unwrap().stage
+            database("shop", &server, &[], &[])
+                .details
+                .restored
+                .unwrap()
+                .stage
         };
         assert_eq!(
             stage(serde_json::json!({"type":"Ready","status":"False"})),
@@ -709,10 +691,10 @@ mod tests {
             &[],
             &[],
         );
-        assert_eq!(db.state, State::Progressing);
-        assert_eq!(db.phase.as_deref(), Some("Initializing"));
-        assert_eq!(db.connection.host, "maria-primary.shop.svc");
-        assert_eq!(db.app, None);
+        assert_eq!(db.overview.state, State::Progressing);
+        assert_eq!(db.details.phase.as_deref(), Some("Initializing"));
+        assert_eq!(db.overview.connection.host, "maria-primary.shop.svc");
+        assert_eq!(db.overview.app, None);
     }
 
     #[test]
@@ -735,8 +717,8 @@ mod tests {
             "status": {"startTime": "2026-10-20T03:00:00Z", "completionTime": "2026-10-20T03:01:00Z"}
         }));
         let db = database("shop", &server, &[backup], &[job]);
-        assert_eq!(db.version.as_deref(), Some("11.8.3"));
-        assert_eq!(db.errors, []);
+        assert_eq!(db.overview.version.as_deref(), Some("11.8.3"));
+        assert_eq!(db.id.errors, []);
         assert!(!db.backups.ready);
         assert_eq!(db.backups.store, None);
         assert_eq!(db.backups.runs.len(), 1);
@@ -781,12 +763,12 @@ mod tests {
         };
         let none = database("shop", &server(None), &[], &[]);
         assert_eq!(
-            (none.state, none.ready, none.phase),
+            (none.overview.state, none.overview.ready, none.details.phase),
             (State::Progressing, 0, None)
         );
-        assert_eq!(none.connection.host, "maria.shop.svc");
+        assert_eq!(none.overview.connection.host, "maria.shop.svc");
         let empty = database("shop", &server(Some(serde_json::json!({}))), &[], &[]);
-        assert_eq!(empty.state, State::Progressing);
+        assert_eq!(empty.overview.state, State::Progressing);
     }
 
     #[test]
@@ -811,9 +793,9 @@ mod tests {
                                         "futureS3": true}}}
         }));
         let db = database("shop", &server, &[backup], &[]);
-        assert_eq!(db.state, State::Ready);
-        assert_eq!(db.version.as_deref(), Some("11.8.3"));
-        assert_eq!(db.storage.as_deref(), Some("5Gi"));
+        assert_eq!(db.overview.state, State::Ready);
+        assert_eq!(db.overview.version.as_deref(), Some("11.8.3"));
+        assert_eq!(db.overview.storage.as_deref(), Some("5Gi"));
         assert_eq!(db.backups.errors, []);
         assert_eq!(
             db.backups.store.and_then(|s| s.destination).as_deref(),
@@ -834,11 +816,11 @@ mod tests {
             "../fixtures/upstream/mariadb-operator-26.10.2/backup_scheduled.yaml"
         ));
         let db = database("shop", &server, &[backup], &[]);
-        assert_eq!(db.storage.as_deref(), Some("1Gi"));
-        assert_eq!(db.connection.port, 3306);
-        assert_eq!(db.connection.secret_name, "mariadb-password");
+        assert_eq!(db.overview.storage.as_deref(), Some("1Gi"));
+        assert_eq!(db.overview.connection.port, 3306);
+        assert_eq!(db.overview.connection.secret_name, "mariadb-password");
         assert_eq!(
-            db.app.as_ref().and_then(|a| a.database.as_deref()),
+            db.overview.app.as_ref().and_then(|a| a.database.as_deref()),
             Some("mariadb")
         );
         assert_eq!(db.backups.errors, []);
@@ -881,7 +863,10 @@ mod tests {
                 "status": status
             }));
             let db = database("shop", &server, &[], &[]);
-            assert_eq!(db.readiness.map(|r| (r.status, r.reason)), Some(readiness));
+            assert_eq!(
+                db.details.readiness.map(|r| (r.status, r.reason)),
+                Some(readiness)
+            );
             assert_eq!(db.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }

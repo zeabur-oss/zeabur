@@ -523,12 +523,12 @@ async fn database_shell(
 ) -> Result<zeabur_modules::databases::DatabaseShell, ApiError> {
     let catalog = crate::cluster::catalog::current(state).await;
     let now = (state.clock)();
-    crate::projects::databases::read(cluster, &catalog.components, project, now)
+    crate::projects::databases::read(cluster, &catalog, project, now)
         .await?
         .items
         .into_iter()
-        .find(|database| database.provider == provider && database.name == name)
-        .and_then(|database| database.shell)
+        .find(|database| database.id.provider == provider && database.id.name == name)
+        .map(|database| database.members.shell)
         .ok_or_else(|| {
             ApiError::from(Problem::new(
                 Kind::NotFound,

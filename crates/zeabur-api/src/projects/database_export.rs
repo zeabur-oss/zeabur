@@ -94,15 +94,9 @@ fn sql_dump(
 
 /// The dump of `database`, which may read `secret` (a Secret's values) for its password.
 async fn plan(cluster: &dyn Cluster, project: &str, database: &Database) -> Result<Dump, ApiError> {
-    let first = |fallback: String| {
-        database
-            .primary
-            .clone()
-            .or_else(|| database.pods.first().map(|p| p.name.clone()))
-            .unwrap_or(fallback)
-    };
-    let name = &database.name;
-    Ok(match database.engine {
+    let first = |fallback: String| database.overview.primary.clone().unwrap_or(fallback);
+    let name = &database.id.name;
+    Ok(match database.id.engine {
         Engine::Postgresql => Dump {
             pod: first(format!("{name}-1")),
             container: "postgres",
@@ -111,7 +105,12 @@ async fn plan(cluster: &dyn Cluster, project: &str, database: &Database) -> Resu
                 "--format=custom".to_owned(),
                 format!(
                     "--dbname={}",
-                    database.connection.database.as_deref().unwrap_or("app")
+                    database
+                        .overview
+                        .connection
+                        .database
+                        .as_deref()
+                        .unwrap_or("app")
                 ),
             ],
             input: None,
@@ -213,8 +212,12 @@ async fn find(
             )
         })?
         .ok_or_else(not_found)?;
-    (provider.database)(project, &object, &Objects::default())
-        .map_err(|error| ApiError::from(Problem::new(Kind::Invalid, error.to_string())))
+    let database = provider.database(project, &object, &Objects::default());
+    if database.unread().is_some() {
+        let why = database.details.message.unwrap_or_default();
+        return Err(ApiError::from(Problem::new(Kind::Invalid, why)));
+    }
+    Ok(database)
 }
 
 fn exec_problem(error: ClusterError, project: &str, pod: &str) -> ApiError {

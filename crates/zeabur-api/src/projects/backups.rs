@@ -22,6 +22,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, Secret};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_modules::backups::{self, Coverage, Findings, Schedule, Unread};
+use zeabur_modules::database_standing::Standing;
 use zeabur_modules::databases::Database;
 use zeabur_modules::{Module, Reading};
 
@@ -130,7 +131,7 @@ pub(crate) fn provider(
 struct Gathered {
     findings: Vec<Findings>,
     providers: Vec<BackupProvider>,
-    databases: Vec<Database>,
+    databases: Vec<(Database, Standing)>,
     unreadable: Vec<Status>,
 }
 
@@ -279,8 +280,11 @@ async fn gather(
     g.findings.extend(refused);
     let found = databases::read_found(cluster, catalogue, project, |p| p.backups.is_some()).await?;
     g.unreadable.extend(found.errors);
-    g.databases = found.items;
-    databases::add_standings(&mut g.databases, &found.operators, now);
+    let stand = |database: Database| {
+        let standing = databases::standing_of(&database, &found.operators, now);
+        (database, standing)
+    };
+    g.databases = found.items.into_iter().map(stand).collect();
     for operator in found.operators {
         if operator.module == zeabur_modules::cloudnative_pg::MODULE.id {
             g.providers.push(BackupProvider {
@@ -425,12 +429,16 @@ pub(crate) async fn of_snapshot(
     let mut schedules: Vec<Schedule> = findings
         .iter()
         .map(|f| &f.schedules)
-        .chain(databases.iter().map(|d| &d.backups.schedules))
+        .chain(databases.iter().map(|(d, _)| &d.backups.schedules))
         .flatten()
         .cloned()
         .collect();
     let mut coverage = backups::coverage(&backups::targets(project, &volumes(snapshot)), &findings);
-    coverage.extend(databases.into_iter().map(Coverage::from));
+    coverage.extend(
+        databases
+            .into_iter()
+            .map(|(d, standing)| Coverage::of_database(d, standing)),
+    );
     coverage.sort_by(|a, b| a.target.cmp(&b.target));
     schedules.sort_by(|a, b| (&a.provider, &a.name).cmp(&(&b.provider, &b.name)));
     // A schedule that names no database is read once for each.

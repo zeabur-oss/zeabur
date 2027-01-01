@@ -426,7 +426,7 @@ pub(crate) fn set_up_backups(
     keys: KeysSecret,
 ) -> Changes {
     let schedules = &database.backups.mariadb;
-    let backup = scheduled_backup(&database.name, &database.object, target, schedules);
+    let backup = scheduled_backup(&database.id.name, &database.object, target, schedules);
     let next = backup.metadata.name.as_deref().unwrap_or_default();
     let before = schedules
         .get(next)
@@ -453,13 +453,13 @@ pub(crate) fn stop_backups(database: &Database) -> Changes {
 /// A `Backup` named `name`, to where the backups of `database` go.
 pub(crate) fn back_up_now(database: &Database, name: &str) -> Result<Change, NoChange> {
     let s3 = database.backups.mariadb_s3();
-    let backup = backup(&database.name, &database.object, s3, name);
-    created(&labelled(backup, &database.name), "Backup")
+    let backup = backup(&database.id.name, &database.object, s3, name);
+    created(&labelled(backup, &database.id.name), "Backup")
 }
 
 /// Pauses the other schedules before changing the shared keys or starting the next one.
 fn pause(database: &Database, keep: Option<&str>) -> Changes {
-    let names = Names::of(&database.name);
+    let names = Names::of(&database.id.name);
     let mut changes = Vec::new();
     for (name, spec) in &database.backups.mariadb {
         let Some(schedule) = &spec.schedule else {
@@ -471,7 +471,7 @@ fn pause(database: &Database, keep: Option<&str>) -> Changes {
         if !own_schedule(&names, name, spec) {
             return Err(NoChange::Refused(format!(
                 "Database {} already has a backup schedule named {name} outside Zeabur.",
-                database.name
+                database.id.name
             )));
         }
         let before = Backup::new(name, spec.clone());
@@ -497,7 +497,7 @@ pub(crate) fn restored(
     };
     let mut spec: ClusterEdit = spec_of(&source.object)?;
     let runner = std::iter::once(&mut spec.service_account_name);
-    let own = own_account(&source.name, name, runner);
+    let own = own_account(&source.id.name, name, runner);
     let root = format!("{name}-root");
     let app = format!("{name}-app");
     let kept = [

@@ -15043,217 +15043,47 @@ components:
       - search
       - other
     Database:
-      type: object
-      description: One database cluster.
-      required:
-      - origin
-      - engine
-      - provider
-      - apiVersion
-      - apiGroup
-      - apiGroupVersion
-      - kind
-      - resource
-      - name
-      - provenance
-      - status
-      - conditions
-      - members
-      - ready
-      - claims
-      - connection
-      - backups
-      - pods
-      properties:
-        apiGroup:
-          type: string
-          description: The API group of `apiVersion`.
-        apiGroupVersion:
-          type: string
-          description: The version of `apiVersion`, without its group.
-        apiVersion:
-          type: string
-          description: The object's `apiVersion`.
-        app:
-          oneOf:
-          - $ref: "#/components/schemas/DatabaseAppUser"
-            description: |-
-              The user a service connects as; absent when the database has none (a MongoDB without
-              `spec.users`).
-          - type: "null"
-        automaticUpdates:
-          type:
-          - boolean
-          - "null"
-          description: |-
-            Whether its operator moves it to newer patch releases on its own; absent for an operator
-            that has no such setting.
-        backupAbilities:
-          oneOf:
-          - $ref: "#/components/schemas/DatabaseBackupAbilities"
-            description: >-
-              What Zeabur can do with its backups; absent when it does not back the database
-              up.
-          - type: "null"
-        backups:
-          $ref: "#/components/schemas/DatabaseBackups"
-          description: Its backups.
-        claims:
-          type: array
-          items:
-            type: string
-          description: |-
-            The PersistentVolumeClaims it owns, by name, along owner references;
-            empty when they cannot be read.
-        conditions:
-          type: array
-          items:
-            $ref: "#/components/schemas/Condition"
-          description: Its `status.conditions`, as the operator writes them.
-        connection:
-          $ref: "#/components/schemas/DatabaseConnection"
-          description: Where and as whom to connect.
-        createdAt:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: When it was created.
-        displayName:
-          type:
-          - string
-          - "null"
-          description: The name to show in place of `name`, from the object's display-name annotation.
-        engine:
-          $ref: "#/components/schemas/DatabaseEngine"
-          description: The engine.
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: |-
-            The fields that do not read, each leaving out only what needs it: the state without the
-            instance count, the connection without the bootstrap, a shown value without its field.
-            When the object does not match its definition at all, the error names no field and
-            everything else is empty: the row stands for an object that is there, not for a healthy
-            one.
-        group:
-          type:
-          - string
-          - "null"
-          description: |-
-            The group it is listed in, from its labels as a workload's
-            ([`zeabur_model::adapters::group::group_with`]).
-        image:
-          type:
-          - string
-          - "null"
-          description: The server image.
-        kind:
-          type: string
-          description: The object's kind.
-        members:
-          type: integer
-          format: int64
-          description: Members asked for.
-        message:
-          type:
-          - string
-          - "null"
-          description: The operator's message, when it says why.
-        name:
-          type: string
-          description: Its name.
-        origin:
-          $ref: "#/components/schemas/ObjectReference"
-          description: The object it is read from.
-        patchVersion:
-          type:
-          - string
-          - "null"
-          description: A newer patch release of this line available from the catalog, on request.
-        perThreadCaches:
-          oneOf:
-          - $ref: "#/components/schemas/PerThreadCaches"
-            description: |-
-              Whether each replica set of a MongoDB 8 that Zeabur manages has per-thread caches; absent
-              for another database.
-          - type: "null"
-        phase:
-          type:
-          - string
-          - "null"
-          description: The operator's own words for it (`Cluster in healthy state`, `ready`).
-        pods:
-          type: array
-          items:
-            $ref: "#/components/schemas/PodSummary"
-          description: |-
-            The pods it owns, by name, along owner references; empty when they
-            cannot be read.
-        primary:
-          type:
-          - string
-          - "null"
-          description: The member taking writes.
-        provenance:
-          $ref: "#/components/schemas/Provenance"
-          description: Which tool manages the object, if any.
-        provider:
-          type: string
-          description: The provider (module id).
-        readiness:
-          oneOf:
-          - $ref: "#/components/schemas/ObjectReadiness"
-            description: Its kstatus readiness; `None` for an operator that writes only a phase.
-          - type: "null"
-        ready:
-          type: integer
-          format: int64
-          description: Members ready.
-        resource:
-          type: string
-          description: The object's plural resource name.
-        resources:
-          type:
-          - object
-          - "null"
-          description: CPU and memory each member asks for and may use, as written.
-        restored:
-          oneOf:
-          - $ref: "#/components/schemas/DatabaseRestored"
-            description: The backup it was restored from, when Zeabur made it from one.
-          - type: "null"
-        shell:
-          oneOf:
-          - $ref: "#/components/schemas/DatabaseShell"
-            description: Where a terminal opens in it, and what runs there.
-          - type: "null"
-        status:
-          $ref: "#/components/schemas/ServiceStatus"
-          description: How it is, for its status dot and word.
-        storage:
-          type:
-          - string
-          - "null"
-          description: The size of each member's volume, as asked for.
-        storageClass:
-          type:
-          - string
-          - "null"
-          description: |-
-            The `StorageClass` of each member's volume, as asked for; absent for the cluster's
-            default.
-        unmanaged:
-          type: boolean
-          description: |-
-            Zeabur shows it and edits its YAML, but does not create, delete, back up, restore or
-            export it.
-        version:
-          type:
-          - string
-          - "null"
-          description: The server version, as reported, else from the image tag.
+      allOf:
+      - $ref: "#/components/schemas/DatabaseIdentity"
+        description: Which object it is.
+      - $ref: "#/components/schemas/DatabaseOverview"
+        description: What its operator says, as in the project document.
+      - $ref: "#/components/schemas/DatabaseDetails"
+        description: What its operator says besides.
+      - $ref: "#/components/schemas/DatabaseMembers"
+        description: What belongs to it.
+      - type: object
+        required:
+        - conditions
+        - backups
+        properties:
+          backupAbilities:
+            oneOf:
+            - $ref: "#/components/schemas/DatabaseBackupAbilities"
+              description: >-
+                What Zeabur can do with its backups; absent when it does not back the database
+                up.
+            - type: "null"
+          backups:
+            $ref: "#/components/schemas/DatabaseBackups"
+            description: Its backups.
+          conditions:
+            type: array
+            items:
+              $ref: "#/components/schemas/Condition"
+            description: Its `status.conditions`, as the operator writes them.
+          createdAt:
+            type:
+            - string
+            - "null"
+            format: date-time
+            description: When it was created.
+          patchVersion:
+            type:
+            - string
+            - "null"
+            description: A newer patch release of this line available from the catalog, on request.
+      description: One database cluster, with its backups, its restore and its settings.
     DatabaseAppUser:
       type: object
       description: A database user for applications, and the Secret key holding its password.
@@ -15475,60 +15305,22 @@ components:
           - "null"
           description: The Secret holding the access keys.
     DatabaseBackups:
-      type: object
-      description: A database's backups.
-      required:
-      - schedules
-      - runs
-      - ready
-      - standing
-      properties:
-        archiveFailure:
-          oneOf:
-          - $ref: "#/components/schemas/DatabaseArchiveFailure"
-            description: |-
-              The archive of the write-ahead log fails; absent when it works or has not started.
-              `ready` is false then, and this tells it apart from a database that is still starting.
-          - type: "null"
-        current:
-          oneOf:
-          - $ref: "#/components/schemas/CurrentDatabaseBackups"
-            description: |-
-              Where and when they go, worked out by [`crate::database_backups::Current::of`] when the
-              project's databases are listed; absent while there is no store.
-          - type: "null"
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: |-
-            The fields of the database or of its store that do not read, so what backups can do is not
-            known. The answers above that need them are then empty.
-        ready:
-          type: boolean
-          description: |-
-            A backup can start now: the database runs with its store. False between setting up
-            backups and the operator restarting the members with them.
-        runs:
-          type: array
-          items:
-            $ref: "#/components/schemas/BackupRun"
-          description: Its backups, newest first.
-        schedules:
-          type: array
-          items:
-            $ref: "#/components/schemas/BackupSchedule"
-          description: The schedules that back it up.
-        standing:
-          $ref: "#/components/schemas/DatabaseBackupStanding"
-          description: |-
-            How they stand, worked out by [`crate::database_standing::standing`] when the project's
-            databases are listed.
-        store:
-          oneOf:
-          - $ref: "#/components/schemas/DatabaseBackupStore"
-            description: Where they go, when set up.
-          - type: "null"
+      allOf:
+      - $ref: "#/components/schemas/DatabaseBackupsRead"
+        description: What its objects say.
+      - type: object
+        required:
+        - standing
+        properties:
+          current:
+            oneOf:
+            - $ref: "#/components/schemas/CurrentDatabaseBackups"
+              description: Where and when they go; absent while there is no store.
+            - type: "null"
+          standing:
+            $ref: "#/components/schemas/DatabaseBackupStanding"
+            description: How they stand.
+      description: A database's backups, and how they stand.
     DatabaseBackupsForm:
       type: object
       description: Backups of a database to an S3 bucket, on a schedule.
@@ -15568,6 +15360,48 @@ components:
         time:
           $ref: "#/components/schemas/BackupTime"
           description: When the backups run.
+    DatabaseBackupsRead:
+      type: object
+      description: A database's backups, as its objects say them.
+      required:
+      - schedules
+      - runs
+      - ready
+      properties:
+        archiveFailure:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseArchiveFailure"
+            description: |-
+              The archive of the write-ahead log fails; absent when it works or has not started.
+              `ready` is false then, and this tells it apart from a database that is still starting.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            The fields of the database or of its store that do not read, so what backups can do is not
+            known. The answers above that need them are then empty.
+        ready:
+          type: boolean
+          description: |-
+            A backup can start now: the database runs with its store. False between setting up
+            backups and the operator restarting the members with them.
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/BackupRun"
+          description: Its backups, newest first.
+        schedules:
+          type: array
+          items:
+            $ref: "#/components/schemas/BackupSchedule"
+          description: The schedules that back it up.
+        store:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseBackupStore"
+            description: Where they go, when set up.
+          - type: "null"
     DatabaseConnection:
       type: object
       description: Where and as whom to connect, inside the cluster.
@@ -15624,6 +15458,54 @@ components:
         name:
           type: string
           description: Its name.
+    DatabaseDetails:
+      type: object
+      description: What an operator says about a database, for its own pages.
+      properties:
+        automaticUpdates:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            Whether its operator moves it to newer patch releases on its own; absent for an operator
+            that has no such setting.
+        image:
+          type:
+          - string
+          - "null"
+          description: The server image.
+        message:
+          type:
+          - string
+          - "null"
+          description: The operator's message, when it says why.
+        perThreadCaches:
+          oneOf:
+          - $ref: "#/components/schemas/PerThreadCaches"
+            description: |-
+              Whether each replica set of a MongoDB 8 that Zeabur manages has per-thread caches; absent
+              for another database.
+          - type: "null"
+        phase:
+          type:
+          - string
+          - "null"
+          description: The operator's own words for it (`Cluster in healthy state`, `ready`).
+        readiness:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: Its kstatus readiness; `None` for an operator that writes only a phase.
+          - type: "null"
+        resources:
+          type:
+          - object
+          - "null"
+          description: CPU and memory each member asks for and may use, as written.
+        restored:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseRestored"
+            description: The backup it was restored from, when Zeabur made it from one.
+          - type: "null"
     DatabaseEngine:
       type: string
       description: A database engine.
@@ -15633,6 +15515,75 @@ components:
       - mysql
       - mariadb
       - dragonfly
+    DatabaseIdentity:
+      type: object
+      description: Which object a database is, and which operator runs it.
+      required:
+      - origin
+      - engine
+      - provider
+      - apiVersion
+      - apiGroup
+      - apiGroupVersion
+      - kind
+      - resource
+      - name
+      - provenance
+      properties:
+        apiGroup:
+          type: string
+          description: The API group of `apiVersion`.
+        apiGroupVersion:
+          type: string
+          description: The version of `apiVersion`, without its group.
+        apiVersion:
+          type: string
+          description: The object's `apiVersion`.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show in place of `name`, from the object's display-name annotation.
+        engine:
+          $ref: "#/components/schemas/DatabaseEngine"
+          description: The engine.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            Why the object does not read as its definition, naming no field. What its operator says is
+            then empty: the row stands for an object that is there, not for a healthy one.
+        group:
+          type:
+          - string
+          - "null"
+          description: |-
+            The group it is listed in, from its labels as a workload's
+            ([`zeabur_model::adapters::group::group_with`]).
+        kind:
+          type: string
+          description: The object's kind.
+        name:
+          type: string
+          description: Its name.
+        origin:
+          $ref: "#/components/schemas/ObjectReference"
+          description: The object it is read from.
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Which tool manages the object, if any.
+        provider:
+          type: string
+          description: The provider (module id).
+        resource:
+          type: string
+          description: The object's plural resource name.
+        unmanaged:
+          type: boolean
+          description: |-
+            Zeabur shows it and edits its YAML, but does not create, delete, back up, restore or
+            export it.
     DatabaseList:
       type: object
       description: The databases in a project document.
@@ -15656,6 +15607,32 @@ components:
           items:
             $ref: "#/components/schemas/DatabaseOperator"
           description: "One per operator this build knows. `backupsError` says nothing here: no backup is read."
+    DatabaseMembers:
+      type: object
+      description: "What belongs to a database: its pods and claims, and where its terminal opens."
+      required:
+      - claims
+      - pods
+      properties:
+        claims:
+          type: array
+          items:
+            type: string
+          description: |-
+            The PersistentVolumeClaims it owns, by name, along owner references; empty when they cannot
+            be read.
+        pods:
+          type: array
+          items:
+            $ref: "#/components/schemas/PodSummary"
+          description: >-
+            The pods it owns, by name, along owner references; empty when they cannot be
+            read.
+        shell:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseShell"
+            description: Where a terminal opens in it, and what runs there.
+          - type: "null"
     DatabaseName:
       type: string
       description: A database's name, as the label zeabur.com/database of its objects carries it.
@@ -15702,6 +15679,58 @@ components:
           description: |-
             Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
             restore or export them.
+    DatabaseOverview:
+      type: object
+      description: What an operator says about a database, for every page that lists it.
+      required:
+      - status
+      - members
+      - ready
+      - connection
+      properties:
+        app:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseAppUser"
+            description: |-
+              The user a service connects as; absent when the database has none (a MongoDB without
+              `spec.users`).
+          - type: "null"
+        connection:
+          $ref: "#/components/schemas/DatabaseConnection"
+          description: Where and as whom to connect.
+        members:
+          type: integer
+          format: int64
+          description: Members asked for.
+        primary:
+          type:
+          - string
+          - "null"
+          description: The member taking writes.
+        ready:
+          type: integer
+          format: int64
+          description: Members ready.
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+          description: How it is, for its status dot and word.
+        storage:
+          type:
+          - string
+          - "null"
+          description: The size of each member's volume, as asked for.
+        storageClass:
+          type:
+          - string
+          - "null"
+          description: |-
+            The `StorageClass` of each member's volume, as asked for; absent for the cluster's
+            default.
+        version:
+          type:
+          - string
+          - "null"
+          description: The server version, as reported, else from the image tag.
     DatabaseRestoreCause:
       type: string
       description: A reason a restore failed that a person can act on.
@@ -15874,146 +15903,29 @@ components:
           type: string
           description: The object's name.
     DatabaseSummary:
-      type: object
+      allOf:
+      - $ref: "#/components/schemas/DatabaseIdentity"
+        description: Which object it is.
+      - $ref: "#/components/schemas/DatabaseOverview"
+        description: What its operator says.
+      - $ref: "#/components/schemas/DatabaseMembers"
+        description: What belongs to it.
+      - type: object
+        required:
+        - readers
+        properties:
+          readers:
+            type: array
+            items:
+              $ref: "#/components/schemas/Reader"
+            description: |-
+              The services that use it, whichever tool manages them. The project's `errors` name the
+              kinds of workload that could not be read, so some of them can be missing.
       description: |-
         A database in the project document.
 
         It has what the pages that list it, connect a service to it or open a terminal in it need.
         `GET /projects/{project}/databases` adds its backups, its restore and its settings.
-      required:
-      - origin
-      - engine
-      - provider
-      - apiVersion
-      - apiGroup
-      - apiGroupVersion
-      - kind
-      - resource
-      - name
-      - provenance
-      - status
-      - members
-      - ready
-      - claims
-      - connection
-      - pods
-      - readers
-      properties:
-        apiGroup:
-          type: string
-          description: The API group of `apiVersion`.
-        apiGroupVersion:
-          type: string
-          description: The version of `apiVersion`, without its group.
-        apiVersion:
-          type: string
-          description: The object's `apiVersion`.
-        app:
-          oneOf:
-          - $ref: "#/components/schemas/DatabaseAppUser"
-            description: The user a service connects as; absent when the database has none.
-          - type: "null"
-        claims:
-          type: array
-          items:
-            type: string
-          description: The PersistentVolumeClaims it owns, by name; empty when they cannot be read.
-        connection:
-          $ref: "#/components/schemas/DatabaseConnection"
-          description: Where and as whom to connect.
-        displayName:
-          type:
-          - string
-          - "null"
-          description: The name to show in place of `name`, from the object's display-name annotation.
-        engine:
-          $ref: "#/components/schemas/DatabaseEngine"
-          description: The engine.
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: >-
-            The fields that do not read, or, naming no field, why the object does not read
-            at all.
-        group:
-          type:
-          - string
-          - "null"
-          description: The group it is listed in, from its labels.
-        kind:
-          type: string
-          description: The object's kind.
-        members:
-          type: integer
-          format: int64
-          description: Members asked for.
-        name:
-          type: string
-          description: Its name.
-        origin:
-          $ref: "#/components/schemas/ObjectReference"
-          description: The object it is read from.
-        pods:
-          type: array
-          items:
-            $ref: "#/components/schemas/PodSummary"
-          description: The pods it owns, by name; empty when they cannot be read.
-        primary:
-          type:
-          - string
-          - "null"
-          description: The member taking writes.
-        provenance:
-          $ref: "#/components/schemas/Provenance"
-          description: Which tool manages the object, if any.
-        provider:
-          type: string
-          description: The provider (module id).
-        readers:
-          type: array
-          items:
-            $ref: "#/components/schemas/Reader"
-          description: |-
-            The services that use it, whichever tool manages them. The project's `errors` name the
-            kinds of workload that could not be read, so some of them can be missing.
-        ready:
-          type: integer
-          format: int64
-          description: Members ready.
-        resource:
-          type: string
-          description: The object's plural resource name.
-        shell:
-          oneOf:
-          - $ref: "#/components/schemas/DatabaseShell"
-            description: Where a terminal opens in it, and what runs there.
-          - type: "null"
-        status:
-          $ref: "#/components/schemas/ServiceStatus"
-          description: How it is, for its status dot and word.
-        storage:
-          type:
-          - string
-          - "null"
-          description: The size of each member's volume, as asked for.
-        storageClass:
-          type:
-          - string
-          - "null"
-          description: >-
-            The `StorageClass` of each member's volume, as asked for; absent for the
-            cluster's default.
-        unmanaged:
-          type: boolean
-          description: |-
-            Zeabur shows it and edits its YAML, but does not create, delete, back up, restore or
-            export it.
-        version:
-          type:
-          - string
-          - "null"
-          description: The server version, as reported, else from the image tag.
     DatabaseUpdateForm:
       type: object
       description: The version the person saw in settings.

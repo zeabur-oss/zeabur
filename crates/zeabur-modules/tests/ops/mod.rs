@@ -12,7 +12,7 @@ use zeabur_modules::changes::NoChange;
 use zeabur_modules::database_backups::{KeysSecret, Target, Time, current_target};
 use zeabur_modules::database_restore::{Point, Start, StoredBackup, copy};
 use zeabur_modules::database_standing::standing;
-use zeabur_modules::databases::{Database, DatabaseProvider, Objects, PROVIDERS, Shape};
+use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Objects, PROVIDERS, Shape};
 use zeabur_modules::{backups, cloudnative_pg, k8up, longhorn, network_policy, velero};
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, run_op};
 
@@ -160,14 +160,14 @@ fn coverage(input: &[Value], namespace: &str) -> Result<Vec<backups::Coverage>, 
     let names: Vec<String> = claims.iter().map(|claim| claim.name.clone()).collect();
     let scheduled = objects(input, "ScheduledBackup", "postgresql.cnpg.io")?;
     let runs = objects(input, "Backup", "postgresql.cnpg.io")?;
-    let mut databases = objects(input, "Cluster", "postgresql.cnpg.io")?
+    let mut with = Objects::default();
+    with.insert(cloudnative_pg::SCHEDULED_BACKUPS, scheduled);
+    with.insert(cloudnative_pg::BACKUPS, runs);
+    let provider = DatabaseProvider::managed(Engine::Postgresql).ok_or("no provider")?;
+    let databases = objects(input, "Cluster", "postgresql.cnpg.io")?
         .iter()
-        .map(|cluster| cloudnative_pg::database(namespace, cluster, &[], &scheduled, &runs))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.error)?;
-    for database in &mut databases {
-        database.backups.standing = standing(database, None, Timestamp::UNIX_EPOCH);
-    }
+        .map(|cluster| read(provider, namespace, cluster, &with))
+        .collect::<Result<Vec<_>, _>>()?;
     let findings = [
         k8up::findings(
             namespace,
@@ -183,7 +183,10 @@ fn coverage(input: &[Value], namespace: &str) -> Result<Vec<backups::Coverage>, 
         ),
     ];
     let mut coverage = backups::coverage(&backups::targets(namespace, &volumes(input)?), &findings);
-    coverage.extend(databases.into_iter().map(backups::Coverage::from));
+    coverage.extend(databases.into_iter().map(|database| {
+        let standing = standing(&database, None, Timestamp::UNIX_EPOCH);
+        backups::Coverage::of_database(database, standing)
+    }));
     coverage.sort_by(|a, b| a.target.cmp(&b.target));
     Ok(coverage)
 }
@@ -317,8 +320,21 @@ fn database(
         with.insert(*read, objects(input, read.kind, read.group)?);
     }
     let object = from_value(first.clone()).map_err(|e| e.to_string())?;
-    let database = (provider.database)(namespace, &object, &with).map_err(|e| e.to_string())?;
-    Ok((provider, database))
+    Ok((provider, read(provider, namespace, &object, &with)?))
+}
+
+/// The database `object` is, or why it does not read.
+fn read(
+    provider: &DatabaseProvider,
+    namespace: &str,
+    object: &DynamicObject,
+    with: &Objects,
+) -> Result<Database, String> {
+    let database = provider.database(namespace, object, with);
+    if let Some(error) = database.unread() {
+        return Err(error.to_string());
+    }
+    Ok(database)
 }
 
 /// The changes, each edit's YAML as an object, or why there are none.
@@ -403,7 +419,7 @@ impl FixtureOp for DatabaseChanges {
                 start: Start::Backup(StoredBackup {
                     from,
                     place: backups::Location {
-                        destination: format!("s3://backups/{}", backed_up.name),
+                        destination: format!("s3://backups/{}", backed_up.id.name),
                         endpoint: Some("https://s3.test".to_owned()),
                     },
                     recorded: None,

@@ -344,9 +344,10 @@ pub struct Coverage {
 /// How many readable backups a target lists.
 pub const POINTS: usize = 10;
 
-/// The row of a database, from its standing.
-impl From<Database> for Coverage {
-    fn from(database: Database) -> Self {
+impl Coverage {
+    /// The row of a database whose backups stand as `standing`.
+    #[must_use]
+    pub fn of_database(database: Database, standing: Standing) -> Self {
         let target = database.backup_target();
         let backups = database.backups;
         let mut points = backups.runs;
@@ -354,14 +355,14 @@ impl From<Database> for Coverage {
         newest(&mut points, POINTS);
         Self {
             target,
-            state: backups.standing.state,
+            state: standing.state,
             scheduled_by: scheduled_by(&backups.schedules),
             restorable_to: None,
             points,
             backed_up,
             project_copy: None,
-            errors: backups.standing.errors.clone(),
-            standing: Some(backups.standing),
+            errors: standing.errors.clone(),
+            standing: Some(standing),
             store: backups.store,
         }
     }

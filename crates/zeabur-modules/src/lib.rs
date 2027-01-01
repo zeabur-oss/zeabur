@@ -313,6 +313,26 @@ pub(crate) mod cases {
     use serde_json::{Value, json};
     use zeabur_model::readiness::{Condition, Reason, Status};
 
+    use super::{DynamicObject, Read};
+    use crate::databases::{Database, DatabaseProvider, Objects};
+
+    /// The database `object` is, read `with` the objects of each kind. It must read.
+    pub(crate) fn database(
+        clusters: &Read,
+        namespace: &str,
+        object: &DynamicObject,
+        with: &[(Read, &[DynamicObject])],
+    ) -> Database {
+        let provider = DatabaseProvider::of_resource(clusters.group, clusters.resource).unwrap();
+        let mut objects = Objects::default();
+        for (read, found) in with {
+            objects.insert(*read, found.to_vec());
+        }
+        let database = provider.database(namespace, object, &objects);
+        assert_eq!(database.id.errors, []);
+        database
+    }
+
     /// `status.conditions` to write, none in the last case, and the readiness the kstatus
     /// generic rule gives each.
     pub(crate) fn conditions() -> [(Option<Value>, (Status, Reason)); 3] {
