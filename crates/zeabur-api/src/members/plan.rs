@@ -22,7 +22,8 @@ use zeabur_identity_api::user::User;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{RoleRef, Subject};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, DynamicObject, ResourceRef, WriteBody, WriteRequest};
+use zeabur_kube::{Cluster, DynamicObject, ObjectTarget, ResourceRef, WriteBody, WriteRequest};
+use zeabur_model::kernel::object::owned_by_kind;
 use zeabur_plan::json::test;
 use zeabur_plan::members::{self, ClusterRoleBinding, MemberChange, Refusal, RoleBinding};
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write, api_token};
@@ -40,7 +41,7 @@ use crate::error::{ApiError, Problems, read_problem, to_json};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::settings::{IdentitySettings, ServiceAddress};
-use crate::writes::{ClusterWrite, WriteTarget, yaml};
+use crate::writes::{ClusterWrite, yaml};
 
 /// The API group of a `TokenRequest`, the `serviceaccounts/token` subresource.
 const TOKEN_REQUEST_GROUP: &str = "authentication.k8s.io";
@@ -117,18 +118,18 @@ impl Computed {
         clippy::disallowed_types,
         reason = "a plan write carries the raw object of any kind"
     )]
-    fn create(&mut self, target: WriteTarget, body: Value) {
+    fn create(&mut self, target: ObjectTarget, body: Value) {
         self.writes.push(ClusterWrite::create(target, body));
     }
 
     /// A deletion that holds only while the object has `uid`.
-    fn delete(&mut self, target: WriteTarget, uid: Option<String>) {
+    fn delete(&mut self, target: ObjectTarget, uid: Option<String>) {
         self.writes.push(ClusterWrite::delete(target, uid));
     }
 
     /// A patch that only tests that the object still has `uid`, so what follows is refused once it
     /// is gone; with `version`, also once it changed.
-    fn still(&mut self, target: WriteTarget, uid: Option<&String>, version: Option<&String>) {
+    fn still(&mut self, target: ObjectTarget, uid: Option<&String>, version: Option<&String>) {
         let operations = version
             .map(|v| test("/metadata/resourceVersion", json!(v)))
             .into_iter()
@@ -148,11 +149,7 @@ impl Computed {
         }) {
             return;
         }
-        let target = WriteTarget::of(
-            &ResourceRef::of::<ClusterRoleBinding>(),
-            "",
-            &holder.binding_name(),
-        );
+        let target = ResourceRef::of::<ClusterRoleBinding>().target("", &holder.binding_name());
         if let Some(held) = held {
             self.delete(target.clone(), held.metadata.uid.clone());
         }
@@ -192,7 +189,7 @@ impl Computed {
         let registry = registry.map(|registry| {
             let name = holder.registry_binding_name();
             let bindings = ResourceRef::of::<RoleBinding>();
-            let target = WriteTarget::of(&bindings, &registry.namespace, &name);
+            let target = bindings.target(&registry.namespace, &name);
             (registry, target)
         });
         if let Some((registry, target)) = &registry
@@ -227,15 +224,11 @@ impl Computed {
         let bindings = ResourceRef::of::<RoleBinding>();
         match step {
             Step::Create(grant) => self.create(
-                WriteTarget::of(
-                    &bindings,
-                    &grant.project,
-                    &holder.project_binding_name(grant.role),
-                ),
+                bindings.target(&grant.project, &holder.project_binding_name(grant.role)),
                 plain(access::role_binding(&grant.project, holder, grant.role)),
             ),
             Step::Delete(binding) => self.delete(
-                WriteTarget::of(&bindings, &binding.project, &binding.name),
+                bindings.target(&binding.project, &binding.name),
                 binding.uid,
             ),
         }
@@ -254,8 +247,8 @@ impl Computed {
     }
 }
 
-pub(crate) fn identity_target(kind: IdentityKind, namespace: &str, name: &str) -> WriteTarget {
-    WriteTarget::of(&kind.resource(), namespace, name)
+pub(crate) fn identity_target(kind: IdentityKind, namespace: &str, name: &str) -> ObjectTarget {
+    kind.resource().target(namespace, name)
 }
 
 /// A typed object as a raw `Value`, as a write carries it.
@@ -478,13 +471,13 @@ async fn renew_token(
 
 /// The `TokenRequest` for the token `name`: apply sends it last and answers with the token.
 fn token_request(name: &str, seconds: i64) -> ClusterWrite {
-    let target = WriteTarget {
-        api_version: format!("{TOKEN_REQUEST_GROUP}/v1"),
-        kind: "TokenRequest".to_owned(),
-        plural: "serviceaccounts/token".to_owned(),
-        namespace: api_token::NAMESPACE.to_owned(),
-        name: name.to_owned(),
-    };
+    let target = ResourceRef::new(
+        TOKEN_REQUEST_GROUP,
+        "v1",
+        "serviceaccounts/token",
+        "TokenRequest",
+    )
+    .target(api_token::NAMESPACE, name);
     let mut request = api_token::token_request(seconds);
     request.metadata.name = Some(name.to_owned());
     request.metadata.namespace = Some(api_token::NAMESPACE.to_owned());
@@ -510,12 +503,8 @@ async fn delete_token(
     Ok(computed)
 }
 
-fn account_target(name: &str) -> WriteTarget {
-    WriteTarget::of(
-        &ResourceRef::of::<ServiceAccount>(),
-        api_token::NAMESPACE,
-        name,
-    )
+fn account_target(name: &str) -> ObjectTarget {
+    ResourceRef::of::<ServiceAccount>().target(api_token::NAMESPACE, name)
 }
 
 /// A token's roles in projects. A token has no other rights, so it needs the chart's member roles.
@@ -755,11 +744,7 @@ async fn remove(
     computed.bindings(&holder, &current, &[], registry.as_ref());
     if let Some(held) = baseline_of(cluster, &holder).await? {
         computed.delete(
-            WriteTarget::of(
-                &ResourceRef::of::<ClusterRoleBinding>(),
-                "",
-                &holder.binding_name(),
-            ),
+            ResourceRef::of::<ClusterRoleBinding>().target("", &holder.binding_name()),
             held.metadata.uid,
         );
     }
@@ -831,7 +816,7 @@ pub(crate) async fn plan(
     // An invitation holds the hash of a one-time link, so its content is not shown.
     for write in writes
         .iter_mut()
-        .filter(|w| w.target.is(super::GROUP, "invitations"))
+        .filter(|w| w.target.resource.is(super::GROUP, "invitations"))
     {
         write.before_yaml = None;
     }
@@ -851,7 +836,7 @@ fn out_of_scope(
 ) -> Option<&'static str> {
     let target = &write.target;
     if !matches!(
-        (&write.fill, target.plural.as_str()),
+        (&write.fill, target.resource.resource.as_str()),
         (None, _) | (Some(Fill::OwnerUid), "invitations")
     ) {
         return Some("a member plan fills in only the owner of an invitation");
@@ -864,9 +849,9 @@ fn out_of_scope(
     let creates = matches!(write.write, Write::Create { .. });
     let deletes = matches!(write.write, Write::Delete { .. });
     let inviting = matches!(change, MemberChange::Invite { .. });
-    let fits = if target.group() == super::GROUP {
+    let fits = if target.resource.group == super::GROUP {
         target.namespace == namespace
-            && match target.plural.as_str() {
+            && match target.resource.resource.as_str() {
                 "users" => {
                     target.name == name
                         && match change {
@@ -889,11 +874,11 @@ fn out_of_scope(
                 "invitations" => inviting && (deletes || (creates && invites(write, name))),
                 _ => false,
             }
-    } else if target.is(RBAC_GROUP, "clusterrolebindings") {
+    } else if target.resource.is(RBAC_GROUP, "clusterrolebindings") {
         matches!(holder, Holder::Member(_))
             && target.name == holder.binding_name()
             && (deletes || binds_alone(write, &holder, &[access::BASELINE_ROLE]))
-    } else if target.is(RBAC_GROUP, "rolebindings") {
+    } else if target.resource.is(RBAC_GROUP, "rolebindings") {
         // A deletion may name a binding of any name: `present` reads whose it is.
         target.name == holder.registry_binding_name()
             && (deletes || binds_alone(write, &holder, &[access::REGISTRY_ROLE]))
@@ -912,7 +897,7 @@ fn out_of_scope(
                 MemberChange::CreateToken { .. } | MemberChange::RenewToken { .. }
             )
     } else {
-        target.is("", "serviceaccounts")
+        target.resource.is("", "serviceaccounts")
             && target.namespace == api_token::NAMESPACE
             && target.name == name
             && match change {
@@ -964,6 +949,7 @@ fn binds_alone(write: &ClusterWrite, holder: &Holder, roles: &[&str]) -> bool {
 fn is_token_request(write: &ClusterWrite) -> bool {
     write
         .target
+        .resource
         .is(TOKEN_REQUEST_GROUP, "serviceaccounts/token")
 }
 
@@ -977,7 +963,7 @@ fn invites(write: &ClusterWrite, username: &str) -> bool {
     };
     invitation.spec.user == username
         && matches!(zeabur_graph::OwnerGraph::references(&invitation.metadata), [owner]
-            if owner.kind == "User" && owner.name == username)
+            if owned_by_kind(owner, super::GROUP, IdentityKind::User.kind()) && owner.name == username)
 }
 
 /// Whether `write` changes nothing: a patch that only tests the object as read.
@@ -1008,18 +994,15 @@ async fn present(
             continue;
         }
         let target = &write.target;
-        let (_, version) = target
-            .api_version
-            .rsplit_once('/')
-            .unwrap_or(("", target.api_version.as_str()));
-        let resource = ResourceRef::new(target.group(), version, &target.plural, &target.kind);
-        let namespace = (!target.namespace.is_empty()).then_some(target.namespace.as_str());
-        let found = get::<DynamicObject>(cluster, &resource, namespace, &target.name).await?;
+        let found =
+            get::<DynamicObject>(cluster, &target.resource, target.namespace(), &target.name)
+                .await?;
         let Some(found) = found else { continue };
         let project_binding = holder.as_ref().is_some_and(|holder| {
-            target.is(RBAC_GROUP, "rolebindings") && target.name != holder.registry_binding_name()
+            target.resource.is(RBAC_GROUP, "rolebindings")
+                && target.name != holder.registry_binding_name()
         });
-        let another = (target.is(super::GROUP, "invitations")
+        let another = (target.resource.is(super::GROUP, "invitations")
             && found.data.pointer("/spec/user").and_then(Value::as_str) != Some(username))
             || (project_binding && Holder::of(&found.metadata) != holder);
         if another {
@@ -1028,7 +1011,9 @@ async fn present(
                 format!(
                     "Write {index} ({} {} {}) is not one this apply makes: it deletes another \
                      member's object.",
-                    target.api_version, target.plural, target.name
+                    target.resource.api_version(),
+                    target.resource.resource,
+                    target.name
                 ),
             )));
         }
@@ -1054,7 +1039,7 @@ async fn carry_out(
     };
     let bindings = writes
         .iter()
-        .take_while(|w| w.target.is(RBAC_GROUP, "rolebindings"))
+        .take_while(|w| w.target.resource.is(RBAC_GROUP, "rolebindings"))
         .count();
     let (bindings, account) = writes.split_at(bindings);
     let mut applied = zeabur_apply::run(cluster, &zeabur_apply::steps(bindings)).await?;
@@ -1151,7 +1136,8 @@ pub(crate) async fn apply(
         let namespace = state.settings.identity.namespace.as_str();
         let applied = carry_out(cluster, &change, &writes).await?;
         let invitation = writes.iter().rfind(|w| {
-            w.target.is(super::GROUP, "invitations") && matches!(w.write, Write::Create { .. })
+            w.target.resource.is(super::GROUP, "invitations")
+                && matches!(w.write, Write::Create { .. })
         });
         if let Some(invitation) = invitation {
             if let Some(used) = &state.used {
@@ -1266,7 +1252,7 @@ async fn issue_token(
             problem
         })?;
     let record = WriteRequest {
-        target: account_target(name).object(),
+        target: account_target(name),
         body: WriteBody::JsonPatch(api_token::expiry_patch(
             name,
             earlier.map_or(token.expires_at, |earlier| earlier.max(token.expires_at)),
@@ -1334,7 +1320,7 @@ mod tests {
                     | Write::EphemeralContainers { .. } => "patch",
                 };
                 let t = &w.target;
-                format!("{verb} {}/{}/{}", t.kind, t.namespace, t.name)
+                format!("{verb} {}/{}/{}", t.resource.kind, t.namespace, t.name)
             })
             .collect()
     }
@@ -1552,7 +1538,7 @@ mod tests {
         filled.fill = Some(Fill::DeployKey);
         assert!(out_of_scope("ns", &invite, &filled).is_some());
         let secret = ClusterWrite::delete(
-            WriteTarget::of(&ResourceRef::new("", "v1", "secrets", "Secret"), "ns", "cy"),
+            ResourceRef::new("", "v1", "secrets", "Secret").target("ns", "cy"),
             None,
         );
         assert!(out_of_scope("ns", &remove, &secret).is_some());

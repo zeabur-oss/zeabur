@@ -125,6 +125,7 @@ use zeabur_model::PodSecurityLevel;
 use zeabur_model::adapters::provenance::{
     HELM_RELEASE_NAME_ANNOTATION, HELM_RELEASE_NAMESPACE_ANNOTATION,
 };
+use zeabur_model::kernel::object::{api_group, owned_by};
 use zeabur_model::readiness::{self, Status as ReadyStatus};
 use zeabur_modules::cloudnative_pg::crd::{self as cnpg, ClusterImageCatalog};
 use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, rollouts};
@@ -137,7 +138,7 @@ use crate::conflicts::conflicts;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::writes::{ClusterWrite, WriteTarget, after};
+use crate::writes::{ClusterWrite, after};
 
 #[expect(
     clippy::disallowed_types,
@@ -908,7 +909,7 @@ fn served_as<'a>(
     object: &DynamicObject,
 ) -> Option<&'a EngineServedResource> {
     let types = object.types.as_ref()?;
-    let group = types.api_version.rsplit_once('/').map_or("", |(g, _)| g);
+    let group = api_group(&types.api_version);
     served
         .iter()
         .find(|r| r.group == group && r.kind == types.kind)
@@ -1399,13 +1400,7 @@ pub(super) async fn component_settings(
     let body = json!(write.object);
     let field_manager = zeabur_plan::FieldManager::Settings;
     Ok(Some(ClusterWrite::new(
-        WriteTarget {
-            api_version: at.api_version,
-            kind: at.kind,
-            plural: at.plural,
-            namespace: at.namespace,
-            name: at.name,
-        },
+        at,
         match write.object.metadata.uid.clone() {
             // Settings someone made since the plan are not overwritten.
             None => zeabur_plan::Write::Create {
@@ -1855,7 +1850,7 @@ async fn installer_cause(
         return Cause::Unreadable;
     };
     pods.retain(|p| {
-        zeabur_graph::controller_of(&p.metadata).is_some_and(|r| r.kind == "Job" && r.uid == uid)
+        zeabur_graph::controller_of(&p.metadata).is_some_and(|r| owned_by::<Job>(r) && r.uid == uid)
     });
     let pod = job_failure::newest(&pods);
     let log = match pod
@@ -2186,13 +2181,13 @@ async fn read(
     target: &ObjectTarget,
 ) -> Result<Option<DynamicObject>, ApiError> {
     cluster
-        .find_object(&target.resource(), target.namespace(), &target.name)
+        .find_object(&target.resource, target.namespace(), &target.name)
         .await
         .map_err(|e| {
             crate::error::read_problem(
                 e,
-                &format!("{} {}", target.kind, target.name),
-                target.resource().got(target.namespace(), &target.name),
+                &format!("{} {}", target.resource.kind, target.name),
+                target.resource.got(target.namespace(), &target.name),
             )
         })
 }
@@ -2249,7 +2244,7 @@ async fn apply_step(
         .filter_map(|write| {
             let request = request(write)?;
             Some(zeabur_apply::Step {
-                shown: format!("{} {}", request.target.kind, request.target.name),
+                shown: format!("{} {}", request.target.resource.kind, request.target.name),
                 request,
                 change: None,
                 owned: false,

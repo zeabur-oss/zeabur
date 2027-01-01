@@ -14,6 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::kernel::denied::Denied;
+use crate::kernel::object::api_group;
 
 /// A `meta/v1` `Status`: why a request or a read failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,7 +327,7 @@ impl Status {
         error: &impl ToString,
     ) -> Self {
         Self::invalid(
-            group_of(api_version),
+            api_group(api_version),
             kind,
             name,
             vec![StatusCause::invalid(field, error)],
@@ -338,7 +339,7 @@ impl Status {
     #[must_use]
     pub fn required_field(api_version: &str, kind: &str, name: &str, field: &str) -> Self {
         Self::invalid(
-            group_of(api_version),
+            api_group(api_version),
             kind,
             name,
             vec![StatusCause::required(field)],
@@ -445,12 +446,6 @@ impl std::fmt::Display for Status {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message)
     }
-}
-
-/// The group of `api_version` (`postgresql.cnpg.io/v1`), `""` for the core group (`v1`).
-#[must_use]
-pub fn group_of(api_version: &str) -> &str {
-    api_version.rsplit_once('/').map_or("", |(group, _)| group)
 }
 
 /// `kind.group`, or `kind` in the core group.

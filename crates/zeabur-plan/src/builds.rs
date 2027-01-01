@@ -204,15 +204,7 @@ impl Planner<'_> {
     pub(crate) fn build(&mut self, name: &str) -> Result<usize, PlanError> {
         let resource = builds();
         let object = self.served_build(name)?.clone();
-        Ok(self.working(
-            Target {
-                api_version: resource.api_version(),
-                kind: "Build".to_owned(),
-                plural: resource.resource,
-                name: name.to_owned(),
-            },
-            object,
-        ))
+        Ok(self.working(resource.target("Build", name), object))
     }
 
     pub(crate) fn rebuild(&mut self, name: &str, cache: CachePolicy) -> Result<(), PlanError> {

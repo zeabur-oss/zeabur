@@ -39,7 +39,7 @@ use zeabur_core::dns::is_dns_label;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef};
 use zeabur_model::kernel::s3::{is_bucket_name, is_ca_bundle};
 use zeabur_model::{AccessReview, Listed, ObjectReference};
 use zeabur_modules::velero::cluster as v;
@@ -49,7 +49,7 @@ use zeabur_plan::{Change, PlanRequest, Write};
 use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem, to_json};
 use crate::extract::Json;
 use crate::handlers::Person;
-use crate::writes::{ClusterWrite, WriteTarget};
+use crate::writes::ClusterWrite;
 
 /// The namespace the destinations are kept in.
 pub const NAMESPACE: &str = zeabur_core::names::S3_DESTINATIONS_NAMESPACE;
@@ -481,13 +481,13 @@ fn secret(name: &str, access: &str, secret: &str) -> Secret {
     }
 }
 
-fn own(resource: &ResourceRef, name: &str) -> WriteTarget {
+fn own(resource: &ResourceRef, name: &str) -> ObjectTarget {
     let namespace = if *resource == namespaces() {
         ""
     } else {
         NAMESPACE
     };
-    WriteTarget::of(resource, namespace, name)
+    resource.target(namespace, name)
 }
 
 #[expect(
@@ -612,7 +612,7 @@ fn rotate(copy: &Copy, access: &str, key: &str) -> Result<ClusterWrite, CopyKept
         _ => return Err(CopyKept::UnknownKeys),
     };
     Ok(ClusterWrite::new(
-        WriteTarget::of(&secrets(), &copy.namespace, &copy.name),
+        secrets().target(&copy.namespace, &copy.name),
         Write::patch(
             copy.uid.as_deref(),
             vec![

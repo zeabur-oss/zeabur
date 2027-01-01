@@ -82,7 +82,7 @@ async fn found(cluster: &dyn Cluster, request: &WriteRequest) -> Result<Found, C
         return Ok(Found::NotMade);
     }
     let object = cluster
-        .find_object(&target.resource(), target.namespace(), &target.name)
+        .find_object(&target.resource, target.namespace(), &target.name)
         .await?;
     let Some(object) = object else {
         return Ok(if matches!(request.body, WriteBody::Delete(_)) {

@@ -32,11 +32,11 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
-use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ObjectTarget};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef};
 use zeabur_model::kernel::names::CATALOG_FIELD_MANAGER;
 use zeabur_plan::{
     Change, FILLED_AT_APPLY, FieldManager, Fill, Plan, PlanRequest, PlannedObject, Random,
-    RandomEncoding, ServedKind, Target, TemplateUpgrade, Write,
+    RandomEncoding, ServedKind, TemplateUpgrade, Write,
 };
 
 use super::creations::served_kind;
@@ -166,7 +166,7 @@ async fn plan_object(
         .take
         .iter()
         .filter(|t| {
-            t.kind == target.kind
+            t.kind == target.resource.kind
                 && t.name == target.name
                 && t.namespace.as_deref().is_none_or(|n| n == target.namespace)
         })
@@ -188,12 +188,7 @@ async fn plan_object(
         pin(&mut body, resource_version.as_deref());
     }
     Ok(PlannedObject {
-        target: Target {
-            api_version: target.api_version,
-            kind: target.kind,
-            plural: target.plural,
-            name: target.name,
-        },
+        target: target.into(),
         before: None,
         after: None,
         before_yaml: None,
@@ -239,12 +234,7 @@ fn generated_write(
         found.map_or_default(|f| (f.metadata.resource_version, f.metadata.uid));
     pin(&mut body, resource_version.as_deref());
     PlannedObject {
-        target: Target {
-            api_version: target.api_version,
-            kind: target.kind,
-            plural: target.plural,
-            name: target.name,
-        },
+        target: target.into(),
         before: None,
         after: None,
         before_yaml: None,
@@ -333,13 +323,9 @@ fn target_of(
     name: &str,
 ) -> Result<ObjectTarget, ApiError> {
     match zeabur_plan::resolve(served, api_version, kind) {
-        Some((plural, true)) => Ok(ObjectTarget {
-            api_version: api_version.to_owned(),
-            kind: kind.to_owned(),
-            plural,
-            namespace: project.to_owned(),
-            name: name.to_owned(),
-        }),
+        Some((plural, true)) => {
+            Ok(ResourceRef::at(api_version, &plural, kind).target(project, name))
+        }
         Some((_, false)) => Err(ApiError::from(Problem::new(
             Kind::BadRequest,
             format!("The template renders {kind} {name}, which is not in a namespace."),
@@ -356,9 +342,11 @@ async fn read(
     target: &ObjectTarget,
 ) -> Result<Option<DynamicObject>, ApiError> {
     cluster
-        .find_object(&target.resource(), target.namespace(), &target.name)
+        .find_object(&target.resource, target.namespace(), &target.name)
         .await
-        .map_err(|e| ApiError::from(e.into_problem(&format!("{} {}", target.kind, target.name))))
+        .map_err(|e| {
+            ApiError::from(e.into_problem(&format!("{} {}", target.resource.kind, target.name)))
+        })
 }
 
 fn text(object: &Value, pointer: &str) -> String {
@@ -398,13 +386,7 @@ mod tests {
     #[tokio::test]
     async fn a_field_taken_over_in_a_secret_names_the_version_that_was_reviewed() {
         let cluster = MemoryCluster::default();
-        let target = ObjectTarget {
-            api_version: "v1".to_owned(),
-            kind: Secret::KIND.to_owned(),
-            plural: "secrets".to_owned(),
-            namespace: "shop".to_owned(),
-            name: "keys".to_owned(),
-        };
+        let target = ResourceRef::of::<Secret>().target("shop", "keys");
         let body = |owner: &str| {
             json!({"apiVersion": "v1", "kind": "Secret",
                 "metadata": {"name": "keys", "namespace": "shop", "labels": {"owner": owner}}})

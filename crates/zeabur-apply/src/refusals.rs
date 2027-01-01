@@ -36,7 +36,7 @@ pub async fn refused(
         && [409, 422].contains(&status.code)
         && let Ok(Some(current)) = cluster
             .find_object(
-                &write.target.resource(),
+                &write.target.resource,
                 write.target.namespace(),
                 &write.target.name,
             )
@@ -60,9 +60,9 @@ pub async fn refused(
         && !admission::denies(&answered)
     {
         let target = &write.target;
-        let resource = target.resource();
+        let resource = &target.resource;
         if let Ok(Some(current)) = cluster
-            .get_object(&resource, target.namespace(), &target.name)
+            .get_object(resource, target.namespace(), &target.name)
             .await
             && let Ok(current) = serde_json::to_value(&current)
         {
@@ -95,9 +95,9 @@ async fn ephemeral_containers_off(
     write: &WriteRequest,
 ) -> Problem {
     let target = &write.target;
-    let resource = target.resource();
+    let resource = &target.resource;
     let found = cluster
-        .find_object(&resource, target.namespace(), &target.name)
+        .find_object(resource, target.namespace(), &target.name)
         .await;
     if found == Ok(None) {
         return moved_on(what);
@@ -218,8 +218,8 @@ fn denied(write: &WriteRequest) -> Denied {
     };
     Denied::new(
         verb,
-        &target.resource().group,
-        &format!("{}{subresource}", target.plural),
+        &target.resource.group,
+        &format!("{}{subresource}", target.resource.resource),
         target.namespace(),
         name,
     )

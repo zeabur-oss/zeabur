@@ -73,8 +73,9 @@ use zeabur_core::problem::{AppliedObject, Kind, Problem, ProblemAt, Status};
 use zeabur_graph::{OwnerObject, Snapshot};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
+use zeabur_kube::{Cluster, ClusterExt as _, WriteRequest};
 use zeabur_model::http_route::HttpRoute;
+use zeabur_model::kernel::object::api_group;
 use zeabur_plan::{
     Change, ChangeReads, ClusterInputs, ErrorKind, FieldManager, Fill, Input, Plan, PlanClass,
     PlanError, PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
@@ -830,10 +831,7 @@ fn out_of_scope(
     let target = &write.target;
     // Discovery keeps one version of each resource, and a resource's kind and scope are the same
     // at every version; kube-apiserver refuses a version it does not serve.
-    let group = target
-        .api_version
-        .rsplit_once('/')
-        .map_or("", |(group, _)| group);
+    let group = api_group(&target.api_version);
     let Some(resource) = served
         .iter()
         .find(|r| r.group == group && r.resource == target.plural)
@@ -1040,17 +1038,7 @@ async fn report_used(
 
 pub(crate) fn write_request(project: &str, target: &Target, write: &Write) -> WriteRequest {
     WriteRequest {
-        target: ObjectTarget {
-            api_version: target.api_version.clone(),
-            kind: target.kind.clone(),
-            plural: target.plural.clone(),
-            namespace: if target.namespaced() {
-                project.to_owned()
-            } else {
-                String::new()
-            },
-            name: target.name.clone(),
-        },
+        target: target.in_project(project),
         body: zeabur_apply::body(write),
         dry_run: false,
     }

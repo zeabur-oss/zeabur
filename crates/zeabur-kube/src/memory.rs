@@ -14,6 +14,7 @@ use k8s_openapi::api::apps::v1::{
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
     ConfigMap, Namespace, Node, PersistentVolumeClaim, Pod, ResourceQuota, Secret, Service,
+    ServiceAccount,
 };
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
@@ -584,7 +585,7 @@ impl State {
         reason = "the object is of any kind, as stored"
     )]
     fn write_status(&mut self, target: &ObjectTarget) -> Result<(), ClusterError> {
-        let what = format!("{}/{}", target.kind, target.name);
+        let what = format!("{}/{}", target.resource.kind, target.name);
         if !self.status_writers.contains(&what) {
             return Ok(());
         }
@@ -777,7 +778,10 @@ impl State {
     ) -> Result<(), ClusterError> {
         let target = &request.target;
         let Some(current) = current else {
-            return Err(not_found(&format!("{} \"{}\"", target.plural, target.name)));
+            return Err(not_found(&format!(
+                "{} \"{}\"",
+                target.resource.resource, target.name
+            )));
         };
         check_preconditions(target, &current, preconditions)?;
         let key = format!("{}/{}", target.namespace, target.name);
@@ -801,7 +805,7 @@ impl State {
             return Ok(());
         }
         self.remove(target);
-        if target.kind == "Secret" {
+        if target.resource.kind == "Secret" {
             self.secret_values.remove(&key);
         }
         self.writes.push(request.clone());
@@ -837,17 +841,17 @@ impl State {
         if let Some(object) = self.dynamic.iter().find(|o| is_target(o, target)) {
             return json(object).map(Some);
         }
-        if target.kind == "Namespace" {
+        if target.resource.kind == "Namespace" {
             return find(&self.namespaces, &target.name);
         }
-        if target.kind == "Node" {
+        if target.resource.kind == "Node" {
             return find(&self.nodes, &target.name);
         }
         let Some(objects) = self.objects.get(&target.namespace) else {
             return Ok(None);
         };
         let name = target.name.as_str();
-        match target.kind.as_str() {
+        match target.resource.kind.as_str() {
             "Deployment" => find(&objects.deployments, name),
             "Pod" => find(&objects.pods, name),
             "StatefulSet" => find(&objects.stateful_sets, name),
@@ -888,13 +892,13 @@ impl State {
             *slot = decode(object)?;
             return Ok(());
         }
-        if target.kind == "Namespace" {
+        if target.resource.kind == "Namespace" {
             return put(&mut self.namespaces, &target.name, object);
         }
-        if target.kind == "Node" {
+        if target.resource.kind == "Node" {
             return put(&mut self.nodes, &target.name, object);
         }
-        if target.kind == "Secret" {
+        if target.resource.kind == "Secret" {
             keep_values(self, target, &object);
         }
         let namespace = target.namespace.clone();
@@ -906,7 +910,7 @@ impl State {
                 ..NamespaceObjects::default()
             });
         let name = target.name.as_str();
-        match target.kind.as_str() {
+        match target.resource.kind.as_str() {
             "Deployment" => put(&mut objects.deployments, name, object),
             "Pod" => put(&mut objects.pods, name, object),
             "StatefulSet" => put(&mut objects.stateful_sets, name, object),
@@ -963,7 +967,7 @@ impl State {
         }
         self.dynamic.retain(|o| !is_target(o, target));
         // The namespace controller's work, done at once: the objects in it go with it.
-        if target.kind == "Namespace" {
+        if target.resource.kind == "Namespace" {
             let name = target.name.as_str();
             named(&mut self.namespaces, name);
             self.objects.remove(name);
@@ -973,7 +977,7 @@ impl State {
                 .retain(|key, _| !key.starts_with(&format!("{name}/")));
             return;
         }
-        if target.kind == "Node" {
+        if target.resource.kind == "Node" {
             named(&mut self.nodes, &target.name);
             return;
         }
@@ -981,7 +985,7 @@ impl State {
             return;
         };
         let name = target.name.as_str();
-        match target.kind.as_str() {
+        match target.resource.kind.as_str() {
             "Deployment" => named(&mut objects.deployments, name),
             "Pod" => named(&mut objects.pods, name),
             "StatefulSet" => named(&mut objects.stateful_sets, name),
@@ -1053,7 +1057,7 @@ impl MemoryCluster {
         let count = {
             let mut state = self.lock()?;
             // The right to create is checked before the name is made.
-            let what = format!("{}/{prefix}", request.target.kind);
+            let what = format!("{}/{prefix}", request.target.resource.kind);
             if state.forbidden_writes.contains(&what) {
                 return Err(forbidden(&what));
             }
@@ -1742,6 +1746,7 @@ impl Cluster for MemoryCluster {
                     .into_iter()
                     .map(|o| {
                         let mut metadata = o.metadata;
+                        metadata.managed_fields = None;
                         hide_metadata(resource, &mut metadata);
                         metadata
                     })
@@ -1939,7 +1944,7 @@ impl Cluster for MemoryCluster {
             let target = &request.target;
             // kube-apiserver authorises a request for `namespaces/{name}` in namespace `name`
             // (`RequestInfoFactory`, k8s.io/apiserver/pkg/endpoints/request/requestinfo.go).
-            let namespace = if target.kind == "Namespace" {
+            let namespace = if target.resource.kind == "Namespace" {
                 &target.name
             } else {
                 &target.namespace
@@ -1948,7 +1953,7 @@ impl Cluster for MemoryCluster {
             if state.cluster_wide_denied && creates_namespace(request) {
                 return Err(forbidden("namespaces"));
             }
-            let what = format!("{}/{}", target.kind, target.name);
+            let what = format!("{}/{}", target.resource.kind, target.name);
             let patches = !matches!(
                 request.body,
                 WriteBody::Create(_) | WriteBody::CreateAs { .. } | WriteBody::Delete(_)
@@ -1967,7 +1972,7 @@ impl Cluster for MemoryCluster {
             if matches!(
                 request.body,
                 WriteBody::Create(_) | WriteBody::CreateAs { .. }
-            ) && let Some(refusal) = state.create_refusals.get(&target.kind)
+            ) && let Some(refusal) = state.create_refusals.get(&target.resource.kind)
             {
                 return Err(ClusterError::Status(refusal.clone()));
             }
@@ -1984,7 +1989,7 @@ impl Cluster for MemoryCluster {
             if state.namespace_lifecycle
                 && current.is_none()
                 && !target.namespace.is_empty()
-                && target.kind != "Namespace"
+                && target.resource.kind != "Namespace"
                 && matches!(
                     request.body,
                     WriteBody::Create(_)
@@ -2015,7 +2020,7 @@ impl Cluster for MemoryCluster {
             }
             // A Secret's values are held apart; a patch sees them as kube-apiserver keeps them.
             let current = match current {
-                Some(mut secret) if target.kind == "Secret" => {
+                Some(mut secret) if target.resource.kind == "Secret" => {
                     let data: BTreeMap<String, k8s_openapi::ByteString> = state
                         .secret_values
                         .get(&format!("{}/{}", target.namespace, target.name))
@@ -2059,7 +2064,10 @@ impl Cluster for MemoryCluster {
                     return Err(ClusterError::Status(Status::new(
                         409,
                         "AlreadyExists",
-                        format!("{} \"{}\" already exists", target.plural, target.name),
+                        format!(
+                            "{} \"{}\" already exists",
+                            target.resource.resource, target.name
+                        ),
                     )));
                 }
                 (
@@ -2070,7 +2078,7 @@ impl Cluster for MemoryCluster {
                     None,
                 ) => created(target, body)?,
                 (WriteBody::EphemeralContainers(_), _)
-                    if state.without_ephemeral_containers || target.kind != "Pod" =>
+                    if state.without_ephemeral_containers || target.resource.kind != "Pod" =>
                 {
                     return Err(not_found(
                         "the server could not find the requested resource",
@@ -2082,7 +2090,10 @@ impl Cluster for MemoryCluster {
                     | WriteBody::EphemeralContainers(_),
                     None,
                 ) => {
-                    return Err(not_found(&format!("{} \"{}\"", target.plural, target.name)));
+                    return Err(not_found(&format!(
+                        "{} \"{}\"",
+                        target.resource.resource, target.name
+                    )));
                 }
                 (WriteBody::JsonPatch(operations), Some(current)) => {
                     patched(target, current, operations)?
@@ -2107,7 +2118,7 @@ impl Cluster for MemoryCluster {
                     with_ephemeral_containers(current, operations)?
                 }
             };
-            if target.kind == "Secret" {
+            if target.resource.kind == "Secret" {
                 object = folded(object)?;
                 if let Some(old) = &current
                     && old.get("immutable").and_then(Value::as_bool) == Some(true)
@@ -2204,13 +2215,7 @@ impl Cluster for MemoryCluster {
             {
                 return Err(forbidden("serviceaccounts/token"));
             }
-            let target = ObjectTarget {
-                api_version: "v1".to_owned(),
-                kind: "ServiceAccount".to_owned(),
-                plural: "serviceaccounts".to_owned(),
-                namespace: namespace.to_owned(),
-                name: name.to_owned(),
-            };
+            let target = ResourceRef::of::<ServiceAccount>().target(namespace, name);
             if state.stored(&target)?.is_none() {
                 return Err(not_found(&format!("serviceaccounts \"{name}\"")));
             }
@@ -2375,11 +2380,9 @@ async fn echo_shell(
 /// Edge: the object is of any kind.
 #[expect(clippy::disallowed_types, reason = "the object is of any kind")]
 fn is_target(object: &DynamicObject, target: &ObjectTarget) -> bool {
-    object
-        .types
-        .as_ref()
-        .is_some_and(|t| t.api_version == target.api_version && t.kind == target.kind)
-        && object.metadata.namespace.as_deref().unwrap_or_default() == target.namespace
+    object.types.as_ref().is_some_and(|t| {
+        t.api_version == target.resource.api_version() && t.kind == target.resource.kind
+    }) && object.metadata.namespace.as_deref().unwrap_or_default() == target.namespace
         && object.metadata.name.as_deref() == Some(target.name.as_str())
 }
 
@@ -2422,7 +2425,7 @@ where
 /// Puts `object` in `items` in place of the object called `name`, or after the others.
 /// A `POST` of a Namespace, which kube-apiserver authorises cluster-wide.
 fn creates_namespace(request: &WriteRequest) -> bool {
-    request.target.kind == "Namespace" && matches!(request.body, WriteBody::Create(_))
+    request.target.resource.kind == "Namespace" && matches!(request.body, WriteBody::Create(_))
 }
 
 /// Edge: objects are stored as the JSON of any kind.
@@ -2455,13 +2458,15 @@ where
     reason = "the body is an object of any kind"
 )]
 fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
-    if let Some(field) = unknown_field(&target.kind, body) {
+    if let Some(field) = unknown_field(&target.resource.kind, body) {
         return Err(ClusterError::Status(Status::new(
             400,
             "BadRequest",
             format!(
                 "{} in version \"{}\" cannot be handled as a {}: {field}",
-                target.kind, target.api_version, target.kind
+                target.resource.kind,
+                target.resource.api_version(),
+                target.resource.kind
             ),
         )));
     }
@@ -2473,7 +2478,7 @@ fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
                 Value::String(target.namespace.clone()),
             );
         }
-        if GENERATION_KINDS.contains(&target.kind.as_str()) {
+        if GENERATION_KINDS.contains(&target.resource.kind.as_str()) {
             metadata.insert("generation".to_owned(), Value::from(1));
         }
     }
@@ -2485,7 +2490,7 @@ fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
 /// Edge: the object is of any kind.
 #[expect(clippy::disallowed_types, reason = "the object is of any kind")]
 fn answered(target: &ObjectTarget, object: Value) -> Result<Value, ClusterError> {
-    if target.kind != "Secret" {
+    if target.resource.kind != "Secret" {
         return Ok(object);
     }
     let decode = |e: serde_json::Error| ClusterError::Decode(e.to_string());
@@ -2545,7 +2550,7 @@ fn modified(target: &ObjectTarget) -> ClusterError {
         format!(
             "Operation cannot be fulfilled on {} \"{}\": the object has been modified; please \
              apply your changes to the latest version and try again",
-            target.plural, target.name
+            target.resource.resource, target.name
         ),
     ))
 }
@@ -2581,7 +2586,7 @@ fn check_uid(
             format!(
                 "Operation cannot be fulfilled on {} \"{}\": uid mismatch: the provided object \
                  specified uid {wanted}, and no existing object was found",
-                target.plural, target.name
+                target.resource.resource, target.name
             ),
         ))),
         Some(current) if uid(current).as_ref() != Some(&wanted) => Err(invalid("metadata.uid")),
@@ -2604,7 +2609,7 @@ fn patched(
     operations: &[PatchOperation],
 ) -> Result<Value, ClusterError> {
     let mut object = apply_patch(current, operations)?;
-    if let Some(field) = unknown_field(&target.kind, &object) {
+    if let Some(field) = unknown_field(&target.resource.kind, &object) {
         return Err(invalid(&field));
     }
     if object.get("spec") != current.get("spec")
@@ -2971,7 +2976,7 @@ fn check_preconditions(
                 format!(
                     "Operation cannot be fulfilled on {} \"{}\": Precondition failed: {name} in \
                      precondition: {wanted}, {name} in object meta: {}",
-                    target.plural,
+                    target.resource.resource,
                     target.name,
                     field(name)
                 ),

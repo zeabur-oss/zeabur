@@ -214,7 +214,7 @@ pub(in crate::cluster) async fn check_settings(
     cluster: &dyn Cluster,
     writes: &[ClusterWrite],
 ) -> Result<(), ApiError> {
-    if !(writes.iter()).any(|w| w.target.is("helm.cattle.io", "helmchartconfigs")) {
+    if !(writes.iter()).any(|w| w.target.resource.is("helm.cattle.io", "helmchartconfigs")) {
         return Ok(());
     }
     require_admin(cluster, "a node for builds", "it changes Zeabur Builder.").await

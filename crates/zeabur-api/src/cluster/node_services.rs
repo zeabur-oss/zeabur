@@ -13,10 +13,14 @@ use zeabur_core::isolation::PLATFORM_LABEL;
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Denied, Status};
 use zeabur_core::quantity;
-use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
+use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterPod, ContainerResources};
-use zeabur_model::{DataStore, ObjectReference, Replicas, ResourceList, ServiceRole, WorkloadKind};
+use zeabur_model::kernel::object::api_group;
+use zeabur_model::{
+    DataStore, LocalObjectRef, ObjectReference, Replicas, ResourceList, ServiceRole, WorkloadKind,
+    WorkloadRef,
+};
 use zeabur_modules::metrics_server::PodUsage;
 
 use super::{WIDE_LIMIT, modules, optional, workload_reference};
@@ -37,20 +41,27 @@ pub struct NodeWorkload {
     pub kind: String,
     /// The name.
     pub name: String,
+    /// The API group of `kind`; never sent.
+    #[serde(skip)]
+    pub group: String,
 }
 
 impl NodeWorkload {
     pub(super) fn of(pod: &ClusterPod) -> Self {
-        let (kind, name) = pod
-            .workload
-            .as_ref()
-            .map_or(("Pod", pod.name.as_str()), |w| {
-                (w.kind.as_str(), w.name.as_str())
-            });
+        let object = pod.workload.as_ref().map_or_else(
+            || LocalObjectRef::of::<Pod>(&pod.name),
+            |workload| workload.object.clone(),
+        );
+        Self::new(&pod.namespace, object)
+    }
+
+    pub(super) fn new(namespace: &str, object: LocalObjectRef) -> Self {
+        let LocalObjectRef { group, kind, name } = object;
         Self {
-            namespace: pod.namespace.clone(),
-            kind: kind.to_owned(),
-            name: name.to_owned(),
+            namespace: namespace.to_owned(),
+            group,
+            kind,
+            name,
         }
     }
 }
@@ -315,11 +326,9 @@ async fn actions(
         let project = &read.document.project;
         for service in &project.services {
             let w = &service.workload;
-            let key = NodeWorkload {
-                namespace: project.namespace.clone(),
-                kind: w.kind.as_str().to_owned(),
-                name: w.name.clone(),
-            };
+            let group = api_group(w.kind.api_version());
+            let object = LocalObjectRef::new(group, w.kind.as_str(), &w.name);
+            let key = NodeWorkload::new(&project.namespace, object);
             let Some(count) = counts.get(&key) else {
                 continue;
             };
@@ -472,7 +481,10 @@ pub(crate) async fn list(
         .map(|(workload, count)| {
             let project = projects.contains(&workload.namespace);
             NodeService {
-                service: workload_reference(&workload.kind, &workload.namespace, &workload.name),
+                service: WorkloadKind::of(&workload.group, &workload.kind).map(|kind| {
+                    let name = workload.name.clone();
+                    workload_reference(&workload.namespace, &WorkloadRef { kind, name })
+                }),
                 project,
                 component: components.contains(&workload.namespace),
                 near_limit: count.near_limit,

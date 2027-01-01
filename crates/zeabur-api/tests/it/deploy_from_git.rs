@@ -114,7 +114,7 @@ pub(crate) mod tests {
             .inspect(|s| s.writes.clone())
             .unwrap()
             .iter()
-            .filter(|w| w.target.kind == "Secret")
+            .filter(|w| w.target.resource.kind == "Secret")
             .find_map(|w| {
                 if let WriteBody::Create(body) = &w.body {
                     Some(body.clone())

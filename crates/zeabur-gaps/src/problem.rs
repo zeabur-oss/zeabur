@@ -137,6 +137,46 @@ pub struct Component {
 }
 
 impl Component {
+    /// The component `deployment` runs, if it is one of those Zeabur knows.
+    #[must_use]
+    pub fn of_deployment(deployment: &Deployment) -> Option<Self> {
+        let (kind, ingress_controllers) = recognise(&deployment.metadata)?;
+        let status = deployment.status.as_ref();
+        let since = status
+            .into_iter()
+            .flat_map(|s| s.conditions.iter().flatten())
+            .find(|c| c.type_ == "Available" && c.status != "True")
+            .and_then(|c| c.last_transition_time.as_ref())
+            .map(|t| t.0);
+        Some(Self {
+            kind,
+            workload: complete("apps/v1", "Deployment", &deployment.metadata),
+            desired: deployment
+                .spec
+                .as_ref()
+                .and_then(|s| s.replicas)
+                .unwrap_or(1),
+            ready: status.and_then(|s| s.ready_replicas).unwrap_or(0),
+            ingress_controllers,
+            since,
+        })
+    }
+
+    /// The component `daemon_set` runs, if it is one of those Zeabur knows.
+    #[must_use]
+    pub fn of_daemon_set(daemon_set: &DaemonSet) -> Option<Self> {
+        let (kind, ingress_controllers) = recognise(&daemon_set.metadata)?;
+        let status = daemon_set.status.as_ref();
+        Some(Self {
+            kind,
+            workload: complete("apps/v1", "DaemonSet", &daemon_set.metadata),
+            desired: status.map_or(0, |s| s.desired_number_scheduled),
+            ready: status.map_or(0, |s| s.number_ready),
+            ingress_controllers,
+            since: None,
+        })
+    }
+
     /// It wants replicas and none is ready.
     #[must_use]
     pub const fn down(&self) -> bool {
@@ -198,51 +238,6 @@ fn recognise(meta: &ObjectMeta) -> Option<(ComponentKind, Vec<String>)> {
             _ => None,
         },
     }
-}
-
-/// The components among `deployments` and `daemon_sets` (of every namespace), in that order.
-#[must_use]
-pub fn components(deployments: &[Deployment], daemon_sets: &[DaemonSet]) -> Vec<Component> {
-    let mut out = Vec::new();
-    for deployment in deployments {
-        let Some((kind, ingress_controllers)) = recognise(&deployment.metadata) else {
-            continue;
-        };
-        let status = deployment.status.as_ref();
-        let since = status
-            .into_iter()
-            .flat_map(|s| s.conditions.iter().flatten())
-            .find(|c| c.type_ == "Available" && c.status != "True")
-            .and_then(|c| c.last_transition_time.as_ref())
-            .map(|t| t.0);
-        out.push(Component {
-            kind,
-            workload: complete("apps/v1", "Deployment", &deployment.metadata),
-            desired: deployment
-                .spec
-                .as_ref()
-                .and_then(|s| s.replicas)
-                .unwrap_or(1),
-            ready: status.and_then(|s| s.ready_replicas).unwrap_or(0),
-            ingress_controllers,
-            since,
-        });
-    }
-    for daemon_set in daemon_sets {
-        let Some((kind, ingress_controllers)) = recognise(&daemon_set.metadata) else {
-            continue;
-        };
-        let status = daemon_set.status.as_ref();
-        out.push(Component {
-            kind,
-            workload: complete("apps/v1", "DaemonSet", &daemon_set.metadata),
-            desired: status.map_or(0, |s| s.desired_number_scheduled),
-            ready: status.map_or(0, |s| s.number_ready),
-            ingress_controllers,
-            since: None,
-        });
-    }
-    out
 }
 
 fn complete(api_version: &str, kind: &str, meta: &ObjectMeta) -> ObjectReference {
@@ -835,10 +830,10 @@ mod tests {
                 "labels": {"app.kubernetes.io/name": "webhook", "app.kubernetes.io/component": "webhook"}},
             "spec": {"selector": {}, "template": {}}
         }));
-        let found = components(&[traefik, other], &[]);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].kind, ComponentKind::IngressController);
-        assert!(found[0].down());
+        let found = Component::of_deployment(&traefik).unwrap();
+        assert_eq!(found.kind, ComponentKind::IngressController);
+        assert!(found.down());
+        assert_eq!(Component::of_deployment(&other), None);
     }
 
     fn shop() -> Snapshot {

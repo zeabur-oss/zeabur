@@ -14,7 +14,7 @@ use super::directory::{
 };
 use super::writes::{
     INVITE_SECONDS, RESET_SECONDS, SetupLinkRequest, SetupLinkView, clear, delete, issue, refuse,
-    target, user_object,
+    user_object,
 };
 use super::{USER_PREFIX, access, tokens};
 use crate::error::{ApiError, Problems, list_read, read_problem};
@@ -177,7 +177,7 @@ pub(crate) async fn revoke_invitation(
 ) -> Result<StatusCode, ApiError> {
     let namespace = state.settings.identity.namespace.as_str();
     let write = WriteRequest {
-        target: target(IdentityKind::Invitation, namespace, &name),
+        target: IdentityKind::Invitation.resource().target(namespace, &name),
         body: WriteBody::Delete(Preconditions::default()),
         dry_run: false,
     };

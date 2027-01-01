@@ -18,6 +18,7 @@ use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
+use zeabur_model::kernel::object::owned_by_kind;
 use zeabur_model::{AccessReview, Listed, ObjectReference};
 
 use super::access::ProjectGrant;
@@ -227,7 +228,9 @@ impl Directory {
         let uids: BTreeSet<_> = users.objects.iter().filter_map(ResourceExt::uid).collect();
         let alive = |meta: &ObjectMeta| {
             let mut owners = OwnerGraph::references(meta).iter();
-            owners.all(|owner| owner.kind != "User" || uids.contains(&owner.uid))
+            owners.all(|owner| {
+                !owned_by_kind(owner, GROUP, IdentityKind::User.kind()) || uids.contains(&owner.uid)
+            })
         };
         credentials.objects.retain(|c| alive(&c.metadata));
         invitations.retain(|i| alive(&i.metadata));

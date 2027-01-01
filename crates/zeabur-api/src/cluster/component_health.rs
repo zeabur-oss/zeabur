@@ -5,13 +5,16 @@
 //! without such a workload, or with none that wants a replica, is left out: nothing says whether
 //! it serves.
 
+use std::collections::BTreeMap;
+
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_catalog::DetectedWorkload;
 use zeabur_catalog::format::common::WorkloadKind as DetectedKind;
+use zeabur_gaps::Component;
 use zeabur_kube::ClusterExt as _;
-use zeabur_kube::k8s_openapi::Resource as _;
+use zeabur_kube::k8s_openapi::Resource;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::ObjectReference;
@@ -41,32 +44,35 @@ pub struct ComponentHealthList {
 }
 
 /// A workload of the cluster: its labels and its replicas.
-struct Workload<'a> {
+struct Workload {
     kind: DetectedKind,
-    kind_name: &'static str,
-    meta: &'a ObjectMeta,
+    labels: BTreeMap<String, String>,
+    object: ObjectReference,
     desired: i32,
     ready: i32,
 }
 
-impl Workload<'_> {
-    fn is(&self, detected: &DetectedWorkload) -> bool {
-        self.kind == detected.kind
-            && detected.labels.iter().all(|(key, value)| {
-                self.meta
-                    .labels
-                    .as_ref()
-                    .is_some_and(|labels| labels.get(key) == Some(value))
-            })
+impl Workload {
+    /// Of the `apps/v1` kind `K`, which Zeabur Catalog calls `kind`.
+    fn new<K: Resource>(kind: DetectedKind, meta: ObjectMeta, desired: i32, ready: i32) -> Self {
+        let name = meta.name.unwrap_or_default();
+        Self {
+            kind,
+            labels: meta.labels.unwrap_or_default(),
+            object: ObjectReference::complete(
+                K::API_VERSION,
+                K::KIND,
+                meta.namespace.as_deref(),
+                &name,
+            ),
+            desired,
+            ready,
+        }
     }
 
-    fn reference(&self) -> ObjectReference {
-        ObjectReference::complete(
-            "apps/v1",
-            self.kind_name,
-            self.meta.namespace.as_deref(),
-            self.meta.name.as_deref().unwrap_or_default(),
-        )
+    fn is(&self, detected: &DetectedWorkload) -> bool {
+        self.kind == detected.kind
+            && (detected.labels.iter()).all(|(key, value)| self.labels.get(key) == Some(value))
     }
 }
 
@@ -79,59 +85,48 @@ pub(crate) async fn list(
     State(state): State<AppState>,
     Person(cluster): Person,
 ) -> Result<Json<ComponentHealthList>, ApiError> {
+    let deployment = |d: Deployment| {
+        let part = Component::of_deployment(&d);
+        let desired = d.spec.and_then(|s| s.replicas).unwrap_or(1);
+        let ready = d.status.and_then(|s| s.ready_replicas).unwrap_or(0);
+        let kind = DetectedKind::Deployment;
+        let workload = Workload::new::<Deployment>(kind, d.metadata, desired, ready);
+        (workload, part)
+    };
+    let stateful_set = |s: StatefulSet| {
+        let desired = s.spec.and_then(|s| s.replicas).unwrap_or(1);
+        let ready = s.status.and_then(|s| s.ready_replicas).unwrap_or(0);
+        let kind = DetectedKind::StatefulSet;
+        let workload = Workload::new::<StatefulSet>(kind, s.metadata, desired, ready);
+        (workload, None)
+    };
+    let daemon_set = |d: DaemonSet| {
+        let part = Component::of_daemon_set(&d);
+        let status = d.status.unwrap_or_default();
+        let (desired, ready) = (status.desired_number_scheduled, status.number_ready);
+        let kind = DetectedKind::DaemonSet;
+        let workload = Workload::new::<DaemonSet>(kind, d.metadata, desired, ready);
+        (workload, part)
+    };
     let (deployments, stateful_sets, daemon_sets, current) = futures_util::join!(
-        cluster.list::<Deployment>(None),
-        cluster.list::<StatefulSet>(None),
-        cluster.list::<DaemonSet>(None),
+        cluster.list_all_reduced(deployment),
+        cluster.list_all_reduced(stateful_set),
+        cluster.list_all_reduced(daemon_set),
         catalog::current(&state),
     );
     let read = |error: zeabur_kube::ClusterError| {
         ApiError::from(error.into_problem("the workloads of the cluster's components"))
     };
-    let deployments = deployments.map_err(read)?;
-    let stateful_sets = stateful_sets.map_err(read)?;
-    let daemon_sets = daemon_sets.map_err(read)?;
-    let workloads: Vec<Workload<'_>> = deployments
-        .iter()
-        .map(|d| Workload {
-            kind: DetectedKind::Deployment,
-            kind_name: Deployment::KIND,
-            meta: &d.metadata,
-            desired: d.spec.as_ref().and_then(|s| s.replicas).unwrap_or(1),
-            ready: d
-                .status
-                .as_ref()
-                .and_then(|s| s.ready_replicas)
-                .unwrap_or(0),
-        })
-        .chain(stateful_sets.iter().map(|s| {
-            Workload {
-                kind: DetectedKind::StatefulSet,
-                kind_name: StatefulSet::KIND,
-                meta: &s.metadata,
-                desired: s.spec.as_ref().and_then(|s| s.replicas).unwrap_or(1),
-                ready: s
-                    .status
-                    .as_ref()
-                    .and_then(|s| s.ready_replicas)
-                    .unwrap_or(0),
-            }
-        }))
-        .chain(daemon_sets.iter().map(|d| Workload {
-            kind: DetectedKind::DaemonSet,
-            kind_name: DaemonSet::KIND,
-            meta: &d.metadata,
-            desired: d.status.as_ref().map_or(0, |s| s.desired_number_scheduled),
-            ready: d.status.as_ref().map_or(0, |s| s.number_ready),
-        }))
-        .collect();
-    // The parts the problems of the cluster name, such as cert-manager's webhook.
-    let parts = zeabur_gaps::components(&deployments, &daemon_sets);
+    let mut found = deployments.map_err(read)?;
+    found.extend(stateful_sets.map_err(read)?);
+    found.extend(daemon_sets.map_err(read)?);
+    // The parts are what the problems of the cluster name, such as cert-manager's webhook.
+    let (workloads, parts): (Vec<Workload>, Vec<Option<Component>>) = found.into_iter().unzip();
     let items = current
         .components
         .iter()
         .filter_map(|component| {
-            let wanted: Vec<&Workload<'_>> = workloads
+            let wanted: Vec<&Workload> = workloads
                 .iter()
                 .filter(|w| w.desired > 0)
                 .filter(|w| component.detection.workloads.iter().any(|d| w.is(d)))
@@ -141,6 +136,7 @@ pub(crate) async fn list(
             }
             let part = parts
                 .iter()
+                .flatten()
                 .find(|p| p.down() && p.kind.name() == component.id)
                 .map(|p| p.workload.clone());
             Some(ComponentHealth {
@@ -148,7 +144,7 @@ pub(crate) async fn list(
                 down: wanted
                     .iter()
                     .find(|w| w.ready == 0)
-                    .map(|w| w.reference())
+                    .map(|w| w.object.clone())
                     .or(part),
             })
         })

@@ -9,11 +9,13 @@ use utoipa::ToSchema;
 use zeabur_core::problem::Kind;
 use zeabur_graph::controller_of;
 use zeabur_kube::ClusterExt as _;
+use zeabur_kube::k8s_openapi::Resource;
 use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::{Health, WorkloadKind};
 
 use crate::error::{ApiError, Problems, list_of, read_problem};
@@ -119,7 +121,7 @@ pub(crate) async fn runs(
     };
     let mut jobs: Vec<&Job> = jobs
         .iter()
-        .filter(|j| controlled_by(&j.metadata, "CronJob", &name))
+        .filter(|j| controlled_by::<CronJob>(&j.metadata, &name))
         .collect();
     jobs.sort_by(|a, b| {
         b.metadata
@@ -172,7 +174,7 @@ fn run(job: &Job, pods: &[Pod]) -> TaskRun {
     let name = job.metadata.name.clone().unwrap_or_default();
     let mut owned: Vec<_> = pods
         .iter()
-        .filter(|p| controlled_by(&p.metadata, "Job", &name))
+        .filter(|p| controlled_by::<Job>(&p.metadata, &name))
         .collect();
     owned.sort_by(|a, b| {
         a.metadata
@@ -203,8 +205,8 @@ fn run(job: &Job, pods: &[Pod]) -> TaskRun {
 }
 
 /// Owners are matched by kind and name: names are unique in the namespace at any one time.
-fn controlled_by(meta: &ObjectMeta, kind: &str, name: &str) -> bool {
-    controller_of(meta).is_some_and(|o| o.kind == kind && o.name == name)
+fn controlled_by<K: Resource>(meta: &ObjectMeta, name: &str) -> bool {
+    controller_of(meta).is_some_and(|o| owned_by::<K>(o) && o.name == name)
 }
 
 #[cfg(test)]
@@ -223,15 +225,19 @@ mod tests {
                     "lastTransitionTime": "2026-10-23T03:01:10Z"}]}
         }))
         .unwrap();
-        let pod = |name: &str, owner: &str| {
+        let pod = |name: &str, api_version: &str, owner: &str| {
             serde_json::from_value(json!({"metadata": {"name": name, "ownerReferences": [
-                {"apiVersion": "batch/v1", "kind": "Job", "name": owner, "uid": "u", "controller": true}
+                {"apiVersion": api_version, "kind": "Job", "name": owner, "uid": "u", "controller": true}
             ]}}))
             .unwrap()
         };
         let run = run(
             &job,
-            &[pod("nightly-1-a", "nightly-1"), pod("other", "nightly-2")],
+            &[
+                pod("nightly-1-a", "batch/v1", "nightly-1"),
+                pod("other", "batch/v1", "nightly-2"),
+                pod("volcano", "batch.volcano.sh/v1alpha1", "nightly-1"),
+            ],
         );
         assert_eq!(run.status, RunStatus::Failed);
         assert_eq!(run.health, Health::Fail);

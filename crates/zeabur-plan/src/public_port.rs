@@ -31,12 +31,7 @@ use crate::plan::{ErrorKind, PlanError, Planner, Working, refusal, to_json};
 use crate::rules::{LABEL_SERVICE, service_labels};
 
 pub(crate) fn service_target(name: &str) -> Target {
-    Target {
-        api_version: "v1".to_owned(),
-        kind: "Service".to_owned(),
-        plural: "services".to_owned(),
-        name: name.to_owned(),
-    }
+    Target::of::<KubeService>(name)
 }
 
 fn is_load_balancer(object: &KubeService) -> bool {

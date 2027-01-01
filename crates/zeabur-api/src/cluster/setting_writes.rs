@@ -15,6 +15,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Node, Secret
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_kube::{Cluster, ResourceRef};
 use zeabur_model::kernel::builder::RoleBinding;
+use zeabur_model::kernel::object::ObjectTarget;
 use zeabur_modules::alertmanager as am;
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::zeabur_builder::{AGENT, CLUSTER_BUILDERS};
@@ -31,7 +32,7 @@ use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::notifications::NotificationsPlanRequest;
-use crate::writes::{self, ClusterWrite, WriteTarget};
+use crate::writes::{self, ClusterWrite};
 
 /// The setting a plan was made for.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -136,7 +137,7 @@ struct Row {
 impl Row {
     fn takes(&self, write: &ClusterWrite) -> bool {
         let target = &write.target;
-        *target == WriteTarget::of(&self.resource, &target.namespace, &target.name)
+        target.resource == self.resource
             && self.namespace.takes(&target.namespace)
             && self.name.takes(&target.name)
             && (self.write)(write)
@@ -159,7 +160,7 @@ fn row(
 
 /// The write `planned` and no other.
 fn exactly<K: zeabur_kube::k8s_openapi::Resource>(planned: ClusterWrite) -> Row {
-    let WriteTarget {
+    let ObjectTarget {
         namespace, name, ..
     } = planned.target;
     row(

@@ -204,14 +204,7 @@ impl<'a> Rollup<'a> {
 }
 
 fn workload_kind(key: &ObjectKey) -> Option<WorkloadKind> {
-    match (key.group.as_str(), key.kind.as_str()) {
-        ("apps", "Deployment") => Some(WorkloadKind::Deployment),
-        ("apps", "StatefulSet") => Some(WorkloadKind::StatefulSet),
-        ("apps", "DaemonSet") => Some(WorkloadKind::DaemonSet),
-        ("batch", "Job") => Some(WorkloadKind::Job),
-        ("batch", "CronJob") => Some(WorkloadKind::CronJob),
-        _ => None,
-    }
+    WorkloadKind::of(&key.group, &key.kind)
 }
 
 /// The owner `key` as whoever built the snapshot found it, or as the snapshot read it.

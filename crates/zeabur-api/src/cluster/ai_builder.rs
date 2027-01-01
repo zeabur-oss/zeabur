@@ -25,7 +25,7 @@ use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Secret, ServiceAccount};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ObjectTarget, ResourceRef};
 use zeabur_model::adapters::images::repository;
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::{ObjectReference, Tool};
@@ -42,7 +42,7 @@ use super::{backup_projects, github_app, modules};
 use crate::error::{ApiError, Problems, list_read, missing, read_problem, review_refusal, unread};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::writes::{self, ClusterWrite, Sealer, WriteTarget};
+use crate::writes::{self, ClusterWrite, Sealer};
 
 const PREFIX: &str = "zeabur-ai-builder-";
 const KEY: &str = "api-key";
@@ -747,12 +747,12 @@ fn builder_write(
     existing: Option<&ClusterBuilder>,
     desired: Option<&ModelSpec>,
 ) -> Option<ClusterWrite> {
-    let target = WriteTarget::of(&CLUSTER_BUILDERS.resource(), "", AGENT);
+    let target = CLUSTER_BUILDERS.resource().target("", AGENT);
     let (builder, desired) = match (existing, desired) {
         (Some(builder), Some(desired)) => (builder, desired),
         (Some(builder), None) => return Some(delete(target, &builder.metadata)),
         (None, Some(desired)) => {
-            let body = json!({"apiVersion":target.api_version,"kind":target.kind,"metadata":{"name":AGENT},
+            let body = json!({"apiVersion":target.resource.api_version(),"kind":target.resource.kind,"metadata":{"name":AGENT},
                 "spec":{"type":AGENT,"frontend":{"type":"dockerfile.v0"},"agent":{"model":desired}}});
             return Some(ClusterWrite::create(target, body));
         }
@@ -773,7 +773,7 @@ fn builder_write(
 }
 
 /// A deletion at the version read: what the builder holds says which Secrets go.
-fn delete(target: WriteTarget, meta: &ObjectMeta) -> ClusterWrite {
+fn delete(target: ObjectTarget, meta: &ObjectMeta) -> ClusterWrite {
     let write = Write::Delete {
         uid: meta.uid.clone(),
         resource_version: meta.resource_version.clone(),
@@ -789,7 +789,7 @@ fn put_key(
     existing: Option<&ObjectMeta>,
     key: &str,
 ) -> Result<ClusterWrite, ApiError> {
-    let target = WriteTarget::of(&ResourceRef::of::<Secret>(), project, name);
+    let target = ResourceRef::of::<Secret>().target(project, name);
     let data = json!({KEY: FILLED_AT_APPLY});
     let mut write = match existing {
         Some(meta) => ClusterWrite::new(target, patch(meta, vec![add("/stringData", data)])),
@@ -980,7 +980,7 @@ async fn planned(
                 })
                 .map(|(name, meta)| {
                     let secret = ResourceRef::of::<Secret>();
-                    delete(WriteTarget::of(&secret, project, name), meta)
+                    delete(secret.target(project, name), meta)
                 }),
         );
         let change = if let (Some(name), Some((sealer, key))) = (keep, &sealer) {

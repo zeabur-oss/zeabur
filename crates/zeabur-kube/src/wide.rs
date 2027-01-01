@@ -21,16 +21,17 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::api::apps::v1::StatefulSetOrdinals;
 use k8s_openapi::api::events::v1::Event;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use kube::api::{DynamicObject, ListParams};
+use kube::core::Request;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use zeabur_model::adapters::provenance::detect_tool;
-use zeabur_model::pod_template_path;
 use zeabur_model::tolerations::toleration_lists;
+use zeabur_model::{LocalObjectRef, pod_template_path};
 
-use crate::objects::{ResourceRef, absent_or_not_installed};
+use crate::objects::{ResourceRef, absent_or_not_installed, hide_metadata};
 use crate::port::{
     ClusterError, ClusterEvents, ClusterPod, ClusterPods, ClusterWorkload, ClusterWorkloads,
     ContainerResources, EachObject, PodWorkload,
@@ -38,6 +39,10 @@ use crate::port::{
 
 /// The annotation the kubelet puts on a static pod's mirror pod.
 pub(crate) const MIRROR: &str = "kubernetes.io/config.mirror";
+
+/// Makes the request of one page: [`Request::list`] or [`Request::list_metadata`].
+pub(crate) type ListRequest =
+    fn(&Request, &ListParams) -> Result<http::Request<Vec<u8>>, kube::core::request::Error>;
 
 /// Items per page of a cluster-wide list.
 const PAGE: u32 = 500;
@@ -47,8 +52,8 @@ const PAGE: u32 = 500;
 struct Page<T> {
     #[serde(default)]
     metadata: PageMeta,
-    #[serde(default = "Vec::new")]
-    items: Vec<T>,
+    /// `null` in an empty list of metadata.
+    items: Option<Vec<T>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -60,18 +65,25 @@ struct PageMeta {
 /// Reads `path` (a collection) page by page until the end or until `limit` items; `true` when
 /// the limit stopped it. Each item is reduced by `keep` before the next page is read. `deadline`
 /// bounds each page request, not the whole list, so a large cluster whose pages keep arriving is
-/// read to the end.
+/// read to the end. `list` makes the request of a page: of whole objects or of their metadata.
+///
+/// A list that expires between two pages goes on with the token of the `410`: the rest of the
+/// objects as they are now, so none is given twice [k8s-list-options].
+///
+/// [k8s-list-options]: https://github.com/kubernetes/apimachinery/blob/master/pkg/apis/meta/v1/types.go
 pub(crate) async fn paged<T: DeserializeOwned, K>(
     client: &kube::Client,
     path: &str,
+    list: ListRequest,
     fields: Option<&str>,
     limit: usize,
     deadline: std::time::Duration,
     mut keep: impl FnMut(T) -> K,
 ) -> Result<(Vec<K>, bool), ClusterError> {
-    let request = kube::core::Request::new(path);
+    let request = Request::new(path);
     let mut items = Vec::new();
     let mut next: Option<String> = None;
+    let mut expired = false;
     loop {
         let mut params = ListParams::default().limit(PAGE);
         if let Some(fields) = fields {
@@ -80,12 +92,24 @@ pub(crate) async fn paged<T: DeserializeOwned, K>(
         if let Some(token) = &next {
             params = params.continue_token(token);
         }
-        let http = request
-            .list(&params)
-            .map_err(|e| ClusterError::Transport(e.to_string()))?;
-        let page: Page<T> =
-            crate::adapter::within(deadline, async { Ok(client.request(http).await?) }).await?;
-        items.extend(page.items.into_iter().map(&mut keep));
+        let http = list(&request, &params).map_err(|e| ClusterError::Transport(e.to_string()))?;
+        let answer = crate::adapter::within(deadline, async {
+            Ok(client.request::<Page<T>>(http).await)
+        });
+        let page = match answer.await? {
+            Ok(page) => page,
+            Err(kube::Error::Api(status)) if status.code == 410 && next.is_some() && !expired => {
+                let rest = status.metadata.as_ref().and_then(|m| m.continue_.clone());
+                if rest.is_none() {
+                    return Err(kube::Error::Api(status).into());
+                }
+                (next, expired) = (rest, true);
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        expired = false;
+        items.extend(page.items.into_iter().flatten().map(&mut keep));
         next = page.metadata.next.filter(|t| !t.is_empty());
         // A page can hold more than the limit (pages are `PAGE` long), so cut it here too.
         if items.len() > limit {
@@ -121,39 +145,13 @@ struct RawMeta {
     #[serde(default)]
     namespace: String,
     #[serde(default)]
-    owner_references: Vec<RawOwner>,
+    owner_references: Vec<OwnerReference>,
     #[serde(default)]
     labels: BTreeMap<String, String>,
     #[serde(default)]
     annotations: BTreeMap<String, String>,
     #[serde(default)]
     deletion_timestamp: Option<String>,
-}
-
-#[derive(Deserialize, Default)]
-struct RawOwner {
-    #[serde(default)]
-    kind: String,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    controller: Option<bool>,
-}
-
-impl RawOwner {
-    fn workload(&self, template_hash: Option<&String>) -> PodWorkload {
-        let deployment = template_hash
-            .filter(|_| self.kind == "ReplicaSet")
-            .and_then(|hash| self.name.strip_suffix(hash.as_str())?.strip_suffix('-'));
-        let (kind, name) = deployment.map_or((self.kind.as_str(), self.name.as_str()), |name| {
-            ("Deployment", name)
-        });
-        PodWorkload {
-            kind: kind.to_owned(),
-            name: name.to_owned(),
-            replica_set: deployment.map(|_| self.name.clone()),
-        }
-    }
 }
 
 #[derive(Deserialize, Default)]
@@ -282,10 +280,7 @@ impl From<RawPod> for ClusterPod {
             .into_iter()
             .find(|o| o.controller == Some(true));
         Self {
-            workload: controller
-                .as_ref()
-                .map(|o| o.workload(raw.metadata.labels.get("pod-template-hash"))),
-            controller: controller.map(|o| o.kind),
+            workload: controller.map(|o| PodWorkload::of(&o, Some(&raw.metadata.labels))),
             mirror: raw.metadata.annotations.contains_key(MIRROR),
             ready: raw
                 .status
@@ -329,6 +324,7 @@ pub(crate) async fn cluster_pods(
     let (pods, truncated) = paged::<RawPod, _>(
         client,
         "/api/v1/pods",
+        Request::list,
         Some("status.phase!=Succeeded,status.phase!=Failed"),
         limit,
         deadline,
@@ -355,7 +351,7 @@ pub(crate) fn cluster_workload(
         .iter()
         .flatten()
         .find(|o| o.controller == Some(true))
-        .map(|o| (o.kind.clone(), o.name.clone()));
+        .map(LocalObjectRef::of_owner);
     let tolerations = toleration_lists(&resource.api_version(), &resource.kind, fields)
         .iter()
         .map(|at| {
@@ -408,9 +404,15 @@ pub(crate) async fn cluster_workloads(
     deadline: std::time::Duration,
 ) -> Result<Option<ClusterWorkloads>, ClusterError> {
     let path = format!("/apis/{}/{}", resource.api_version(), resource.resource);
-    let read = paged(client, &path, None, limit, deadline, |o: DynamicObject| {
-        cluster_workload(resource, o.metadata, &o.data)
-    });
+    let read = paged(
+        client,
+        &path,
+        Request::list,
+        None,
+        limit,
+        deadline,
+        |o: DynamicObject| cluster_workload(resource, o.metadata, &o.data),
+    );
     match read.await {
         Ok((workloads, truncated)) => Ok(Some(ClusterWorkloads {
             workloads,
@@ -434,11 +436,68 @@ pub(crate) async fn list_each(
             "Secrets are read with their values hidden".to_owned(),
         ));
     }
+    each_of(
+        client,
+        resource,
+        namespace,
+        Request::list,
+        limit,
+        deadline,
+        each,
+    )
+    .await
+}
+
+/// The metadata of each object of `resource`, without `managedFields`; see
+/// [`crate::Cluster::list_metadata`].
+pub(crate) async fn list_metadata(
+    client: &kube::Client,
+    resource: &ResourceRef,
+    namespace: Option<&str>,
+    deadline: std::time::Duration,
+) -> Result<Option<Vec<ObjectMeta>>, ClusterError> {
+    #[derive(Deserialize)]
+    struct Object {
+        metadata: ObjectMeta,
+    }
+    let mut items = Vec::new();
+    let mut each = |object: &RawValue| {
+        let Object { mut metadata } =
+            serde_json::from_str(object.get()).map_err(|e| ClusterError::Decode(e.to_string()))?;
+        metadata.managed_fields = None;
+        hide_metadata(resource, &mut metadata);
+        items.push(metadata);
+        Ok(())
+    };
+    let list = Request::list_metadata;
+    let read = each_of(
+        client,
+        resource,
+        namespace,
+        list,
+        usize::MAX,
+        deadline,
+        &mut each,
+    )
+    .await?;
+    Ok(read.map(|_| items))
+}
+
+async fn each_of(
+    client: &kube::Client,
+    resource: &ResourceRef,
+    namespace: Option<&str>,
+    list: ListRequest,
+    limit: usize,
+    deadline: std::time::Duration,
+    each: &mut EachObject<'_>,
+) -> Result<Option<bool>, ClusterError> {
     let path = crate::objects::list_path(client, resource, namespace);
     let mut failed = None;
     let read = paged(
         client,
         &path,
+        list,
         None,
         limit,
         deadline,
@@ -465,6 +524,7 @@ pub(crate) async fn cluster_events(
     let (events, truncated) = paged(
         client,
         "/apis/events.k8s.io/v1/events",
+        Request::list,
         None,
         limit,
         deadline,
@@ -541,7 +601,7 @@ mod tests {
         assert_eq!(pod.overhead["cpu"], "10m");
         assert_eq!(pod.pod_resources.unwrap().limits["memory"], "1Gi");
         assert_eq!(
-            (pod.controller, pod.mirror, pod.terminating),
+            (pod.workload, pod.mirror, pod.terminating),
             (None, false, false)
         );
     }
@@ -563,33 +623,40 @@ mod tests {
             ]}
         })))
         .unwrap();
-        assert_eq!(pod.controller.as_deref(), Some("DaemonSet"));
-        assert_eq!(pod.workload.unwrap().name, "canal");
+        let canal = LocalObjectRef::new("apps", "DaemonSet", "canal");
+        assert_eq!(pod.workload.unwrap().object, canal);
         assert!(pod.mirror && pod.terminating);
         assert_eq!(pod.claims, ["data-0"]);
     }
 
     #[test]
     fn a_pod_of_a_deployment_runs_for_the_deployment() {
-        let workload = |labels: serde_json::Value| {
+        let workload = |api_version: &str, labels: serde_json::Value| {
             let pod = ClusterPod::of(&pod(serde_json::json!({
                 "metadata": {"name": "web-5d4f-x", "namespace": "shop", "labels": labels,
-                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                    "ownerReferences": [{"apiVersion": api_version, "kind": "ReplicaSet",
                         "name": "web-5d4f", "uid": "1", "controller": true}]},
                 "spec": {"containers": []}
             })))
             .unwrap();
-            let workload = pod.workload.unwrap();
-            (workload.kind, workload.name)
+            pod.workload.unwrap().object
         };
         assert_eq!(
-            workload(serde_json::json!({"pod-template-hash": "5d4f"})),
-            ("Deployment".to_owned(), "web".to_owned())
+            workload("apps/v1", serde_json::json!({"pod-template-hash": "5d4f"})),
+            LocalObjectRef::new("apps", "Deployment", "web")
         );
         // A ReplicaSet of its own has no Deployment behind it.
         assert_eq!(
-            workload(serde_json::json!({})),
-            ("ReplicaSet".to_owned(), "web-5d4f".to_owned())
+            workload("apps/v1", serde_json::json!({})),
+            LocalObjectRef::new("apps", "ReplicaSet", "web-5d4f")
+        );
+        // Nor has one of another group.
+        assert_eq!(
+            workload(
+                "example.com/v1",
+                serde_json::json!({"pod-template-hash": "5d4f"})
+            ),
+            LocalObjectRef::new("example.com", "ReplicaSet", "web-5d4f")
         );
     }
 }

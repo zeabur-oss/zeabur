@@ -178,7 +178,7 @@ pub(crate) mod tests {
             .inspect(|s| {
                 s.writes
                     .iter()
-                    .map(|w| (w.target.kind.clone(), w.target.namespace.clone()))
+                    .map(|w| (w.target.resource.kind.clone(), w.target.namespace.clone()))
                     .collect()
             })
             .unwrap();
@@ -222,7 +222,7 @@ pub(crate) mod tests {
                 .inspect(|s| {
                     s.writes
                         .iter()
-                        .map(|w| format!("{} {}", w.target.kind, w.target.name))
+                        .map(|w| format!("{} {}", w.target.resource.kind, w.target.name))
                         .collect::<Vec<_>>()
                 })
                 .unwrap();

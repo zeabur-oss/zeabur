@@ -40,10 +40,11 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
     Cluster, ClusterExt as _, ClusterPod, ClusterWorkload, DynamicObject, ResourceRef,
 };
-use zeabur_model::WorkloadKind;
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::kernel::tool::Tool;
 use zeabur_model::node_match::usable_on;
 use zeabur_model::tolerations::{goes_everywhere, restricts, tolerated};
+use zeabur_model::{LocalObjectRef, WorkloadKind};
 use zeabur_modules::{
     cloudnative_pg, dragonfly, mariadb_operator, moco, percona_mongodb, seaweedfs,
 };
@@ -65,7 +66,7 @@ use crate::handlers::{AppState, Person};
 use crate::problems::CONCURRENCY;
 use crate::projects::writes::preview::strategy;
 use crate::views::Taint;
-use crate::writes::{self, ClusterWrite, WriteTarget};
+use crate::writes::{self, ClusterWrite};
 
 pub mod builds;
 use builds::{BuildServers, Builder, Installed};
@@ -441,7 +442,7 @@ async fn cron_jobs(
 ) -> Result<Vec<(NodeWorkload, NodeWorkload)>, ApiError> {
     let jobs: BTreeSet<NodeWorkload> = pods
         .iter()
-        .filter_map(|pod| owned_by::<Job>(&pod.metadata))
+        .filter_map(|pod| controller_as::<Job>(&pod.metadata))
         .collect();
     let found: Vec<Option<_>> = futures_util::stream::iter(jobs)
         .map(|job| async move {
@@ -453,7 +454,7 @@ async fn cron_jobs(
                     let denied = resource.got(Some(&job.namespace), &job.name);
                     read_problem(e, &format!("Job {}", job.name), denied)
                 })?;
-            let cron_job = read.and_then(|job| owned_by::<CronJob>(&job.metadata));
+            let cron_job = read.and_then(|job| controller_as::<CronJob>(&job.metadata));
             Ok::<_, ApiError>(cron_job.map(|cron_job| (job, cron_job)))
         })
         .buffered(CONCURRENCY)
@@ -467,13 +468,13 @@ async fn cron_jobs(
 }
 
 /// The controller of the object with `meta`, when it is a `K`.
-fn owned_by<K: Resource>(meta: &ObjectMeta) -> Option<NodeWorkload> {
-    let owner = controller_of(meta).filter(|o| o.kind == K::KIND)?;
-    Some(NodeWorkload {
-        namespace: meta.namespace.clone()?,
-        kind: owner.kind.clone(),
-        name: owner.name.clone(),
-    })
+fn controller_as<K: Resource>(meta: &ObjectMeta) -> Option<NodeWorkload> {
+    let owner = controller_of(meta).filter(|o| owned_by::<K>(o))?;
+    let namespace = meta.namespace.as_deref()?;
+    Some(NodeWorkload::new(
+        namespace,
+        LocalObjectRef::of_owner(owner),
+    ))
 }
 
 async fn read_workloads(
@@ -514,14 +515,13 @@ fn sorted(
     BTreeMap<NodeWorkload, NodeWorkload>,
     Vec<Disks>,
 ) {
-    let named = |kind: &str, workload: &ClusterWorkload, name: &str| NodeWorkload {
-        namespace: workload.namespace.clone(),
-        kind: kind.to_owned(),
-        name: name.to_owned(),
+    let named = |resource: &ResourceRef, w: &ClusterWorkload| {
+        let object = LocalObjectRef::new(&resource.group, &resource.kind, &w.name);
+        NodeWorkload::new(&w.namespace, object)
     };
     let known: BTreeSet<NodeWorkload> = workloads
         .iter()
-        .map(|(resource, w)| named(&resource.kind, w, &w.name))
+        .map(|(resource, w)| named(resource, w))
         .collect();
     let mut services = BTreeMap::new();
     let mut parents = BTreeMap::new();
@@ -530,9 +530,9 @@ fn sorted(
         if !projects.contains(&workload.namespace) {
             continue;
         }
-        let this = named(&resource.kind, &workload, &workload.name);
-        if let Some((kind, name)) = &workload.owner {
-            let owner = named(kind, &workload, name);
+        let this = named(&resource, &workload);
+        if let Some(owner) = &workload.owner {
+            let owner = NodeWorkload::new(&workload.namespace, owner.clone());
             if known.contains(&owner) {
                 disks.extend(Disks::of(owner.clone(), &mut workload));
                 parents.insert(this, owner);
@@ -547,7 +547,7 @@ fn sorted(
                 .all(|list| goes_everywhere(list));
         let fixed = if everywhere {
             Some(ReservationFixed::Everywhere)
-        } else if let Some((kind, name)) = workload.owner {
+        } else if let Some(LocalObjectRef { kind, name, .. }) = workload.owner {
             Some(ReservationFixed::Owner { kind, name })
         } else {
             workload.tool.map(|tool| ReservationFixed::Tool { tool })
@@ -689,7 +689,7 @@ async fn planned(
     };
     check_free(&tainted.taints, &tainted.own)?;
     let now = Now::read(cluster, name).await?;
-    let chosen: BTreeSet<NodeWorkload> = services.into_iter().collect();
+    let chosen: BTreeSet<NodeWorkload> = services.into_iter().map(with_group).collect();
     let taints = taints_for(&tainted.taints, &tainted.own, Use::Chosen, kept);
     let changes = changes(&now.services, &chosen, &tainted.own, &taints)?;
     let mut replaced: Vec<ReplacedService> = Vec::new();
@@ -839,6 +839,15 @@ fn changes(
     Ok(out)
 }
 
+/// `service` as a person sent it, with the group of its kind among those they can choose.
+fn with_group(service: NodeWorkload) -> NodeWorkload {
+    let group = kinds()
+        .into_iter()
+        .find(|resource| resource.kind == service.kind)
+        .map_or_else(String::new, |resource| resource.group);
+    NodeWorkload { group, ..service }
+}
+
 fn refused(workload: &NodeWorkload, why: &str) -> ApiError {
     ApiError::from(Problem::new(
         Kind::BadRequest,
@@ -863,6 +872,7 @@ async fn edit(cluster: &dyn Cluster, edits: Vec<Edit>) -> Result<Vec<Edited>, Ap
                 namespace,
                 kind,
                 name,
+                ..
             } = &edit.workload;
             let read = cluster
                 .find_object(&edit.resource, Some(namespace), name)
@@ -879,7 +889,7 @@ async fn edit(cluster: &dyn Cluster, edits: Vec<Edit>) -> Result<Vec<Edited>, Ap
             let after = with_tolerations(&object, &api_version, kind, &edit.drop, &edit.add);
             let write = guarded_edit(&object, &after).map(|operations| {
                 ClusterWrite::new(
-                    WriteTarget::of(&edit.resource, namespace, name),
+                    edit.resource.target(namespace, name),
                     Write::patch(read.metadata.uid.as_deref(), operations),
                 )
             });

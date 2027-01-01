@@ -16,7 +16,7 @@ mod tests {
     use zeabur_model::http_route::HttpRoute;
     use zeabur_model::placement::RootKind;
     use zeabur_model::{WorkloadKind, WorkloadRef};
-    use zeabur_plan::owned;
+    use zeabur_plan::{Warning, owned};
     use zeabur_test_support::fixtures::load_from;
 
     fn deployment(name: &str) -> serde_json::Value {
@@ -133,5 +133,63 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// cert-manager deletes the Secret of its own Certificate with the Ingress; Knative also has a
+    /// Certificate.
+    #[test]
+    fn only_a_certificate_of_cert_manager_takes_its_secret() {
+        let stays = |api_version: &str| {
+            let snapshot = Snapshot {
+                namespace: "demo".to_owned(),
+                deployments: vec![from_value(deployment("web")).unwrap()],
+                services: vec![
+                    from_value(json!({
+                        "metadata": {"name": "web", "namespace": "demo"},
+                        "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}
+                    }))
+                    .unwrap(),
+                ],
+                ingresses: vec![
+                    from_value(json!({
+                        "metadata": {"name": "web", "namespace": "demo"},
+                        "spec": {
+                            "tls": [{"hosts": ["web.example.com"], "secretName": "web-tls"}],
+                            "rules": [{"host": "web.example.com", "http": {"paths": [{
+                                "path": "/", "pathType": "Prefix",
+                                "backend": {"service": {"name": "web", "port": {"number": 80}}}
+                            }]}}]
+                        }
+                    }))
+                    .unwrap(),
+                ],
+                secrets: vec![
+                    from_value(json!({
+                        "type": "kubernetes.io/tls",
+                        "metadata": {
+                            "name": "web-tls",
+                            "namespace": "demo",
+                            "ownerReferences": [{
+                                "apiVersion": api_version, "kind": "Certificate",
+                                "name": "web-tls", "uid": "c", "controller": true
+                            }]
+                        }
+                    }))
+                    .unwrap(),
+                ],
+                ..Snapshot::default()
+            };
+            let web = WorkloadRef {
+                kind: WorkloadKind::Deployment,
+                name: "web".to_owned(),
+            };
+            let plan = owned(&snapshot, &evidence(&snapshot), &[], &web);
+            let (_, stays) = plan.choose(None);
+            stays
+                .iter()
+                .any(|w| matches!(w, Warning::Stays { object, .. } if object.name == "web-tls"))
+        };
+        assert!(!stays("cert-manager.io/v1"));
+        assert!(stays("networking.internal.knative.dev/v1alpha1"));
     }
 }

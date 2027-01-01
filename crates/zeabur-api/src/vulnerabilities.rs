@@ -13,12 +13,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
-use zeabur_kube::k8s_openapi::Metadata;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
 use zeabur_kube::k8s_openapi::api::core::v1::PodSpec;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_kube::k8s_openapi::{Metadata, Resource};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_model::table::Table;
 use zeabur_model::{WorkloadKind, WorkloadRef};
@@ -103,15 +103,16 @@ impl Reports {
             EXPOSED_SECRET_REPORTS.resource(),
             REPLICA_SETS.resource(),
         );
-        let (vulnerabilities, secrets, replica_sets) = tokio::join!(
-            cluster.list_table(&reports, namespace),
-            cluster.list_table(&secrets, namespace),
-            cluster.list_metadata(&replica_sets, namespace),
-        );
+        // Most clusters have no Trivy Operator, and all but the smallest have many ReplicaSets.
+        let vulnerabilities = cluster.list_table(&reports, namespace).await;
         let vulnerabilities = match or_status(&VULNERABILITY_REPORTS, namespace, vulnerabilities)? {
             Ok(table) => table,
             Err(status) => return Ok(Err(status)),
         };
+        let (secrets, replica_sets) = tokio::join!(
+            cluster.list_table(&secrets, namespace),
+            cluster.list_metadata(&replica_sets, namespace),
+        );
         let mut errors = Vec::new();
         let secrets = or_status(&EXPOSED_SECRET_REPORTS, namespace, secrets)?
             .map_err(|status| errors.push(status))
@@ -139,48 +140,40 @@ async fn images(
     errors: &mut Vec<Status>,
 ) -> Result<BTreeMap<(String, WorkloadRef), Vec<String>>, ApiError> {
     let (stateful_sets, daemon_sets, cron_jobs) = tokio::join!(
-        cluster.list::<StatefulSet>(None),
-        cluster.list::<DaemonSet>(None),
-        cluster.list::<CronJob>(None),
+        images_of(cluster, WorkloadKind::StatefulSet, pods_of_stateful_set),
+        images_of(cluster, WorkloadKind::DaemonSet, pods_of_daemon_set),
+        images_of(cluster, WorkloadKind::CronJob, pods_of_cron_job),
     );
     let denied = |kind| resource_of(kind).listed_in(None);
-    let stateful_sets = allowed(stateful_sets, denied(WorkloadKind::StatefulSet), errors)?;
-    let daemon_sets = allowed(daemon_sets, denied(WorkloadKind::DaemonSet), errors)?;
-    let cron_jobs = allowed(cron_jobs, denied(WorkloadKind::CronJob), errors)?;
-
-    let mut images = BTreeMap::new();
-    images.extend(images_of(
-        WorkloadKind::StatefulSet,
-        stateful_sets,
-        pods_of_stateful_set,
-    ));
-    images.extend(images_of(
-        WorkloadKind::DaemonSet,
+    let mut images = allowed(stateful_sets, denied(WorkloadKind::StatefulSet), errors)?;
+    images.extend(allowed(
         daemon_sets,
-        pods_of_daemon_set,
-    ));
-    images.extend(images_of(
-        WorkloadKind::CronJob,
-        cron_jobs,
-        pods_of_cron_job,
-    ));
-    Ok(images)
+        denied(WorkloadKind::DaemonSet),
+        errors,
+    )?);
+    images.extend(allowed(cron_jobs, denied(WorkloadKind::CronJob), errors)?);
+    Ok(images.into_iter().collect())
 }
 
-/// The images of each of these `workloads`.
-fn images_of<K: Metadata<Ty = ObjectMeta>>(
+/// The images of each workload of one kind.
+async fn images_of<K>(
+    cluster: &dyn Cluster,
     kind: WorkloadKind,
-    workloads: Vec<K>,
     pods: fn(K) -> Option<PodSpec>,
-) -> impl Iterator<Item = ((String, WorkloadRef), Vec<String>)> {
-    workloads.into_iter().filter_map(move |workload| {
+) -> Result<Vec<((String, WorkloadRef), Vec<String>)>, ClusterError>
+where
+    K: Resource + Metadata<Ty = ObjectMeta> + DeserializeOwned,
+{
+    let keep = |mut workload: K| {
         let ObjectMeta {
             namespace, name, ..
-        } = workload.metadata().clone();
+        } = std::mem::take(workload.metadata_mut());
         let images = containers_of(pods(workload)).into_iter();
         let images = images.map(|(_, image)| image).collect();
         Some(((namespace?, WorkloadRef { kind, name: name? }), images))
-    })
+    };
+    let found = cluster.list_all_reduced(keep).await?;
+    Ok(found.into_iter().flatten().collect())
 }
 
 fn pods_of_stateful_set(w: StatefulSet) -> Option<PodSpec> {

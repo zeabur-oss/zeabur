@@ -35,8 +35,8 @@ use k8s_openapi::api::core::v1::{ConfigMap, PersistentVolumeClaim, Pod, Secret, 
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use zeabur_catalog_format::placement::{Capability, Placement as Declaration};
-use zeabur_model::adapters::api_group;
 use zeabur_model::http_route::{GATEWAY_GROUP, HttpRoute};
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::placement::{
     KindRef, ObjectRelation, OtherResource, PlacedObject, ProjectPlacement, RelationTarget, Root,
     RootKind, Tie, Unplaced, UnplacedReason, health,
