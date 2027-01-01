@@ -27,10 +27,14 @@ pub(crate) struct Root<'a> {
 
 impl<'a> From<&'a DatabaseSummary> for Root<'a> {
     fn from(database: &'a DatabaseSummary) -> Self {
-        let connection = &database.connection;
-        let app = database.app.iter().map(|app| app.secret_name.as_str());
+        let connection = &database.overview.connection;
+        let app = database
+            .overview
+            .app
+            .iter()
+            .map(|app| app.secret_name.as_str());
         Self {
-            group: &database.api_group,
+            group: &database.id.api_group,
             source: Source {
                 secrets: app.chain([connection.secret_name.as_str()]).collect(),
                 address: Address::of(&connection.host, connection.port),

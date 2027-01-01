@@ -316,8 +316,8 @@ const fn mongo_days(runs: u32, weekly: bool) -> u32 {
 /// says it; none for an engine Zeabur does not back up.
 #[must_use]
 pub fn store_name(database: &Database) -> Option<String> {
-    let names = Names::of(&database.name);
-    match database.engine {
+    let names = Names::of(&database.id.name);
+    match database.id.engine {
         Engine::Postgresql | Engine::Mysql => Some(names.store),
         Engine::Mongodb => Some("backups".to_owned()),
         Engine::Mariadb => database
@@ -333,11 +333,11 @@ pub fn store_name(database: &Database) -> Option<String> {
 /// The schedule Zeabur set up, by its name after the namespace.
 #[must_use]
 pub fn own_schedule(database: &Database) -> Option<&Schedule> {
-    let names = Names::of(&database.name);
-    let name = match database.engine {
+    let names = Names::of(&database.id.name);
+    let name = match database.id.engine {
         Engine::Postgresql => names.schedule,
         Engine::Mariadb => store_name(database)?,
-        Engine::Mongodb => format!("{}/scheduled", database.name),
+        Engine::Mongodb => format!("{}/scheduled", database.id.name),
         Engine::Mysql => names.store,
         Engine::Dragonfly => return None,
     };
@@ -359,7 +359,7 @@ pub(crate) fn paused(database: &Database) -> bool {
 pub fn own_backups(database: &Database) -> bool {
     database.backups.store.as_ref().is_some_and(|store| {
         Some(&store.name) == store_name(database).as_ref()
-            && store.secret_name.as_deref() == Some(Names::of(&database.name).secret.as_str())
+            && store.secret_name.as_deref() == Some(Names::of(&database.id.name).secret.as_str())
     })
 }
 
@@ -368,7 +368,7 @@ pub fn own_backups(database: &Database) -> bool {
 pub fn current_target(database: &Database) -> Target {
     let store = database.backups.store.as_ref();
     let (bucket, folder) = split_destination(store.and_then(|s| s.destination.as_deref()));
-    let task = if database.engine == Engine::Mongodb {
+    let task = if database.id.engine == Engine::Mongodb {
         percona_mongodb::writes::scheduled_task(&database.object)
     } else {
         None
@@ -386,7 +386,7 @@ pub fn current_target(database: &Database) -> Target {
     Target {
         endpoint: store.and_then(|s| s.endpoint.clone()).unwrap_or_default(),
         bucket,
-        path: if database.engine == Engine::Mysql {
+        path: if database.id.engine == Engine::Mysql {
             String::new()
         } else {
             folder
@@ -497,9 +497,9 @@ pub(crate) fn region_entry(
     target: &Target,
     keys: KeysSecret,
 ) -> Option<(String, String)> {
-    let key = secret_keys(database.engine)?.region?;
+    let key = secret_keys(database.id.engine)?.region?;
     let region = target.region.trim();
-    if keys.exist && region_in_secret(database.engine) && region.is_empty() {
+    if keys.exist && region_in_secret(database.id.engine) && region.is_empty() {
         return None;
     }
     let region = if region.is_empty() {
@@ -513,10 +513,10 @@ pub(crate) fn region_entry(
 /// The keys Secret's changes: none when it stays, else typed keys, or the keys of a destination.
 /// Where the Secret holds the region, an empty region keeps the one it has.
 pub(crate) fn key_changes(database: &Database, target: &Target, keys: KeysSecret) -> Changes {
-    let Some(names) = secret_keys(database.engine) else {
+    let Some(names) = secret_keys(database.id.engine) else {
         return Ok(Vec::new());
     };
-    let name = Names::of(&database.name).secret;
+    let name = Names::of(&database.id.name).secret;
     let region = region_entry(database, target, keys);
     let typed = [
         (names.access_key_id, &target.access_key),
@@ -527,7 +527,7 @@ pub(crate) fn key_changes(database: &Database, target: &Target, keys: KeysSecret
     .filter(|_| target.destination.is_none() && !target.keeps_keys(keys.exist));
     if keys.exist && target.destination.is_none() {
         let changes: Vec<DataEdit> = typed
-            .chain(region.filter(|_| region_in_secret(database.engine)))
+            .chain(region.filter(|_| region_in_secret(database.id.engine)))
             .map(|(key, value)| DataEdit::Set { key, value })
             .collect();
         if changes.is_empty() {
@@ -550,7 +550,7 @@ pub(crate) fn key_changes(database: &Database, target: &Target, keys: KeysSecret
             string_data: Some(typed.chain(region).collect()),
             ..Secret::default()
         },
-        &database.name,
+        &database.id.name,
     );
     Ok(vec![match &target.destination {
         None => created(&secret, "Secret")?,
@@ -571,7 +571,7 @@ where
     K: Resource<DynamicType = ()> + Serialize,
 {
     if before.is_none() {
-        return write_object(&labelled(after, &database.name), None);
+        return write_object(&labelled(after, &database.id.name), None);
     }
     write_object(&after, before)
 }

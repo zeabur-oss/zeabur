@@ -562,7 +562,8 @@ pub(crate) fn set_up_backups(
     keys: KeysSecret,
 ) -> Changes {
     let mut changes = key_changes(database, target, keys)?;
-    changes.extend(database.try_edit(|spec| with_backups(spec, &database.name, target, current))?);
+    changes
+        .extend(database.try_edit(|spec| with_backups(spec, &database.id.name, target, current))?);
     Ok(changes)
 }
 
@@ -576,14 +577,14 @@ pub(crate) fn back_up_now(database: &Database, name: &str) -> Result<Change, NoC
     if !database.backups.ready {
         return Err(NoChange::Refused(format!(
             "Wait for database {} to restart with backups before backing it up.",
-            database.name
+            database.id.name
         )));
     }
     let store = database.backups.store.as_ref();
     let storage = store.map_or(STORAGE, |s| s.name.as_str());
-    let backup = backup(&database.name, storage, name);
+    let backup = backup(&database.id.name, storage, name);
     created(
-        &labelled(backup, &database.name),
+        &labelled(backup, &database.id.name),
         "PerconaServerMongoDBBackup",
     )
 }
@@ -602,12 +603,12 @@ pub(crate) fn restored(
     let mut spec: ClusterEdit = spec_of(&source.object)?;
     let runners = spec.replsets.iter_mut().flatten();
     let own = own_account(
-        &source.name,
+        &source.id.name,
         name,
         runners.map(|r| &mut r.service_account_name),
     );
     let users = KeptSecret {
-        from: source.connection.secret_name.clone(),
+        from: source.overview.connection.secret_name.clone(),
         into: format!("{name}-secrets"),
     };
     let recorded = match &backup.recorded {
@@ -619,7 +620,7 @@ pub(crate) fn restored(
         &mut spec,
         name,
         users.into.clone(),
-        source.version.as_deref(),
+        source.overview.version.as_deref(),
         recorded,
         store.and_then(|s| s.secret_name.as_deref()),
         &backup.from,
