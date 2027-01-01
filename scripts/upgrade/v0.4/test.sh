@@ -162,10 +162,15 @@ is "$(histories)" "feeds news feeds news"
 is "$(histories)" "feeds feeds"
 kubectl delete validatingadmissionpolicybinding,validatingadmissionpolicy no-edits
 labels yes
+# A deleted object with edits is named, and the others are kept all the same.
+deployed gone fields
+kubectl -n gone delete clusters.postgresql.cnpg.io miniflux-db
+says "gone miniflux: Deployment miniflux (can't keep the edits of Cluster miniflux-db, which no longer exists)" 0008-template-edits.sh
 # As if an earlier run stopped while it deleted the history.
 kubectl -n feeds delete configmap -l templates.zeabur.com/release-index
 changes 0008-template-edits.sh "feeds miniflux: Deployment miniflux. The history is deleted."
 is "$(histories)" ""
+is "$(kubectl -n gone get deployment miniflux -o jsonpath='{.metadata.annotations.example\.com/team}')" news
 is "$(specs news)" "$news"
 is "$(specs feeds)" "$feeds"
 is "$(kubectl get deployments -A -o json | jq '[.items[] | select(.metadata.annotations["templates.zeabur.com/release"])] | length')" 0

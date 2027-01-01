@@ -34,12 +34,16 @@ load() {
   edits=$(jq -s --arg namespace "$1" -f "$program" <<<"$record $live") || return
 }
 
-# describe: the template's name and the objects with edits.
+# describe: the template's name and the objects with edits. An edit of a deleted object has no place
+# to be marked.
 describe() {
-  local name objects
+  local name objects gone=''
   name=$(jq -r '.id.instance' <<<"${record:-"{\"id\":{\"instance\":\"a deploy that stopped\"}}"}")
   objects=$(jq -r 'map("\(.body.kind) \(.body.metadata.name)") | join(", ")' <<<"$edits")
-  echo "$name: ${objects:-no edits}"
+  [[ -z "$record" ]] || gone=$(jq -rs '(.[1] | [(.items? // [.])[] | "\(.kind) \(.metadata.name)"]) as $there
+    | .[0] | [.base.objects[.overlay | keys[]] | "\(.kind) \(.metadata.name)"] - $there | join(", ")' <<<"$record $live")
+  [[ -z "$gone" ]] || gone=" (can't keep the edits of $gone, which no longer exists)"
+  echo "$name: ${objects:-no edits}$gone"
 }
 
 # move <project> <index>: marks the edits, checks them, and only then deletes the history.
