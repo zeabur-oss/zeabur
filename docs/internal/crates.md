@@ -111,8 +111,8 @@ this script. The macOS and Windows code is linted on a Mac
 
 The interface's sources live in [`web/`](../../web) (React, TanStack Router and Query, shadcn/ui on
 Base UI with its own theme, Phosphor icons). Its build output is not committed:
-`scripts/build-ui.sh` builds it, and `zeabur-ui` (with its `interface` feature, which the binaries'
-`ui` feature turns on) embeds it when `ZEABUR_UI_DIST` points at it.
+`scripts/build-ui.sh` builds it, and `zeabur-ui` (which the binaries' `ui` feature turns on)
+embeds it when `ZEABUR_UI_DIST` points at it.
 `cargo build --no-default-features` builds the API alone with Cargo only.
 
 ## Fixtures

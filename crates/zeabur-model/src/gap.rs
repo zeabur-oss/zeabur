@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::attribution::WorkloadRef;
 use crate::diagnosis::Message;
@@ -10,10 +11,11 @@ use crate::kernel::names::ANNOTATION_SKIPPED_SUGGESTIONS;
 use crate::source::ObjectReference;
 
 /// How much a gap matters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "openapi", schema(as = GapSeverity))]
+#[schema(as = GapSeverity)]
 pub enum Severity {
     /// Likely to cause an outage or data loss.
     Warning,
@@ -22,8 +24,7 @@ pub enum Severity {
 }
 
 /// What a person avoids by acting on a gap, or that it already happened.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum GapGroup {
     /// Something does not work now: a problem, not a suggestion.
@@ -37,8 +38,9 @@ pub enum GapGroup {
 }
 
 /// The rule a gap comes from. It is in the API by its name in kebab case.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 #[derive(strum::Display, strum::IntoStaticStr, strum::VariantArray)]
 #[strum(serialize_all = "kebab-case")]
@@ -126,8 +128,7 @@ impl GapRule {
 }
 
 /// A public source a rule rests on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Citation {
     /// The document's title.
@@ -138,8 +139,7 @@ pub struct Citation {
 
 /// Where a gap is closed, and on which object. It holds no value that a person would have to
 /// check: the form that it opens asks for those.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fix {
     /// Grant Builder its role in each project that lacks it.
@@ -213,8 +213,7 @@ pub enum Fix {
 }
 
 /// One finding of a rule.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Gap {
     /// The rule that found it.

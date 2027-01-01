@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::kernel::names::{ANNOTATION_BUILD_CPU, ANNOTATION_BUILD_MEMORY};
 use crate::kernel::quantity;
@@ -17,8 +18,7 @@ pub fn is_build_quantity(value: &str) -> bool {
 
 /// A project's build limits, as its namespace's annotations give them. Each is absent when its
 /// annotation is missing, blank or not a quantity (Builder ignores such a value).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectBuildLimits {
     /// The memory limit of one build, such as `2Gi`.

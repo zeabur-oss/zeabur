@@ -33,11 +33,6 @@ Level 0: depends on no other workspace crate.
   (`zeabur-graph`'s `phase`) and the rollout panel both start from it and add Zeabur OSS's own
   states on top.
 
-## Features
-
-- `openapi`: derives `utoipa::ToSchema` for the projected view and the shared types.
-  `zeabur-api` enables it.
-
 ## Design
 
 - **Plain data.** Serde types in camelCase, no logic beyond constructors: the rules live in

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::attribution::{Attribution, LocalObjectRef, WorkloadRef};
 use crate::container::Container;
@@ -15,8 +16,7 @@ use crate::source::{ObjectRef, ObjectReference};
 use crate::workload::WorkloadSummary;
 
 /// One namespace projected into services, the resources around them and how they relate.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     /// The namespace.
@@ -45,8 +45,7 @@ pub struct Project {
 }
 
 /// An object that controls other objects of the project, of any kind.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Owner {
     /// `projects/<p>/objects/<group>/<version>/<resource>/<name>`; see [`crate::id::object`].
@@ -57,7 +56,7 @@ pub struct Owner {
     pub kind: String,
     /// Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
     /// cannot read, only what its dependents' owner reference says: name and UID.
-    #[cfg_attr(feature = "openapi", schema(value_type = crate::object_schema::ObjectMeta))]
+    #[schema(value_type = crate::object_schema::ObjectMeta)]
     pub metadata: ObjectMeta,
     /// Its kstatus readiness ([`crate::readiness::generic`]); absent when it was not read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -77,8 +76,7 @@ pub struct Owner {
 
 /// The page server Zeabur Catalog's `error-pages` template deploys: the Service and the ConfigMap
 /// with the label `zeabur.com/page-server: "true"`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PageServer {
     /// The Service's name.
@@ -93,8 +91,7 @@ pub struct PageServer {
 ///
 /// Kubernetes has no field for "this workload talks to that one", so every connection is read
 /// from evidence and says which. It describes configuration, never observed traffic.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Connection {
     /// The caller.
@@ -109,8 +106,7 @@ pub struct Connection {
 }
 
 /// A service that uses a database or an object store.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Reader {
     /// The service.
@@ -121,8 +117,7 @@ pub struct Reader {
 }
 
 /// The variables of a container that belong to its connection to a database or an object store.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ReaderPart {
     /// The container.
@@ -132,8 +127,7 @@ pub struct ReaderPart {
 }
 
 /// Why a [`Connection`] is drawn.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ConnectionEvidence {
     /// The caller and a data store read the same Secret or ConfigMap, which usually holds the
@@ -199,8 +193,7 @@ fn by_name<'a, T>(list: &'a [T], name: &str, key: impl Fn(&T) -> &String) -> Opt
 }
 
 /// Builds that push to one container's repository.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildSourceMatch {
     /// All the candidates by name, including the selected one.
@@ -212,8 +205,7 @@ pub struct BuildSourceMatch {
 }
 
 /// What identifies a container's Build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BuildMatchReason {
     /// The person chose it.
@@ -225,8 +217,7 @@ pub enum BuildMatchReason {
 }
 
 /// A workload and what it uses: what people think of as "a service".
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Service {
     /// Its resource name, `projects/<project>/services/<kind>/<name>`; see [`crate::id`].
@@ -300,8 +291,7 @@ pub struct Service {
 }
 
 /// What a service does for its project, for how a client groups and draws it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ServiceRole {
     /// An Ingress or `HTTPRoute` sends public traffic to it.
@@ -339,8 +329,7 @@ impl Service {
 }
 
 /// A workload's pod selector, as a Kubernetes Service can repeat it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkloadSelector {
     /// `matchLabels`.
@@ -351,9 +340,22 @@ pub struct WorkloadSelector {
 }
 
 /// The kinds the project's resource list shows. Attribution covers every kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(strum::EnumString, strum::IntoStaticStr, strum::VariantArray)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    ToSchema,
+    strum::EnumString,
+    strum::IntoStaticStr,
+    strum::VariantArray,
+)]
 #[strum(ascii_case_insensitive)]
 pub enum ResourceKind {
     /// A ConfigMap.
@@ -369,8 +371,7 @@ pub enum ResourceKind {
 }
 
 /// A resource of the namespace and the workloads it belongs to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Resource {
     /// Its resource name, `projects/<project>/resources/<kind>/<name>`; see [`crate::id`].
@@ -391,8 +392,9 @@ pub struct Resource {
 }
 
 /// How a workload uses a resource.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum RelationKind {
     /// An `env` entry reads one key (`valueFrom`).
@@ -424,8 +426,7 @@ pub enum RelationKind {
 }
 
 /// One reference between a workload and a resource.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Relation {
     /// The workload.

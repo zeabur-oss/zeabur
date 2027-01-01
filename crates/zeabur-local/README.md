@@ -25,5 +25,5 @@ Level 5: depends on `zeabur-api`, `zeabur-kube`, `zeabur-core`, `zeabur-telemetr
 
 ## Features
 
-- `ui`: serve the web interface (`zeabur-ui` with its `interface` feature) next to the API.
+- `ui`: serve the web interface (`zeabur-ui`) next to the API.
   Without it, the service serves the API alone.

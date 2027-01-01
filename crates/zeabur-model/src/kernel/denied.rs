@@ -1,6 +1,7 @@
 //! A request kube-apiserver refused.
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// The request kube-apiserver refused with `403`, as Zeabur made it.
 ///
@@ -10,8 +11,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#review-your-request-attributes
 /// [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Denied {
     /// The request verb (`create`, `patch`, …).
     pub verb: String,

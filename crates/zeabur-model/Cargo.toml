@@ -12,10 +12,6 @@ readme = "README.md"
 [lints]
 workspace = true
 
-[features]
-# `utoipa::ToSchema` for the projected view, for the API's OpenAPI document.
-openapi = ["dep:utoipa"]
-
 [dependencies]
 # `schemars`: the JSON Schema of `LabelSelector` in a Gateway listener.
 k8s-openapi = { workspace = true, features = ["schemars"] }
@@ -26,7 +22,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 strum.workspace = true
-utoipa = { workspace = true, optional = true }
+utoipa.workspace = true
 
 [dev-dependencies]
 serde-saphyr.workspace = true

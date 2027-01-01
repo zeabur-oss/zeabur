@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use k8s_openapi::Resource;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::kernel::object::api_group;
 use crate::workload::WorkloadKind;
 
 /// How many workloads reference a resource, which decides where a client shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Ownership {
     /// Exactly one workload: the resource is shown inside it.
@@ -27,8 +27,7 @@ pub enum Ownership {
 ///
 /// The derived order is kind, then name, as strings: [`WorkloadKind`]'s variants are declared
 /// in alphabetical order.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkloadRef {
     /// The workload's kind.
@@ -38,8 +37,7 @@ pub struct WorkloadRef {
 }
 
 /// The resolved ownership of one resource.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Attribution {
     /// Owned, shared or orphan.
@@ -51,8 +49,7 @@ pub struct Attribution {
 
 /// An object of the namespace by API group, kind and name, as Kubernetes'
 /// `TypedLocalObjectReference` names one.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalObjectRef {
     /// Its API group, empty for the core group.

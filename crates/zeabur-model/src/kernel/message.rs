@@ -3,13 +3,13 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// A sentence a client words in its own language: a stable key and the values it names.
 ///
 /// Zeabur never sends prose for diagnoses, gaps and the plain-language parts of a problem, so
 /// every interface translates them the same way and a key's meaning is part of the contract.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Message {
     /// The sentence, such as `diagnosis.crashLoop.cause.exitCode`.

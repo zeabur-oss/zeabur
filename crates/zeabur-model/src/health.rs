@@ -1,12 +1,23 @@
 //! How healthy a service is, as one word, and the counts for a project.
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// A service's health, from worst to best: what a status dot shows.
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    ToSchema,
 )]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum Health {
     /// A pod keeps failing, the workload failed, or no replica is ready.
@@ -25,8 +36,7 @@ pub enum Health {
 
 /// What a service is doing, in one word for a person. An open set: clients must show an unknown
 /// value by its [`Health`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum StatusWord {
     /// Every wanted replica is ready.
@@ -60,8 +70,7 @@ pub enum StatusWord {
 }
 
 /// A service's health, the word for it, and why when a pod keeps failing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceStatus {
     /// What its status dot shows.
@@ -79,8 +88,7 @@ pub struct ServiceStatus {
 }
 
 /// What a failing pod's reason means for a person. An open set.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum PodCause {
     /// A long-running container keeps exiting (`CrashLoopBackOff`, or `Error`).
@@ -139,8 +147,7 @@ impl PodCause {
 
 /// How many of a project's services are in each state, for lists that show a project's health
 /// without its whole document.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectHealth {
     /// Services (workloads, without the Jobs another object controls); the projects list counts

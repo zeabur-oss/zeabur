@@ -2,6 +2,7 @@
 
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::attribution::Attribution;
 use crate::is_false;
@@ -10,8 +11,7 @@ use crate::source::{ObjectRef, ObjectReference, Source};
 use crate::start_command::StartCommand;
 
 /// One container of a workload.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Container {
     /// The container's name.
@@ -45,8 +45,7 @@ pub struct Container {
 }
 
 /// A port a container declares (`containerPort`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ContainerPort {
     /// The port's name, which a Service's `targetPort` or a probe can use.
@@ -65,8 +64,7 @@ pub struct ContainerPort {
 /// endpoints, and startup holds the other two back until the application has started.
 ///
 /// [k8s-probes]: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Probes {
     /// The liveness probe.
@@ -89,8 +87,7 @@ impl Probes {
 }
 
 /// What one probe checks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProbeSummary {
     /// How it checks.
@@ -113,9 +110,8 @@ pub struct ProbeSummary {
 }
 
 /// A probe's handler, by its field in a Kubernetes `Probe`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = ContainerProbeHandler))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[schema(as = ContainerProbeHandler)]
 #[serde(rename_all = "camelCase")]
 pub enum ProbeHandler {
     /// An HTTP `GET`.
@@ -132,8 +128,7 @@ pub enum ProbeHandler {
 /// the kubelet enforces [k8s-resources].
 ///
 /// [k8s-resources]: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ContainerResources {
     /// What the scheduler reserves.
@@ -145,8 +140,7 @@ pub struct ContainerResources {
 }
 
 /// One `env` entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvVar {
     /// The variable's name.
@@ -179,8 +173,7 @@ pub struct EnvVar {
 ///
 /// [k8s-configmap-env]: https://kubernetes.io/docs/concepts/configuration/configmap/#configmaps-and-pods
 /// [k8s-ssa-fields]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingRestart {
     /// When the object was last written by a field manager that owns the key (for an `envFrom`
@@ -194,8 +187,7 @@ pub struct PendingRestart {
 
 /// One `envFrom` entry. Imports are not flattened into variables: a ConfigMap's twelve keys
 /// shown as twelve entries would misrepresent what the workload says.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportedEnv {
     /// The imported ConfigMap or Secret.
@@ -221,8 +213,7 @@ pub struct ImportedEnv {
 }
 
 /// What kind of storage a mount is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum MountCategory {
     /// Durable storage, paid for, that outlives the pod.
@@ -238,8 +229,7 @@ pub enum MountCategory {
     clippy::struct_field_names,
     reason = "the field names are the Kubernetes ones"
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Mount {
     /// A file kept in Files. True when a replica had a file here before the mount.

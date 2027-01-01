@@ -10,6 +10,7 @@
 use k8s_openapi::Resource;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::kernel::denied::Denied;
 
@@ -159,9 +160,8 @@ impl ObjectTarget {
 }
 
 /// The object a cluster write addresses.
-#[derive(Debug, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = WriteTarget))]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[schema(as = WriteTarget)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetJson {
     /// `apiVersion`.

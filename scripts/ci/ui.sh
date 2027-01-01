@@ -20,5 +20,5 @@ source scripts/lib.sh
 (cd web; bun run check:deprecated)
 ./scripts/ui-budget.sh
 ZEABUR_UI_DIST="$PWD/web/dist" cargo build --locked -p zeabur -p zeaburctl
-ZEABUR_UI_DIST="$PWD/web/dist" cargo nextest run --locked -p zeabur-ui --features interface
+ZEABUR_UI_DIST="$PWD/web/dist" cargo nextest run --locked -p zeabur-ui
 (cd web; bun run fallow dupes --summary)
