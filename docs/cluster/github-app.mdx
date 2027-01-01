@@ -149,7 +149,6 @@ Zeabur reads up to 1,000 repositories per installation. If GitHub returns an inc
 | Back in Zeabur OSS, the page says GitHub didn't send back a code | Create the App again from the same page. |
 | **Installed on** can't be read | Zeabur OSS can't reach GitHub, or the App's private key is wrong. Generate a new private key on GitHub and update `private-key` in the secret. |
 | An account says "Check the list and save once" | Select **Choose projects**, check the projects, then select **Review changes** and **Apply**. |
-| The page says to update Zeabur Builder first | Choosing projects needs Zeabur Builder 0.4.0 or later. Update it in **Cluster** → **Components**. |
 | The repository doesn't appear in the project | The App installation doesn't include this repository, or the list is stale. Change the installation's repositories on GitHub, then apply again from **Choose projects**. |
 | A build starts a minute after the push | No webhook is set, so Zeabur Builder checks once a minute. |
 

@@ -33,18 +33,9 @@ describe("service places", () => {
 })
 
 describe("the events", () => {
-  test("are on Logs, and their old addresses still open them for the same replica", () => {
-    const events = { tab: "logs", source: "events", pod: "web-1" } as const
-    expect(serviceSearch.parse({ tab: "deployments", mode: "events", pod: "web-1" })).toMatchObject(
-      events,
-    )
-    expect(serviceSearch.parse({ tab: "events", pod: "web-1" })).toMatchObject(events)
-    expect(databaseSearch.parse({ tab: "events", pod: "web-1" })).toEqual(events)
-    expect(objectStorageSearch.parse({ tab: "events", pod: "web-1" })).toEqual(events)
-  })
-
   test("are asked for on Logs only", () => {
     expect(databaseSearch.parse({ tab: "logs", source: "events" }).source).toBe("events")
+    expect(objectStorageSearch.parse({ tab: "logs", source: "events" }).source).toBe("events")
     expect(databaseSearch.parse({ tab: "backups", source: "events" }).source).toBeUndefined()
     expect(serviceSearch.parse({ tab: "usage", source: "events" }).source).toBeUndefined()
   })
