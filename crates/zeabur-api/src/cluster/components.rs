@@ -1459,7 +1459,7 @@ async fn conflicts_of(cluster: &dyn Cluster, plan: &Plan) -> Result<Conflicts, A
         .iter()
         .filter(|s| s.progress == Progress::Pending);
     for write in pending.flat_map(|s| &s.writes) {
-        let (Op::Apply { .. }, Some(place)) = (&write.op, &write.place) else {
+        let (Op::Apply { force: false }, Some(place)) = (&write.op, &write.place) else {
             continue;
         };
         let target = target(&place.resource, place.namespace.as_deref(), &place.name);

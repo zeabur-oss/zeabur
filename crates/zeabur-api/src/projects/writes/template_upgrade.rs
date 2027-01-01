@@ -366,11 +366,12 @@ pub(super) fn refused(mut error: ApiError) -> ApiError {
 fn saved_history() -> ApiError {
     let mut problem = Problem::new(
         Kind::Conflict,
-        "The YAML edits made when this template was deployed are still in its old deployment history.",
+        "This template still has its deployment history from v0.3, which can hold YAML edits.",
     );
     problem.fix_for_occasion(
-        "Ask a cluster administrator to run 0008-template-edits.sh from the v0.4.0 upgrade scripts, \
-         then upgrade again. It keeps the YAML edits made when this template was deployed.",
+        "Ask a cluster administrator to run 0008-template-edits.sh, then upgrade again. The v0.4.0 \
+         upgrade notes show how to get the script. It keeps any YAML edits made when this template \
+         was deployed.",
         Message::new("problem.conflict.fix.templateHistory"),
     );
     ApiError::from(problem)

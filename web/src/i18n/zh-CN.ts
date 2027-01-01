@@ -5594,7 +5594,7 @@ export const zhCN: Messages = {
   "sentence.problem.invalid.fix.templateUpgrade": () =>
     "更新会把你删掉的字段加回来，和你改用的字段冲突。先手动改回来，再更新一次。",
   "sentence.problem.conflict.fix.templateHistory": () =>
-    "请集群管理员运行 v0.4.0 升级脚本里的 0008-template-edits.sh，再更新一次。部署这个模板时改过的 YAML 会保留下来。",
+    "请集群管理员运行 0008-template-edits.sh，再更新一次。v0.4.0 的升级须知有下载这个脚本的方法。如果部署这个模板时改过 YAML，会保留下来。",
   "sentence.problem.conflict.fix.terminalImage": (p) =>
     `请联系集群管理员，让服务器能拉取 ${p.image}，或在 Zeabur 开源版的 chart 里把 ${p.setting} 设为服务器能拉取的镜像。`,
   "sentence.problem.conflict.fix.terminalContainerStart": () =>

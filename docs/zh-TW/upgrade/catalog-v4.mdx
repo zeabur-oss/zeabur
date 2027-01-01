@@ -88,7 +88,7 @@ bash v0.4/0003-velero-location.sh apply
 
 ### 更新 Velero
 
-打開**叢集** → **元件**更新 Velero。不想用介面的話，改用 `zeaburctl`：
+在**叢集** → **元件**打開 Velero，按**更新到 …**。如果 Velero 已經是最新版本，按鈕會是**套用變更**。不想用介面的話，改用 `zeaburctl`：
 
 ```sh
 zeaburctl components export velero > velero.yaml
@@ -292,7 +292,7 @@ kubectl get rolebindings -A | grep seaweedfs-operator
 bash v0.4/0004-ai-builder.sh apply
 ```
 
-腳本會讓 Helm 保留 AI 建置器，並從 Zeabur Builder 的設定移除 `agent`。存放模型 API 金鑰的 Secret 不會變動。
+腳本會讓 AI 建置器不再由 Helm 管理，之後可以在**叢集** → **設定**修改，並從 Zeabur Builder 的設定移除 `agent`。存放模型 API 金鑰的 Secret 不會變動。
 
 **檢查**：再執行一次，會印出 `nothing to do`。
 
@@ -301,10 +301,10 @@ bash v0.4/0004-ai-builder.sh apply
 更新完成後，檢查 AI 建置器：
 
 ```sh
-kubectl wait --for=condition=Ready clusterbuilder/agent --timeout=2m
+kubectl get clusterbuilder agent
 ```
 
-**檢查**：印出 `condition met`。
+**檢查**：會列出 `agent`。
 
 ### 移動建置快取的設定
 

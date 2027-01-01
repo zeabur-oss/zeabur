@@ -5608,7 +5608,7 @@ export const zhTW: Messages = {
   "sentence.problem.invalid.fix.templateUpgrade": () =>
     "更新會把你刪掉的欄位加回來，和你改用的欄位衝突。先手動改回來，再更新一次。",
   "sentence.problem.conflict.fix.templateHistory": () =>
-    "請叢集管理員執行 v0.4.0 升級腳本裡的 0008-template-edits.sh，再更新一次。部署這個範本時改過的 YAML 會保留下來。",
+    "請叢集管理員執行 0008-template-edits.sh，再更新一次。v0.4.0 的升級須知有下載這支腳本的方法。如果部署這個範本時改過 YAML，會保留下來。",
   "sentence.problem.conflict.fix.terminalImage": (p) =>
     `請聯絡叢集管理員，讓伺服器能拉取 ${p.image}，或在 Zeabur 開源版的 chart 中把 ${p.setting} 設為伺服器能拉取的映像檔。`,
   "sentence.problem.conflict.fix.terminalContainerStart": () =>

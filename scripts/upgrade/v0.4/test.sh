@@ -205,6 +205,9 @@ revision builder builder-system 1
 changes 0004-ai-builder.sh annotated
 revision builder builder-system 2
 is "$(kubectl get clusterbuilder agent -o jsonpath='{.spec.model}')" some-model
+# Helm's marks would keep Zeabur OSS from changing it.
+is "$(kubectl get clusterbuilder agent -o jsonpath='{.metadata.labels}{.metadata.annotations}')" \
+  '{"helm.sh/resource-policy":"keep"}'
 is "$(kubectl -n kube-system get helmchartconfig builder -o jsonpath='{.spec.values}')" '{"other":"kept"}'
 
 kubectl create namespace velero
