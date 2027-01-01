@@ -506,27 +506,27 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Unresolved {
 }
 
 impl Unresolved {
-    fn domains(&self) -> impl Iterator<Item = &RouteTrace> {
+    fn to_look_up(&self) -> impl Iterator<Item = &RouteTrace> {
         let Self(traces) = self;
         traces
             .iter()
             .filter(|t| t.kind == AddressKind::Domain && !t.address.contains('*'))
     }
 
-    /// The records its domains should have (the admin's, else from their Ingress' status).
+    /// The domains to look up.
+    pub fn domains(&self) -> impl Iterator<Item = &str> {
+        self.to_look_up().map(|trace| trace.address.as_str())
+    }
+
+    /// The records its domains should have (the admin's, else from their Ingress' status). Their
+    /// host names are to be looked up too.
     pub fn records(&self) -> impl Iterator<Item = &DnsRecord> {
-        self.domains()
+        self.to_look_up()
             .filter_map(|trace| trace.domain.as_ref())
             .flat_map(|domain| &domain.records)
     }
 
-    /// The names to look up: its domains, and the host names their records point to.
-    pub fn names(&self) -> impl Iterator<Item = String> {
-        let targets = self.records().filter_map(DnsRecord::host);
-        self.domains().map(|t| t.address.clone()).chain(targets)
-    }
-
-    /// The ways to `service`, now that [`Self::names`] are `resolved`.
+    /// The ways to `service`, now that [`Self::domains`] and [`Self::records`] are `resolved`.
     #[must_use]
     pub fn conclude(
         self,

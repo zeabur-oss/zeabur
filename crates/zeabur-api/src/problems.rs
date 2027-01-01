@@ -14,13 +14,12 @@
 //! What only calls for maintenance, such as a Kubernetes version near its end of support, is not
 //! here: nothing is broken by it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::extract::State;
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
-use tokio::sync::Semaphore;
 use utoipa::ToSchema;
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Denied, Kind, Status, StatusDetails};
@@ -32,7 +31,9 @@ use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
-use zeabur_model::{AffectedNode, DiagnosisKind, DiagnosisSeverity, ListedProblem, Service};
+use zeabur_model::{
+    AffectedNode, DiagnosisKind, DiagnosisSeverity, DnsRecord, ListedProblem, Service,
+};
 
 use crate::cluster::node_health::{NodeIssueGroup, NodeIssueKind, percent};
 use crate::error::{ApiError, Problems, list_of, list_read};
@@ -196,23 +197,28 @@ impl Checked {
         }
     }
 
+    fn ways(&self) -> impl Iterator<Item = &Unresolved> {
+        self.services.iter().map(|(_, ways)| ways)
+    }
+
     /// What is wrong with its services and their addresses, checked the way the service's own page
     /// does, and whether every lookup answered.
-    async fn resolve(self, state: &AppState, turns: &Semaphore) -> (Vec<ListedProblem>, bool) {
-        let ways = self.services.iter().map(|(_, ways)| ways);
-        let resolved = crate::resolve::in_turn(state.resolver.as_ref(), ways, turns).await;
+    fn conclude(self, resolved: &BTreeMap<String, Resolved>) -> (Vec<ListedProblem>, bool) {
+        let answered = self.ways().all(|ways| {
+            let targets = ways.records().filter_map(DnsRecord::host);
+            let mut names = ways.domains().map(str::to_owned).chain(targets);
+            names.all(|name| !matches!(resolved.get(&name), Some(Resolved::Unknown)))
+        });
         let services: Vec<_> = self
             .services
             .into_iter()
             .map(|(service, ways)| {
-                let ways = ways.conclude(&service, &resolved);
+                let ways = ways.conclude(&service, resolved);
                 let addresses = zeabur_gaps::trace_diagnoses(&ways, &service);
                 (service, addresses)
             })
             .collect();
         let found = zeabur_gaps::service_problems(&self.project, &services, &self.explained);
-        let mut answers = resolved.values();
-        let answered = answers.all(|answer| !matches!(answer, Resolved::Unknown));
         (found, answered)
     }
 }
@@ -247,7 +253,8 @@ pub(crate) async fn project(
     let mut causes = around.causes();
     let checked = Checked::of(&read, &issued, &around.entrances, &mut causes);
     drop(read);
-    let (own, answered) = checked.resolve(&state, &crate::resolve::turns()).await;
+    let resolved = crate::resolve::ways(state.resolver.as_ref(), checked.ways()).await;
+    let (own, answered) = checked.conclude(&resolved);
     let mut items = causes.finish();
     items.retain(|p| !p.services.is_empty());
     items.extend(own);
@@ -305,8 +312,9 @@ pub(crate) async fn cluster(
 }
 
 /// What is wrong with the components, the nodes and the services of every project among
-/// `namespaces`, and the projects that were not checked in full. The objects of a
-/// project are dropped as soon as they are checked, before its domains are looked up.
+/// `namespaces`, and the projects that were not checked in full. The objects of a project are
+/// dropped as soon as they are checked. The domains of all projects are looked up together, so a
+/// name that they share takes the time of one lookup.
 async fn of_everything(
     state: &AppState,
     cluster: &Arc<dyn Cluster>,
@@ -317,56 +325,48 @@ async fn of_everything(
     let mut causes = around.causes();
     let names: Vec<String> = project_names(namespaces).collect();
     let (mut unread, mut partly) = (BTreeSet::new(), BTreeSet::new());
-    let turns = &crate::resolve::turns();
-    let reads = futures_util::stream::iter(names.clone())
+    let mut checked = Vec::new();
+    let mut reads = futures_util::stream::iter(names.clone())
         .map(|name| async move {
-            let read: Result<_, ApiError> = async {
-                let read = state.project_reads.get(cluster, &name, state.clock);
-                let read = read.await?;
-                let issued = issued(cluster.as_ref(), &read).await;
-                Ok((read, issued))
-            }
-            .await;
+            let read = state.project_reads.get(cluster, &name, state.clock).await;
+            let read = match read.map(reduced) {
+                Ok(read) => {
+                    let issued = issued(cluster.as_ref(), &read).await;
+                    Ok((read, issued))
+                }
+                Err(error) => Err(error),
+            };
             (name, read)
         })
         .buffer_unordered(CONCURRENCY);
-    let checked = reads.filter_map(|(name, read)| {
-        std::future::ready(match read {
+    while let Some((name, read)) = reads.next().await {
+        match read {
             Ok((read, (issued, errors))) => {
+                checked.push(Checked::of(&read, &issued, &around.entrances, &mut causes));
                 if hiding(&read).next().is_some() {
-                    unread.insert(name.clone());
-                }
-                let checked = Checked::of(&read, &issued, &around.entrances, &mut causes);
-                Some((name, checked, errors.is_empty()))
-            }
-            Err(error) => {
-                if error.0.kind != Kind::Forbidden {
                     unread.insert(name);
+                } else if !errors.is_empty() {
+                    partly.insert(name);
                 }
-                None
             }
-        })
-    });
-    let mut found = Vec::new();
-    {
-        // A domain without an answer holds up another project only once it has all the turns.
-        let mut resolved = std::pin::pin!(
-            checked
-                .map(|(name, checked, certain)| async move {
-                    let (found, answered) = checked.resolve(state, turns).await;
-                    (name, found, certain && answered)
-                })
-                .buffer_unordered(usize::MAX)
-        );
-        while let Some((name, problems, certain)) = resolved.next().await {
-            found.extend(problems);
-            if !certain {
-                partly.insert(name);
+            Err(error) if error.0.kind == Kind::Forbidden => {}
+            Err(_) => {
+                unread.insert(name);
             }
         }
     }
-    found.extend(causes.finish());
-    partly.retain(|name| !unread.contains(name));
+    drop(reads);
+    let mut found = causes.finish();
+    let ways = checked.iter().flat_map(Checked::ways);
+    let resolved = crate::resolve::ways(state.resolver.as_ref(), ways).await;
+    for project in checked {
+        let name = project.project.clone();
+        let (problems, answered) = project.conclude(&resolved);
+        found.extend(problems);
+        if !answered && !unread.contains(&name) {
+            partly.insert(name);
+        }
+    }
     let of = |set: BTreeSet<String>| names.iter().filter(move |n| set.contains(*n)).cloned();
     Ok((found, of(unread).chain(of(partly)).collect()))
 }

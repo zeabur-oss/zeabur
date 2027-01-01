@@ -431,7 +431,9 @@ fn with_status(mut snapshot: Snapshot, address: &Value) -> Snapshot {
 }
 
 fn names(ways: &Unresolved) -> Vec<String> {
-    ways.names().collect::<BTreeSet<_>>().into_iter().collect()
+    let targets = ways.records().filter_map(DnsRecord::host);
+    let names = ways.domains().map(str::to_owned).chain(targets);
+    names.collect::<BTreeSet<_>>().into_iter().collect()
 }
 
 fn domain_of(traces: &[RouteTrace]) -> &DomainCheck {

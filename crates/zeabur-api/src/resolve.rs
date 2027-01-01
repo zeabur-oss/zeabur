@@ -10,7 +10,6 @@ use futures_util::StreamExt as _;
 use simple_dns::rdata::RData;
 use simple_dns::{CLASS, Name, Packet, PacketFlag, Question, RCODE, ResourceRecord, TYPE};
 use tokio::net::UdpSocket;
-use tokio::sync::Semaphore;
 use tokio::time::Instant;
 pub use zeabur_gaps::Resolved;
 use zeabur_gaps::Unresolved;
@@ -21,11 +20,6 @@ const TIMEOUT: Duration = Duration::from_secs(3);
 
 /// How many names one request looks up at the same time.
 const LOOKUPS: usize = 32;
-
-/// The turns of one request, for each [`in_turn`] it makes.
-pub(crate) fn turns() -> Semaphore {
-    Semaphore::new(LOOKUPS)
-}
 
 /// Looks names up.
 pub trait Resolve: Send + Sync {
@@ -260,49 +254,42 @@ fn can_probe(hosts: Option<&str>, name: &str) -> bool {
     })
 }
 
-/// Looks `names` up, many at a time. One without an answer after twice [`TIMEOUT`] is unknown,
-/// however many there are.
-pub(crate) async fn all(
+/// [`all`] the domains of `ways`, with the records they are compared with.
+pub(crate) fn ways<'a>(
     resolver: &dyn Resolve,
-    names: Vec<String>,
-    records: &[DnsRecord],
-) -> BTreeMap<String, Resolved> {
-    look_up_all(resolver, names, records, &turns()).await
+    ways: impl IntoIterator<Item = &'a Unresolved>,
+) -> impl Future<Output = BTreeMap<String, Resolved>> {
+    let (mut domains, mut records) = (BTreeSet::new(), BTreeSet::new());
+    for ways in ways {
+        domains.extend(ways.domains().map(str::to_owned));
+        records.extend(ways.records().cloned());
+    }
+    all(resolver, domains, records)
 }
 
-/// [`all`] the names of `ways`, with `turns` shared by several of them. The records are those the
-/// domains are compared with.
-pub(crate) async fn in_turn(
+/// Looks up `domains` and the host names of `records`, each once and many at a time. One without
+/// an answer after twice [`TIMEOUT`] is unknown, however many there are.
+pub(crate) async fn all(
     resolver: &dyn Resolve,
-    ways: impl IntoIterator<Item = &Unresolved> + Clone,
-    turns: &Semaphore,
+    domains: BTreeSet<String>,
+    records: BTreeSet<DnsRecord>,
 ) -> BTreeMap<String, Resolved> {
-    let names: BTreeSet<_> = ways
-        .clone()
-        .into_iter()
-        .flat_map(Unresolved::names)
-        .collect();
-    let records: BTreeSet<_> = ways
-        .into_iter()
-        .flat_map(Unresolved::records)
-        .cloned()
-        .collect();
-    let records: Vec<_> = records.into_iter().collect();
-    look_up_all(resolver, names.into_iter().collect(), &records, turns).await
+    let has_alias = records.iter().any(|r| r.kind.eq_ignore_ascii_case("CNAME"));
+    let server = if resolver.system_dns() && has_alias {
+        nameserver().await
+    } else {
+        None
+    };
+    let targets = records.iter().filter_map(DnsRecord::host).collect();
+    look_up_all(resolver, &domains, targets, server).await
 }
 
 async fn look_up_all(
     resolver: &dyn Resolve,
-    names: Vec<String>,
-    records: &[DnsRecord],
-    turns: &Semaphore,
+    domains: &BTreeSet<String>,
+    targets: BTreeSet<String>,
+    server: Option<SocketAddr>,
 ) -> BTreeMap<String, Resolved> {
-    let server =
-        if resolver.system_dns() && records.iter().any(|r| r.kind.eq_ignore_ascii_case("CNAME")) {
-            nameserver().await
-        } else {
-            None
-        };
     // Read once per batch, so changes take effect on the next recheck.
     let hosts = if server.is_some() {
         tokio::fs::read_to_string("/etc/hosts").await.ok()
@@ -310,13 +297,15 @@ async fn look_up_all(
         None
     };
     let hosts = hosts.as_deref();
+    let mut names = targets;
+    names.extend(domains.iter().cloned());
     let deadline = Instant::now() + 2 * TIMEOUT;
     futures_util::stream::iter(names)
         .map(|name| async move {
-            let answer = async {
-                let _turn = turns.acquire().await;
-                look_up(resolver, &name, records, server, hosts).await
-            };
+            // Configured targets supply comparison IPs. We only need the
+            // alias path of the domain being checked, not the target's path.
+            let server = server.filter(|_| domains.contains(&name) && can_probe(hosts, &name));
+            let answer = look_up(resolver, &name, server);
             let answer = tokio::time::timeout_at(deadline, answer).await;
             (name, answer.unwrap_or(Resolved::Unknown))
         })
@@ -326,28 +315,10 @@ async fn look_up_all(
 }
 
 /// Keep the system lookup as the source of addresses and errors. Only fetch
-/// alias evidence for clusters with a configured CNAME, within the same deadline.
-async fn look_up(
-    resolver: &dyn Resolve,
-    name: &str,
-    records: &[DnsRecord],
-    server: Option<SocketAddr>,
-    hosts: Option<&str>,
-) -> Resolved {
+/// alias evidence from `server`, within the same deadline.
+async fn look_up(resolver: &dyn Resolve, name: &str, server: Option<SocketAddr>) -> Resolved {
     let evidence = async {
         let server = server?;
-        if !can_probe(hosts, name) {
-            return None;
-        }
-        // Configured targets supply comparison IPs. We only need the
-        // alias path of the domain being checked, not the target's path.
-        if records
-            .iter()
-            .filter_map(DnsRecord::host)
-            .any(|host| host == *name)
-        {
-            return None;
-        }
         // RFC 3596 §2.3 defines AAAA queries independently of A.
         // Zeabur tries IPv4 first, then IPv6 for IPv6-only chains.
         // Both share one local time budget (RFC 1034 §5.3.3 bounds
@@ -400,7 +371,7 @@ mod tests {
     async fn many_names_without_an_answer_take_no_longer_than_one() {
         let started = Instant::now();
         let names = (0..10 * LOOKUPS).map(|n| format!("{n}.example.test"));
-        let answers = all(&Silent, names.collect(), &[]).await;
+        let answers = all(&Silent, names.collect(), BTreeSet::new()).await;
         assert!(answers.values().all(|a| *a == Resolved::Unknown));
         assert!(answers.contains_key("0.example.test"));
         assert_eq!(started.elapsed(), 2 * TIMEOUT);
@@ -441,6 +412,41 @@ mod tests {
             }
         });
         address
+    }
+
+    /// RFC 1034 §3.6.2: the owner of a CNAME is an alias. It stays one when another domain points
+    /// to it.
+    #[tokio::test]
+    async fn a_domain_that_another_domain_points_to_keeps_its_aliases() {
+        use simple_dns::rdata::{A, CNAME};
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let server = socket.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut buf = [0; 512];
+            while let Ok((len, from)) = socket.recv_from(&mut buf).await {
+                let mut reply = Packet::parse(&buf[..len]).unwrap().into_reply();
+                let asked = reply.questions[0].qname.clone();
+                let edge = Name::new("lb.example.test").unwrap();
+                let alias = RData::CNAME(CNAME(edge.clone()));
+                let address = RData::A(A { address: 1 });
+                reply.answers = vec![
+                    ResourceRecord::new(asked, CLASS::IN, 60, alias),
+                    ResourceRecord::new(edge, CLASS::IN, 60, address),
+                ];
+                let bytes = reply.build_bytes_vec().unwrap();
+                socket.send_to(&bytes, from).await.unwrap();
+            }
+        });
+        let names = |names: &[&str]| names.iter().map(|&n| n.to_owned()).collect();
+        let address = |name: &str| (name.to_owned(), vec!["192.0.2.1".to_owned()]);
+        let (both, target) = ("both.example.test", "target.example.test");
+        let fixed = Fixed(BTreeMap::from([address(both), address(target)]));
+        let domains = names(&[both]);
+        let answers = look_up_all(&fixed, &domains, names(&[both, target]), Some(server)).await;
+        assert!(
+            matches!(&answers[both], Resolved::Aliased { aliases, .. } if aliases == &["lb.example.test"])
+        );
+        assert!(matches!(&answers[target], Resolved::Addresses(_)));
     }
 
     #[tokio::test]

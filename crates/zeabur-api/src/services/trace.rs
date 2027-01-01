@@ -243,8 +243,7 @@ pub(crate) async fn of_service(
     };
     let input = input(read, &entrances, &issued);
     let ways = zeabur_gaps::trace(&input, service);
-    let turns = crate::resolve::turns();
-    let resolved = crate::resolve::in_turn(state.resolver.as_ref(), [&ways], &turns).await;
+    let resolved = crate::resolve::ways(state.resolver.as_ref(), [&ways]).await;
     let traces = ways.conclude(service, &resolved);
     let of_domains = |d: &Diagnosis| {
         let mut domains = traces.iter().filter(|t| t.kind == AddressKind::Domain);
