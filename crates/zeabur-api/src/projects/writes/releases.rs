@@ -2,13 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use zeabur_kube::k8s_openapi::api::apps::v1::{ControllerRevision, ReplicaSet};
-use zeabur_kube::{Cluster, ClusterExt as _};
+use zeabur_graph::Workload;
+use zeabur_kube::Cluster;
+use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_model::WorkloadRef;
-use zeabur_plan::releases::History;
 use zeabur_plan::{Change, PlanRequest, Release};
 
-use crate::error::{ApiError, list_read, read_problem};
+use crate::error::{ApiError, read_problem};
+use crate::timeline::read_history;
 
 /// The releases of the workloads `request` rolls back.
 pub(super) async fn releases_to_roll_back(
@@ -29,44 +30,31 @@ pub(super) async fn releases_to_roll_back(
         })
         .collect();
     let mut out = BTreeMap::new();
-    if wanted.is_empty() {
-        return Ok(out);
-    }
-    let history = read_history(cluster, project).await?;
     for workload in wanted {
         if let Some(found) = zeabur_graph::workloads(snapshot)
             .into_iter()
             .find(|w| w.kind() == workload.kind && w.name() == workload.name)
         {
-            out.insert(workload.clone(), history.of(found, &snapshot.pods)?);
+            let releases = releases_of(cluster, project, found, &snapshot.pods).await?;
+            out.insert(workload.clone(), releases);
         }
     }
     Ok(out)
 }
 
-/// Reads a namespace's `ReplicaSets` and `ControllerRevisions`.
-pub(crate) async fn read_history(
+/// The releases of `workload`, newest first; refused when the person may not read them.
+pub(crate) async fn releases_of(
     cluster: &dyn Cluster,
     project: &str,
-) -> Result<History, ApiError> {
-    let (replica_sets, revisions) = futures_util::join!(
-        cluster.list::<ReplicaSet>(Some(project)),
-        cluster.list::<ControllerRevision>(Some(project))
-    );
-    Ok(History::new(
-        replica_sets.map_err(|e| {
-            read_problem(
-                e,
-                "the ReplicaSets",
-                list_read("apps", "replicasets", Some(project)),
-            )
-        })?,
-        revisions.map_err(|e| {
-            read_problem(
-                e,
-                "the ControllerRevisions",
-                list_read("apps", "controllerrevisions", Some(project)),
-            )
-        })?,
-    ))
+    workload: Workload<'_>,
+    pods: &[Pod],
+) -> Result<Vec<Release>, ApiError> {
+    let history = read_history(cluster, project, workload)
+        .await
+        .map_err(|unread| {
+            let (error, kind) = *unread;
+            let what = format!("the {}s", kind.kind);
+            read_problem(error, &what, kind.listed_in(Some(project)))
+        })?;
+    Ok(history.of(workload, pods)?)
 }

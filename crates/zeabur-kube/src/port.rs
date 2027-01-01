@@ -23,7 +23,7 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, OwnerReference};
 #[expect(
     clippy::disallowed_types,
     reason = "the cluster port carries objects of any kind as on the wire"
@@ -409,13 +409,12 @@ pub trait Cluster: Send + Sync {
         namespace: Option<&'a str>,
     ) -> Answer<'a, RawList>;
 
-    /// As [`Self::list_raw`], with a server-side selector for `key=value`.
-    fn list_raw_labelled<'a>(
+    /// As [`Self::list_raw`], only the objects `selector` matches, chosen by kube-apiserver.
+    fn list_raw_selected<'a>(
         &'a self,
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
-        key: &'a str,
-        value: &'a str,
+        selector: &'a LabelSelector,
     ) -> Answer<'a, RawList>;
 
     /// Only the metadata of the objects of a built-in kind in `namespace` (every namespace when
@@ -544,6 +543,23 @@ pub trait ClusterExt: Cluster {
     {
         let resource = ResourceRef::of::<K>();
         async move { self.list_raw(&resource, namespace).await?.typed() }
+    }
+
+    /// As [`ClusterExt::list`], only the objects `selector` matches, chosen by kube-apiserver.
+    fn list_selected<K>(
+        &self,
+        namespace: Option<&str>,
+        selector: &LabelSelector,
+    ) -> impl Future<Output = Result<Vec<K>, ClusterError>> + Send
+    where
+        K: k8s_openapi::Resource + DeserializeOwned,
+    {
+        let resource = ResourceRef::of::<K>();
+        async move {
+            self.list_raw_selected(&resource, namespace, selector)
+                .await?
+                .typed()
+        }
     }
 
     /// The objects of a built-in kind as [`DynamicObject`]s, as [`Cluster::list_raw`] reads them.

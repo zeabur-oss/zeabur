@@ -71,7 +71,7 @@ use zeabur_plan::terminal::{self as plans, TOOLS_CONTAINER, TOOLS_PROJECT_ANNOTA
 
 use crate::access::{Handoff, OwnAccess, OwnAccessError};
 use crate::cluster::{require_admin, server_terminal};
-use crate::error::{ApiError, Problems, read_problem, review_refusal};
+use crate::error::{ApiError, Problems, read_problem};
 use crate::extract::{Json, Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Person};
 use crate::pods::exec::{self, ServerFrame, Terminal};
@@ -126,19 +126,8 @@ impl Scope {
     pub(crate) async fn allowed(&self, cluster: &dyn Cluster) -> Result<(), ApiError> {
         match self {
             Self::Project(project) => {
-                let right = exec_in(project);
-                match cluster.review_access(&right).await {
-                    Ok(true) => Ok(()),
-                    Ok(false) => Err(exec::exec_refusal(review_refusal(
-                        &format!("a kubectl terminal for project {project}"),
-                        right,
-                    ))),
-                    Err(error) => Err(read_problem(
-                        error,
-                        "whether you may run commands in the project's pods",
-                        right,
-                    )),
-                }
+                let what = format!("a kubectl terminal for project {project}");
+                exec::review_exec(cluster, exec_in(project), &what).await
             }
             Self::Cluster => {
                 require_admin(cluster, "a kubectl terminal for the cluster", CLUSTER_ADMIN).await

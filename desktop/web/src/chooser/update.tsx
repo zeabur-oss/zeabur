@@ -142,7 +142,12 @@ export function UpdateDialog() {
               <Button variant="ghost" size="sm" disabled={installing} onClick={close}>
                 {t("desktop.update.later")}
               </Button>
-              <Button size="sm" loading={installing} disabled={installing} onClick={install}>
+              <Button
+                size="sm"
+                loading={installing}
+                disabled={installing}
+                onClick={() => void install()}
+              >
                 {installFailed ? t("desktop.update.retry") : t("desktop.update.install")}
               </Button>
             </>

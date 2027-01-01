@@ -17,6 +17,7 @@ mod tests {
         json!({
             "metadata": {"name": format!("web-{n}abcd"), "namespace": "shop",
                 "uid": format!("web-{n}abcd-uid"), "creationTimestamp": created,
+                "labels": {"app": "web"},
                 "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "web",
                     "uid": "u", "controller": true}],
                 "annotations": {"deployment.kubernetes.io/revision": n.to_string()}},

@@ -189,6 +189,7 @@ mod tests {
         let release = |n: u32| -> ReplicaSet {
             serde_json::from_value(json!({
                 "metadata": {"name": format!("projected-{n}abcd"), "namespace": "shop",
+                    "labels": {"app": "projected"},
                     "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
                         "name": "projected", "uid": "u", "controller": true}],
                     "annotations": {"deployment.kubernetes.io/revision": n.to_string()}},

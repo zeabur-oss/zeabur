@@ -1,14 +1,11 @@
 //! The random ID of a local run (`zeaburctl ui`, Zeabur Desktop), kept in a file.
 
 use std::ffi::OsString;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _, Seek as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::event::InstallationId;
 
-/// Counts the files that wait to be linked into place.
-static TEMP: AtomicU32 = AtomicU32::new(0);
 /// The file in the configuration directory.
 const FILE: &str = "local-id";
 /// The directory of Zeabur in the platform's configuration directory.
@@ -89,7 +86,9 @@ impl LocalId {
     /// The ID if it exists. Nothing is made.
     #[must_use]
     pub fn peek(&self) -> Option<InstallationId> {
-        self.read().ok().flatten()
+        read(&mut std::fs::File::open(&self.path).ok()?)
+            .ok()
+            .flatten()
     }
 
     /// The ID; made and kept first when there is none. The file is read each time, so a
@@ -99,7 +98,7 @@ impl LocalId {
     ///
     /// When the file cannot be read or written, or there is no random number.
     pub fn get(&self) -> io::Result<InstallationId> {
-        self.read()?.map_or_else(|| self.make(), Ok)
+        self.peek().map_or_else(|| self.make(), Ok)
     }
 
     /// Deletes the file. No file is not an error.
@@ -114,46 +113,31 @@ impl LocalId {
         }
     }
 
-    /// The ID in the file; `None` when there is none or it is not an ID.
-    fn read(&self) -> io::Result<Option<InstallationId>> {
-        let mut text = String::new();
-        match std::fs::File::open(&self.path) {
-            Ok(file) => file.take(128).read_to_string(&mut text)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        Ok(InstallationId::parse(&text))
-    }
-
-    /// Writes the ID to a file of its own, then links it into place, so a file that exists is
-    /// always complete and a valid one made by another run is never replaced.
+    /// Keeps a new ID, unless another run has kept one: the file is locked from the read to the
+    /// write, so runs that start together take the same one.
     fn make(&self) -> io::Result<InstallationId> {
         let bytes = (self.random)().ok_or_else(|| io::Error::other("no random number"))?;
-        let id = InstallationId::from_random(bytes);
         if let Some(directory) = self.path.parent() {
             create_private_dir(directory)?;
         }
-        let temp = self.path.with_extension(format!(
-            "{}.{}.tmp",
-            std::process::id(),
-            TEMP.fetch_add(1, Ordering::Relaxed)
-        ));
-        let linked = self.link(&temp, id);
-        drop(std::fs::remove_file(&temp));
-        linked
-    }
-
-    fn link(&self, temp: &Path, id: InstallationId) -> io::Result<InstallationId> {
-        writeln!(private_file().open(temp)?, "{}", id.as_str())?;
-        match std::fs::hard_link(temp, &self.path) {
-            Ok(()) => Ok(id),
-            // Another run made it first: take theirs. A file that is not an ID is replaced.
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => self
-                .read()?
-                .map_or_else(|| std::fs::rename(temp, &self.path).map(|()| id), Ok),
-            Err(error) => Err(error),
+        let mut file = private_file().open(&self.path)?;
+        file.lock()?;
+        if let Some(id) = read(&mut file)? {
+            return Ok(id);
         }
+        let id = InstallationId::from_random(bytes);
+        file.set_len(0)?;
+        file.rewind()?;
+        writeln!(file, "{}", id.as_str())?;
+        Ok(id)
     }
+}
+
+/// The ID in `file`; `None` when it is not an ID.
+fn read(file: &mut std::fs::File) -> io::Result<Option<InstallationId>> {
+    let mut bytes = Vec::new();
+    file.take(128).read_to_end(&mut bytes)?;
+    Ok(InstallationId::parse(&String::from_utf8_lossy(&bytes)))
 }
 
 fn create_private_dir(directory: &Path) -> io::Result<()> {
@@ -164,10 +148,10 @@ fn create_private_dir(directory: &Path) -> io::Result<()> {
     builder.create(directory)
 }
 
-/// A new file only the owner may read. Windows keeps a file in `%APPDATA%` to its owner already.
+/// A file only the owner may read. Windows keeps a file in `%APPDATA%` to its owner already.
 fn private_file() -> std::fs::OpenOptions {
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
+    options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options
@@ -175,6 +159,8 @@ fn private_file() -> std::fs::OpenOptions {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
     use super::*;
 
     #[expect(clippy::unnecessary_wraps, reason = "the signature of `Random`")]
@@ -296,32 +282,35 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// Each round races again: one is not enough to meet every order of the runs.
     #[test]
-    #[expect(
-        clippy::needless_collect,
-        reason = "every thread starts before the first join"
-    )]
     fn runs_that_start_together_keep_one_id() {
-        let root = tempdir();
-        let ids: Vec<_> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..8_u8)
-                .map(|n| {
-                    let root = &root;
-                    scope.spawn(move || {
-                        let random: Random = if n % 2 == 0 {
-                            || Some([1; 16])
-                        } else {
-                            || Some([2; 16])
-                        };
-                        LocalId::new(root, random).get().unwrap()
-                    })
-                })
-                .collect();
-            handles.into_iter().map(|h| h.join().unwrap()).collect()
-        });
-        assert!(ids.iter().all(|id| *id == ids[0]));
-        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
-        std::fs::remove_dir_all(root).unwrap();
+        for round in 0..200 {
+            let root = tempdir();
+            if round % 2 == 0 {
+                std::fs::write(root.join(FILE), "not an id").unwrap();
+            }
+            let start = std::sync::Barrier::new(4);
+            let run = &|random: Random| {
+                let local = LocalId::new(&root, random);
+                start.wait();
+                local.get().unwrap()
+            };
+            let randoms: [Random; 4] = [
+                || Some([1; 16]),
+                || Some([2; 16]),
+                || Some([3; 16]),
+                || Some([4; 16]),
+            ];
+            let ids = std::thread::scope(|scope| {
+                randoms
+                    .map(|random| scope.spawn(move || run(random)))
+                    .map(|run| run.join().unwrap())
+            });
+            let kept = LocalId::new(&root, random).peek().unwrap();
+            assert!(ids.iter().all(|id| *id == kept), "{round}: {ids:?}");
+            std::fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

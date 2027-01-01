@@ -20,8 +20,11 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Status as MetaStatus};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{
+    LabelSelector, ObjectMeta, Status as MetaStatus,
+};
 use kube::api::{Api, AttachParams, DynamicObject, ListParams, LogParams, PostParams};
+use kube::core::Selector;
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
@@ -975,16 +978,17 @@ impl Cluster for UserClient {
         })
     }
 
-    fn list_raw_labelled<'a>(
+    fn list_raw_selected<'a>(
         &'a self,
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
-        key: &'a str,
-        value: &'a str,
+        selector: &'a LabelSelector,
     ) -> Answer<'a, RawList> {
         bounded(self.deadline, async move {
             names::optional_namespace(namespace)?;
-            let params = ListParams::default().labels(&format!("{key}={value}"));
+            let selector = Selector::try_from(selector.clone())
+                .map_err(|e| ClusterError::Decode(e.to_string()))?;
+            let params = ListParams::default().labels_from(&selector);
             objects::list_raw(self.kube(), resource, namespace, &params).await
         })
     }

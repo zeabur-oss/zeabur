@@ -20,7 +20,7 @@ use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::storage::v1::StorageClass;
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 #[expect(
     clippy::disallowed_types,
     reason = "the cluster port carries objects of any kind as on the wire"
@@ -30,6 +30,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
+use zeabur_model::adapters::selector;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::{Table, TableColumnDefinition};
 
@@ -1822,21 +1823,17 @@ impl Cluster for MemoryCluster {
         })
     }
 
-    fn list_raw_labelled<'a>(
+    fn list_raw_selected<'a>(
         &'a self,
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
-        key: &'a str,
-        value: &'a str,
+        selector: &'a LabelSelector,
     ) -> Answer<'a, RawList> {
         Box::pin(async move {
             let mut items = self.list_raw(resource, namespace).await?.objects()?;
             items.retain(|o| {
-                o.metadata
-                    .labels
-                    .as_ref()
-                    .and_then(|l| l.get(key))
-                    .is_some_and(|v| v == value)
+                let labels = o.metadata.labels.as_ref();
+                selector::matches(selector, labels.unwrap_or(&BTreeMap::new()))
             });
             RawList::of(resource, &items)
         })
@@ -1850,8 +1847,12 @@ impl Cluster for MemoryCluster {
         value: &'a str,
     ) -> Answer<'a, Vec<ObjectMeta>> {
         Box::pin(async move {
+            let selector = LabelSelector {
+                match_labels: Some(BTreeMap::from([(key.to_owned(), value.to_owned())])),
+                match_expressions: None,
+            };
             Ok(self
-                .list_raw_labelled(resource, namespace, key, value)
+                .list_raw_selected(resource, namespace, &selector)
                 .await?
                 .objects()?
                 .into_iter()
