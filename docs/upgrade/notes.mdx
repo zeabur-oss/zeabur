@@ -29,7 +29,7 @@ If the cluster has neither Zeabur Builder nor Velero, no template was deployed w
 
 | Your cluster | What to do |
 | --- | --- |
-| Administrators can sign in with **Security keys only** | [Download the scripts](#run-the-upgrade-scripts), then run `bash v0.4/0001-admin-sign-in.sh apply`. It keeps the sign-in setting for administrators |
+| The sign-in setting for administrators is **Security keys only** | [Download the scripts](#run-the-upgrade-scripts), then run `bash v0.4/0001-admin-sign-in.sh apply`. It keeps the sign-in setting for administrators |
 | The panel reads from a private host that isn't in its startup settings, such as a registry or the S3 storage of your backups | Add its host and port to [`allowedPrivateHosts`](../install/existing-cluster.mdx#allow-private-hosts-for-the-panel) or `ZEABUR_ALLOWED_PRIVATE_HOSTS` |
 | `proxy.*` is set in your Helm values | Add `--set proxy=null` to the upgrade command. If `proxy.logs.url` pointed to your own VictoriaLogs, set `logsStore.service` in the form `namespace/name:port` |
 | It reads your own copy of Zeabur Catalog | [Put the new files in place and change the address](catalog-v4.mdx#your-own-catalog) in the upgrade command |
@@ -38,20 +38,7 @@ If the cluster has neither Zeabur Builder nor Velero, no template was deployed w
 
 ### Run the upgrade scripts
 
-The scripts need `bash`, `kubectl`, `helm`, `jq` and cluster administrator rights. Download them:
-
-```sh
-curl -fsSL https://github.com/zeabur-oss/zeabur/archive/refs/tags/v0.4.0.tar.gz |
-  tar -xz --strip-components=3 zeabur-0.4.0/scripts/upgrade/v0.4
-```
-
-After you upgrade Zeabur OSS and before you update the components, run them all:
-
-```sh
-for script in v0.4/0*.sh; do bash "$script" apply; done
-```
-
-Each script asks before it changes something, or says `nothing to do`. If one stops, correct what it names and run the command again. To see what the scripts would change, leave out `apply`.
+The scripts need `bash`, `kubectl`, `helm`, `jq` and cluster administrator rights.
 
 On a server you set up with [Zeatend](../install/one-command.mdx), first open a root shell. On K3s:
 
@@ -66,6 +53,21 @@ On RKE2:
 sudo -i
 export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/bin"
 ```
+
+Download the scripts:
+
+```sh
+curl -fsSL https://github.com/zeabur-oss/zeabur/archive/refs/tags/v0.4.0.tar.gz |
+  tar -xz --strip-components=3 zeabur-0.4.0/scripts/upgrade/v0.4
+```
+
+After you upgrade Zeabur OSS and before you update the components, run them all:
+
+```sh
+for script in v0.4/0*.sh; do bash "$script" apply; done
+```
+
+Each script asks before it changes something, or says `nothing to do`. If one stops, correct what it names and run the command again. To see what the scripts would change, leave out `apply`.
 
 | Script | What it does |
 | --- | --- |

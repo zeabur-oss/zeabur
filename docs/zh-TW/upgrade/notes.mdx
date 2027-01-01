@@ -38,20 +38,7 @@ description: 每一版不相容的變更，以及升級前要先做的事。一�
 
 ### 執行升級腳本
 
-腳本需要 `bash`、`kubectl`、`helm`、`jq` 和叢集管理員的權限。先下載腳本：
-
-```sh
-curl -fsSL https://github.com/zeabur-oss/zeabur/archive/refs/tags/v0.4.0.tar.gz |
-  tar -xz --strip-components=3 zeabur-0.4.0/scripts/upgrade/v0.4
-```
-
-升級 Zeabur 開源版之後、更新元件之前，執行全部腳本：
-
-```sh
-for script in v0.4/0*.sh; do bash "$script" apply; done
-```
-
-每支腳本都會先問過你再更改，不需要處理時會印出 `nothing to do`。如果有腳本停下來，照訊息改好，再執行一次同樣的指令。想先看會改什麼，拿掉 `apply` 就好。
+腳本需要 `bash`、`kubectl`、`helm`、`jq` 和叢集管理員的權限。
 
 如果伺服器是用 [Zeatend](../install/one-command.mdx) 設定的，請先切換到 root。K3s：
 
@@ -66,6 +53,21 @@ RKE2：
 sudo -i
 export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/bin"
 ```
+
+下載腳本：
+
+```sh
+curl -fsSL https://github.com/zeabur-oss/zeabur/archive/refs/tags/v0.4.0.tar.gz |
+  tar -xz --strip-components=3 zeabur-0.4.0/scripts/upgrade/v0.4
+```
+
+升級 Zeabur 開源版之後、更新元件之前，執行全部腳本：
+
+```sh
+for script in v0.4/0*.sh; do bash "$script" apply; done
+```
+
+每支腳本都會先問過你再更改，不需要處理時會印出 `nothing to do`。如果有腳本停下來，照訊息改好，再執行一次同樣的指令。想先看會改什麼，拿掉 `apply` 就好。
 
 | 腳本 | 做什麼 |
 | --- | --- |
