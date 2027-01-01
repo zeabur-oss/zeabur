@@ -245,6 +245,21 @@ mod tests {
         assert_eq!(close_code(&mut socket).await.0, CloseCode::Normal);
     }
 
+    /// The review that did not answer is no refusal, and nothing runs without its answer.
+    #[tokio::test]
+    async fn no_terminal_opens_while_the_right_to_it_is_unknown() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.failed_reviews.insert("shop".to_owned());
+        });
+        let mut socket = connect(app(&cluster), "").await;
+        let error = frame(&mut socket).await;
+        assert_eq!(error["problem"]["kind"], "unavailable", "{error}");
+        assert_eq!(error["problem"]["denied"], Value::Null);
+        assert_eq!(cluster.inspect(|s| s.execs.clone()), Some(Vec::new()));
+        assert_eq!(close_code(&mut socket).await.0, CloseCode::Normal);
+    }
+
     #[tokio::test]
     async fn a_terminal_is_reported_when_it_is_ready_and_a_refused_one_is_not() {
         let cluster = cluster();

@@ -10,7 +10,7 @@ export interface Available {
 }
 
 /** `Failure` in desktop/src/update.rs. */
-export type Failure = "notConfigured" | "failed"
+export type Failure = "notConfigured" | "failed" | "changed"
 
 /** The answer of the last check the person asked for. */
 export type Check =
@@ -18,7 +18,7 @@ export type Check =
   | { kind: "checking" }
   | { kind: "latest" }
   | { kind: "found" }
-  | { kind: "failed"; reason: Failure }
+  | { kind: "failed"; reason: Exclude<Failure, "changed"> }
 
 export interface UpdateState {
   /** This build's version; null until the app answers. */
@@ -51,7 +51,7 @@ const api = {
   takeCheckRequest: () => invoke<boolean>("take_check_request"),
   found: () => invoke<Available | null>("found_update"),
   check: () => invoke<Available | null>("check_update"),
-  install: () => invoke<void>("install_update"),
+  install: (version: string) => invoke<void>("install_update", { version }),
   openReleases: () => invoke<void>("open_releases"),
 }
 
@@ -90,21 +90,35 @@ export function close() {
   if (!state.installing) set({ open: false })
 }
 
-export function install() {
+/** Installs the version the dialog shows. When it is no longer the one found, the dialog shows that
+ * one and waits for the person again. */
+export async function install() {
+  const { update } = state
+  if (!update) return
   set({ installing: true, installFailed: false })
-  api.install().catch(() => set({ installing: false, installFailed: true }))
+  try {
+    await api.install(update.version)
+  } catch (error) {
+    if (error !== "changed") {
+      set({ installing: false, installFailed: true })
+      return
+    }
+    const found = await api.found()
+    set({ installing: false, update: found, open: found !== null })
+  }
 }
 
 export const openReleases = api.openReleases
 
 /** Quiet on start: desktop/src/update.rs tells the chooser what it found. */
 function start() {
-  const found = (update: Available) => {
-    if (state.check.kind === "idle") set({ update })
+  const offer = async () => {
+    const update = await api.found()
+    if (update) set({ update })
   }
   void getVersion().then((version) => set({ version }))
-  void api.found().then((update) => update && found(update))
-  const offFound = listen<Available>("update-available", (event) => found(event.payload))
+  void offer()
+  const offFound = listen("update-available", () => void offer())
   const checkIfAsked = async () => {
     if (await api.takeCheckRequest()) await check()
   }

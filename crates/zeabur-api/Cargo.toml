@@ -33,7 +33,7 @@ bytes.workspace = true
 # Reads a Velero backup's list of objects and its archive (`cluster::backup_download`).
 flate2.workspace = true
 form_urlencoded.workspace = true
-futures-util.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
 simple-dns.workspace = true
 hex.workspace = true
 http-body.workspace = true

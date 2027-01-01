@@ -4,13 +4,16 @@
 //! (`pods/portforward`), as `kubectl port-forward` does: to a ready pod of the Service, at the
 //! pod's port for the Service port.
 
+use std::collections::BTreeMap;
+
 use k8s_openapi::api::core::v1::Service;
 use k8s_openapi::api::discovery::v1::EndpointSlice;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_core::problem::Denied;
 
 use crate::objects::ResourceRef;
-use crate::port::{Cluster, ClusterError};
+use crate::port::{Cluster, ClusterError, ClusterExt as _};
 
 /// A port of a pod, which a port-forward connects to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,15 +108,16 @@ pub async fn ready_pod(
     } else {
         NoPod::NotTcp(port)
     })?;
+    let of_service = LabelSelector {
+        match_labels: Some(BTreeMap::from([(
+            "kubernetes.io/service-name".to_owned(),
+            name.to_owned(),
+        )])),
+        match_expressions: None,
+    };
     let slices = cluster
-        .list_raw_labelled(
-            &ResourceRef::of::<EndpointSlice>(),
-            Some(namespace),
-            "kubernetes.io/service-name",
-            name,
-        )
+        .list_selected::<EndpointSlice>(Some(namespace), &of_service)
         .await
-        .and_then(|list| list.typed::<EndpointSlice>())
         .map_err(NoPod::Slices)?;
     slices
         .into_iter()

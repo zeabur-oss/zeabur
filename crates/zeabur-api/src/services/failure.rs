@@ -467,7 +467,7 @@ pub(crate) async fn of_service(
         .ok_or_else(|| not_found(project, kind.as_str(), name))?;
     let mut errors = read.document.errors.clone();
     let refused = errors.len();
-    let history = history(cluster, project, &mut errors).await?;
+    let history = history(cluster, project, workload, &mut errors).await?;
     let sources = Sources::new(&read.snapshot, &read.events, &history);
     let entries = of_workload(&sources, workload, &mut errors)?;
     let configuration = last_writes(&read_by(service), &read.snapshot);

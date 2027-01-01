@@ -328,7 +328,7 @@ pub(crate) async fn rollout(
         .find(|s| s.workload.kind == workload_kind && s.workload.name == name)
         .ok_or_else(|| not_found(&project, workload_kind.as_str(), &name))?;
     let mut unreadable = read.document.errors.clone();
-    let releases = history(cluster, &project, &mut unreadable)
+    let releases = history(cluster, &project, workload, &mut unreadable)
         .await?
         .of(workload, &read.snapshot.pods)?;
     let me = workload.reference();

@@ -38,7 +38,7 @@ use crate::json::{ReadError, list_at, meta_of, read_at};
 use crate::release_changes::{self, Difference};
 
 /// A namespace's `ReplicaSets` and `ControllerRevisions`, read once.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct History {
     replica_sets: Vec<ReplicaSet>,
     revisions: Vec<ControllerRevision>,

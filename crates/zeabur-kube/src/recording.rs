@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use k8s_openapi::api::core::v1::{Namespace, Pod};
 use k8s_openapi::api::events::v1::Event;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 #[expect(
     clippy::disallowed_types,
     reason = "the cluster port carries objects of any kind as on the wire"
@@ -370,16 +370,14 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.list_raw(resource, namespace)
     }
 
-    fn list_raw_labelled<'a>(
+    fn list_raw_selected<'a>(
         &'a self,
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
-        key: &'a str,
-        value: &'a str,
+        selector: &'a LabelSelector,
     ) -> Answer<'a, RawList> {
-        self.note(scoped("list_raw_labelled", resource, namespace));
-        self.inner
-            .list_raw_labelled(resource, namespace, key, value)
+        self.note(scoped("list_raw_selected", resource, namespace));
+        self.inner.list_raw_selected(resource, namespace, selector)
     }
 
     fn list_labelled<'a>(

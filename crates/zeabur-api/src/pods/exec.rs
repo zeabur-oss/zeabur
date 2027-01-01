@@ -65,6 +65,7 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use axum::extract::{FromRef, FromRequestParts, RawQuery};
 use axum::http::request::Parts;
 use axum::response::Response;
+use futures_util::{Sink, SinkExt as _, StreamExt as _};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use utoipa::ToSchema;
@@ -90,6 +91,9 @@ const MAX_PENDING_INPUT: usize = 256 * 1024;
 
 /// How long the output may take to end after the process has exited.
 const DRAIN: Duration = Duration::from_secs(2);
+
+/// How long the browser may take to accept the close message.
+const CLOSING: Duration = Duration::from_secs(1);
 
 /// The close code after [`IDLE`], and of an upload whose browser sends nothing more.
 pub const CLOSE_IDLE: u16 = 4001;
@@ -301,7 +305,7 @@ async fn open(
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
     let container = pick_container(&object, pod, query.container)?;
     let what = format!("a terminal in pod {pod}");
-    review_exec(cluster, project, pod, &what).await?;
+    review_exec(cluster, exec_right(project, pod), &what).await?;
     let request = ExecRequest {
         container: container.clone(),
         command: query.command,
@@ -313,19 +317,23 @@ async fn open(
     Ok((container, session))
 }
 
-/// Refuses `what` to a person who may not `create` on `pods/exec`, which kube-apiserver does not
-/// ask of every WebSocket (see the module documentation).
+/// Refuses `what` unless kube-apiserver says that the person has `right`, a `create` on
+/// `pods/exec`, which it does not ask of every WebSocket (see the module documentation). When it
+/// does not answer, the problem says that and not that the person lacks the right.
 pub(crate) async fn review_exec(
     cluster: &dyn Cluster,
-    project: &str,
-    pod: &str,
+    right: Denied,
     what: &str,
 ) -> Result<(), ApiError> {
-    let right = exec_right(project, pod);
-    if matches!(cluster.review_access(&right).await, Ok(false)) {
-        return Err(exec_refusal(review_refusal(what, right)));
+    match cluster.review_access(&right).await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(exec_refusal(review_refusal(what, right))),
+        Err(error) => Err(read_problem(
+            error,
+            &format!("whether you may open {what}"),
+            right,
+        )),
     }
-    Ok(())
 }
 
 /// `create` on `pods/exec`, which a terminal takes.
@@ -434,16 +442,28 @@ pub(crate) fn pick_container(
     Err(problem.into())
 }
 
+/// How far a terminal's process has come.
+enum Process {
+    Runs,
+    /// It ended; what it printed last may still be on its way.
+    Ended(ExitStatus),
+    /// The browser is being told how it ended.
+    Told,
+}
+
 /// Copies bytes both ways until the process ends, the browser leaves, the person's session ends
 /// or the terminal idles.
-/// Standard input is written as the process takes it, so a process that is busy writing output
-/// never blocks the reading of more input, nor the other way round.
+///
+/// No side waits for another: standard input is written as the process takes it, and while the
+/// browser takes output slowly, or not at all, input, sign-out and the idle limit still count. One
+/// piece of output is on its way at a time, so a slow browser slows the process.
 pub(crate) async fn relay(
-    mut socket: WebSocket,
+    socket: WebSocket,
     session: ExecSession,
     idle: Duration,
     mut signed_out: Option<tokio::sync::watch::Receiver<bool>>,
 ) {
+    let (mut browser, mut messages) = socket.split();
     let ExecSession {
         mut input,
         mut output,
@@ -451,14 +471,33 @@ pub(crate) async fn relay(
         mut exit,
     } = session;
     let idle_timer = tokio::time::sleep(idle);
-    tokio::pin!(idle_timer);
+    let drain_timer = tokio::time::sleep(DRAIN);
+    tokio::pin!(idle_timer, drain_timer);
     let mut pending = Vec::new();
     let mut buffer = vec![0_u8; 16 * 1024];
     let mut output_open = true;
-    loop {
+    let mut sending = false;
+    let mut process = Process::Runs;
+    let (code, reason) = loop {
+        if !output_open && !sending {
+            process = match process {
+                Process::Runs => Process::Runs,
+                Process::Ended(status) => {
+                    let Some(frame) = text(&ServerFrame::from(status)) else {
+                        return;
+                    };
+                    if browser.feed(frame).await.is_err() {
+                        return;
+                    }
+                    sending = true;
+                    Process::Told
+                }
+                Process::Told => break (1000, ""),
+            };
+        }
         let mut active = true;
         tokio::select! {
-            message = socket.recv(), if pending.len() < MAX_PENDING_INPUT => match message {
+            message = messages.next(), if pending.len() < MAX_PENDING_INPUT => match message {
                 Some(Ok(Message::Binary(bytes))) => pending.extend_from_slice(&bytes),
                 Some(Ok(Message::Text(text))) => {
                     if let Ok(ClientFrame::Resize { cols, rows }) = serde_json::from_str(&text) {
@@ -473,39 +512,38 @@ pub(crate) async fn relay(
                 // The process closed its standard input; what is typed has nowhere to go.
                 Err(_) => pending.clear(),
             },
-            read = output.read(&mut buffer), if output_open => match read {
+            read = output.read(&mut buffer), if output_open && !sending => match read {
                 Ok(0) | Err(_) => output_open = false,
                 Ok(read) => {
                     let chunk = Bytes::copy_from_slice(buffer.get(..read).unwrap_or_default());
-                    if socket.send(Message::Binary(chunk)).await.is_err() {
+                    // Only queued, which does not wait: everything before it was flushed.
+                    if browser.feed(Message::Binary(chunk)).await.is_err() {
                         return;
                     }
+                    sending = true;
                 }
             },
-            status = &mut exit => {
-                if output_open && !drain(&mut socket, &mut output, &mut buffer).await {
-                    return;
-                }
-                if send_frame(&mut socket, &ServerFrame::from(status)).await {
-                    close(&mut socket, 1000, "").await;
-                }
-                return;
+            sent = browser.flush(), if sending => match sent {
+                Ok(()) => sending = false,
+                Err(_) => return,
             },
-            () = signed_out_signal(&mut signed_out) => {
-                close(&mut socket, CLOSE_SIGNED_OUT, "signed out").await;
-                return;
+            status = &mut exit, if matches!(process, Process::Runs) => {
+                process = Process::Ended(status);
+                drain_timer.as_mut().reset(tokio::time::Instant::now() + DRAIN);
             },
-            () = &mut idle_timer => {
-                close(&mut socket, CLOSE_IDLE, "idle, reconnect").await;
-                return;
+            () = &mut drain_timer, if output_open && matches!(process, Process::Ended(_)) => {
+                output_open = false;
             },
+            () = signed_out_signal(&mut signed_out) => break (CLOSE_SIGNED_OUT, "signed out"),
+            () = &mut idle_timer => break (CLOSE_IDLE, "idle, reconnect"),
         }
         if active {
             idle_timer
                 .as_mut()
                 .reset(tokio::time::Instant::now() + idle);
         }
-    }
+    };
+    close(&mut browser, code, reason).await;
 }
 
 /// Completes when the session ends: the channel turns `true` at sign-out and closes when the
@@ -519,47 +557,142 @@ pub(crate) async fn signed_out_signal(signed_out: &mut Option<tokio::sync::watch
     }
 }
 
-/// Sends what is left of the output after the process exited, until it ends or [`DRAIN`] has
-/// passed; `false` when the browser is gone.
-async fn drain(
-    socket: &mut WebSocket,
-    output: &mut (impl tokio::io::AsyncRead + Unpin + ?Sized),
-    buffer: &mut [u8],
-) -> bool {
-    let deadline = tokio::time::Instant::now() + DRAIN;
-    loop {
-        match tokio::time::timeout_at(deadline, output.read(buffer)).await {
-            Ok(Ok(read)) if read > 0 => {
-                let chunk = Bytes::copy_from_slice(buffer.get(..read).unwrap_or_default());
-                if socket.send(Message::Binary(chunk)).await.is_err() {
-                    return false;
-                }
-            }
-            Ok(Ok(_) | Err(_)) | Err(_) => return true,
-        }
-    }
+/// A control frame as a message.
+fn text(frame: &impl Serialize) -> Option<Message> {
+    let text = serde_json::to_string(frame).ok()?;
+    Some(Message::Text(text.into()))
 }
 
 /// Sends a control frame; `false` when the browser is gone.
 pub(crate) async fn send_frame(socket: &mut WebSocket, frame: &(impl Serialize + Sync)) -> bool {
-    let Ok(text) = serde_json::to_string(frame) else {
+    let Some(message) = text(frame) else {
         return false;
     };
-    socket.send(Message::Text(text.into())).await.is_ok()
+    socket.send(message).await.is_ok()
 }
 
-pub(crate) async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
+/// Closes the connection with `code`. A browser that takes nothing does not hold it open.
+pub(crate) async fn close(
+    socket: &mut (impl Sink<Message> + Unpin + Send),
+    code: u16,
+    reason: &'static str,
+) {
     let frame = CloseFrame {
         code,
         reason: reason.into(),
     };
     // The browser may already be gone; there is nobody left to tell.
-    let _gone = socket.send(Message::Close(Some(frame))).await;
+    let _gone = tokio::time::timeout(CLOSING, socket.send(Message::Close(Some(frame)))).await;
 }
 
 #[cfg(test)]
 mod tests {
+    use axum::extract::WebSocketUpgrade as Upgrade;
+    use tokio::io::{DuplexStream, duplex};
+    use tokio_tungstenite::tungstenite::Message as ClientMessage;
+
     use super::*;
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    /// One connection in memory, whose buffers stay as small as they are made.
+    struct Once(Option<DuplexStream>);
+
+    impl axum::serve::Listener for Once {
+        type Io = DuplexStream;
+        type Addr = ();
+
+        async fn accept(&mut self) -> (DuplexStream, ()) {
+            match self.0.take() {
+                Some(stream) => (stream, ()),
+                None => std::future::pending().await,
+            }
+        }
+
+        fn local_addr(&self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A terminal whose browser has stopped reading, with its output held up.
+    struct Stalled {
+        browser: tokio_tungstenite::WebSocketStream<DuplexStream>,
+        /// What the process reads.
+        typed: DuplexStream,
+        sign_out: tokio::sync::watch::Sender<bool>,
+        /// Ends when the relay drops the session.
+        session: tokio::sync::oneshot::Receiver<()>,
+        _printed: DuplexStream,
+    }
+
+    async fn stalled(idle: Duration) -> Stalled {
+        let (input, typed) = duplex(4096);
+        let (mut printed, output) = duplex(4096);
+        let (held, session) = tokio::sync::oneshot::channel::<()>();
+        let (sign_out, signed_out) = tokio::sync::watch::channel(false);
+        let terminal = ExecSession {
+            input: Box::pin(input),
+            output: Box::pin(output),
+            resize: Box::new(|_| {}),
+            exit: Box::pin(async move {
+                let _held = held;
+                std::future::pending().await
+            }),
+        };
+        let terminal = Arc::new(std::sync::Mutex::new(Some((terminal, signed_out))));
+        let route = axum::routing::any(move |upgrade: Upgrade| {
+            let (session, signed_out) = terminal.lock().unwrap().take().unwrap();
+            std::future::ready(
+                upgrade.on_upgrade(move |socket| relay(socket, session, idle, Some(signed_out))),
+            )
+        });
+        let (near, far) = duplex(4096);
+        let router = axum::Router::new().route("/", route);
+        tokio::spawn(async move { axum::serve(Once(Some(far)), router).await.unwrap() });
+        let (browser, _) = tokio_tungstenite::client_async("ws://localhost/", near)
+            .await
+            .unwrap();
+        let flood = vec![b'y'; 64 * 1024];
+        // Until every buffer is full and nothing more is taken.
+        while tokio::time::timeout(Duration::from_millis(300), printed.write_all(&flood))
+            .await
+            .is_ok()
+        {}
+        Stalled {
+            browser,
+            typed,
+            sign_out,
+            session,
+            _printed: printed,
+        }
+    }
+
+    #[tokio::test]
+    async fn input_reaches_a_process_whose_output_is_held_up() {
+        let mut terminal = stalled(IDLE).await;
+        terminal
+            .browser
+            .send(ClientMessage::binary(vec![3]))
+            .await
+            .unwrap();
+        let read = tokio::time::timeout(WAIT, terminal.typed.read_u8()).await;
+        assert_eq!(read.expect("Ctrl+C did not arrive").unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn signing_out_ends_a_terminal_whose_browser_reads_nothing() {
+        let terminal = stalled(IDLE).await;
+        terminal.sign_out.send_replace(true);
+        let ended = tokio::time::timeout(WAIT, terminal.session).await;
+        assert!(ended.is_ok(), "the session is still open");
+    }
+
+    #[tokio::test]
+    async fn a_terminal_whose_browser_reads_nothing_idles() {
+        let terminal = stalled(Duration::from_secs(1)).await;
+        let ended = tokio::time::timeout(WAIT, terminal.session).await;
+        assert!(ended.is_ok(), "the session is still open");
+    }
 
     #[test]
     fn the_command_defaults_to_a_shell_and_keeps_its_arguments_in_order() {

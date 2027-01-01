@@ -3,7 +3,7 @@
 //! start and again when the person asks; it installs only when the person asks.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -64,6 +64,8 @@ pub(crate) enum Failure {
     NotConfigured,
     /// GitHub, the network or the release did not answer as expected.
     Failed,
+    /// The update the person confirmed is not the one the last check found.
+    Changed,
 }
 
 /// What went wrong, for the terminal.
@@ -75,8 +77,6 @@ enum UpdateError {
     Updater(#[from] tauri_plugin_updater::Error),
     #[error("this copy of Zeabur cannot replace itself")]
     CannotReplace,
-    #[error("no update to install")]
-    NothingFound,
 }
 
 impl From<UpdateError> for Failure {
@@ -133,10 +133,46 @@ fn available(update: &Update) -> Available {
     }
 }
 
+/// The answer of the check that started last, of those that answered.
+#[derive(Debug)]
+struct Latest<T> {
+    /// How many checks have started.
+    started: u64,
+    /// Which of them gave `answer`.
+    answered: u64,
+    answer: Option<T>,
+}
+
+impl<T> Default for Latest<T> {
+    fn default() -> Self {
+        Self {
+            started: 0,
+            answered: 0,
+            answer: None,
+        }
+    }
+}
+
+impl<T> Latest<T> {
+    /// The number of a check that starts now.
+    const fn start(&mut self) -> u64 {
+        self.started += 1;
+        self.started
+    }
+
+    /// Takes the answer of `check`, unless one that started after it has answered.
+    fn finish(&mut self, check: u64, answer: Option<T>) {
+        if check > self.answered {
+            self.answered = check;
+            self.answer = answer;
+        }
+    }
+}
+
 /// The release the last check found.
 #[derive(Default)]
 pub(crate) struct Updates {
-    found: Mutex<Option<Update>>,
+    found: Mutex<Latest<Update>>,
     /// A check the menu asked for that the chooser has not taken up yet.
     requested: AtomicBool,
 }
@@ -158,8 +194,12 @@ impl Updates {
         self.requested.swap(false, Ordering::SeqCst)
     }
 
-    fn found(&self) -> std::sync::MutexGuard<'_, Option<Update>> {
+    fn latest(&self) -> MutexGuard<'_, Latest<Update>> {
         self.found.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn found(&self) -> Option<Update> {
+        self.latest().answer.clone()
     }
 }
 
@@ -210,22 +250,23 @@ async fn check(app: &AppHandle) -> Result<Option<Available>, Failure> {
     if !configured(app) {
         return Err(Failure::NotConfigured);
     }
+    let updates = app.state::<Updates>();
+    let check = updates.latest().start();
     let update = find(app).await?;
-    let found = update.as_ref().map(available);
-    *app.state::<Updates>().found() = update;
-    Ok(found)
+    updates.latest().finish(check, update);
+    Ok(updates.found().as_ref().map(available))
 }
 
-/// The quiet check on start: a newer release goes to the chooser as `update-available`, and a
-/// failure only to the terminal.
+/// The quiet check on start: `update-available` tells the chooser to ask for the release found, and
+/// a failure goes only to the terminal.
 pub(crate) fn check_on_start(app: &AppHandle) {
     if !configured(app) {
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Ok(Some(found)) = check(&app).await
-            && let Err(err) = app.emit_to(chrome::CHOOSER, "update-available", found)
+        if let Ok(Some(_)) = check(&app).await
+            && let Err(err) = app.emit_to(chrome::CHOOSER, "update-available", ())
         {
             output::warn(&format!("cannot tell the chooser about the update: {err}"));
         }
@@ -244,7 +285,7 @@ pub(crate) fn check_from_menu(app: &AppHandle) {
     }
 }
 
-/// The release the quiet check found, for a chooser that opened after it.
+/// The release the last check found.
 #[tauri::command]
 #[expect(
     clippy::needless_pass_by_value,
@@ -270,19 +311,19 @@ pub(crate) async fn check_update(app: AppHandle) -> Result<Option<Available>, Fa
     check(&app).await
 }
 
-/// Downloads the release the last check found, checks its signature, installs it and starts the
-/// new version. On Windows the installer closes the app and starts it again. A failed install keeps
-/// the release, so the button can try again.
+/// Downloads the release the last check found, when it is the `version` the person confirmed,
+/// checks its signature, installs it and starts the new version. On Windows the installer closes
+/// the app and starts it again. A failed install keeps the release, so the button can try again.
 #[tauri::command]
-pub(crate) async fn install_update(app: AppHandle) -> Result<(), Failure> {
+pub(crate) async fn install_update(app: AppHandle, version: String) -> Result<(), Failure> {
     if install_kind() != Install::InPlace {
         return Err(UpdateError::CannotReplace.into());
     }
     let update = app
         .state::<Updates>()
         .found()
-        .clone()
-        .ok_or(UpdateError::NothingFound)?;
+        .filter(|update| update.version == version)
+        .ok_or(Failure::Changed)?;
     update
         .download_and_install(|_, _| {}, || {})
         .await
@@ -315,7 +356,7 @@ pub(crate) fn open_releases(updates: State<'_, Updates>) -> Result<(), String> {
 mod tests {
     use semver::Version;
 
-    use super::{Asset, MANIFEST, Release, Updates, newer_manifest};
+    use super::{Asset, Latest, MANIFEST, Release, Updates, newer_manifest};
 
     fn release(tag: &str, prerelease: bool, manifest: bool) -> Release {
         let asset = |name: &str| Asset {
@@ -406,6 +447,28 @@ mod tests {
             manifest_for(&releases, "0.3.0-beta.1").as_deref(),
             Some("https://example.com/v0.3.0/latest.json"),
         );
+    }
+
+    #[test]
+    fn a_check_that_answers_late_does_not_replace_a_newer_ones_answer() {
+        for late in [Some("0.4.0"), None] {
+            let mut latest = Latest::default();
+            let on_start = latest.start();
+            let asked_for = latest.start();
+            latest.finish(asked_for, Some("0.4.1"));
+            latest.finish(on_start, late);
+            assert_eq!(latest.answer, Some("0.4.1"));
+        }
+    }
+
+    #[test]
+    fn a_later_check_replaces_the_answer_before_it() {
+        let mut latest = Latest::default();
+        for answer in [Some("0.4.0"), Some("0.4.1"), None] {
+            let check = latest.start();
+            latest.finish(check, answer);
+            assert_eq!(latest.answer, answer);
+        }
     }
 
     #[test]

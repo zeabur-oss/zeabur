@@ -57,6 +57,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: wiki
   name: wiki-5c6d7
   namespace: internal-tools
   uid: replicaset-wiki-5c6d7
@@ -126,6 +128,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: chat
   name: chat-5c6d7
   namespace: internal-tools
   uid: replicaset-chat-5c6d7
@@ -195,6 +199,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: grafana
   name: grafana-5c6d7
   namespace: internal-tools
   uid: replicaset-grafana-5c6d7

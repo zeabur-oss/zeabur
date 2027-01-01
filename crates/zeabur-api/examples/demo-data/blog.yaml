@@ -46,6 +46,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: web
   name: web-6d5f9c7b8
   namespace: blog
   uid: replicaset-web-6d5f9c7b8
@@ -104,6 +106,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: docs
   name: docs-5b7c9d8f6
   namespace: blog
   uid: replicaset-docs-5b7c9d8f6

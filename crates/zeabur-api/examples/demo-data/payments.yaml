@@ -58,6 +58,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: api
   name: api-6f5d4
   namespace: payments
   uid: replicaset-api-6f5d4
@@ -127,6 +129,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: webhooks
   name: webhooks-8c2e1
   namespace: payments
   uid: replicaset-webhooks-8c2e1
