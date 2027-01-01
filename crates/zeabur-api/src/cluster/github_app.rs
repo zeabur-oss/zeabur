@@ -34,8 +34,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{RawQuery, State};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::message::Message;
@@ -43,17 +43,15 @@ use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef};
+use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
 use zeabur_model::AccessReview;
-use zeabur_plan::Write;
-use zeabur_plan::json::{add, test};
 
 use crate::error::{ApiError, Problems, get_read, read_problem, to_json};
 use crate::extract::{Json, Path};
 use crate::github::{self, Conversion, GitHub};
 use crate::handlers::{AppState, Person};
 use crate::sealing as token;
-use crate::writes::{self, ClusterWrite, Sealer};
+use crate::writes::{self, ClusterWrite, Sealer, object};
 
 /// Zeabur Builder's namespace.
 pub const NAMESPACE: &str = "builder-system";
@@ -288,14 +286,6 @@ struct FlowState {
     expires_at: i64,
 }
 
-fn config_maps() -> ResourceRef {
-    ResourceRef::of::<ConfigMap>()
-}
-
-fn secrets() -> ResourceRef {
-    ResourceRef::of::<Secret>()
-}
-
 fn problem(kind: Kind, detail: impl Into<String>) -> ApiError {
     ApiError::from(Problem::new(kind, detail))
 }
@@ -316,44 +306,23 @@ async fn permission(cluster: &dyn Cluster, plural: &str) -> AccessReview {
     AccessReview::from(cluster.review_access(&right).await)
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "the object as the cluster port answers it, for its `data` and version"
-)]
-async fn find(
+/// The object `name` of Builder as the page shows it: a refused read goes to `unreadable`.
+async fn seen<K: zeabur_kube::k8s_openapi::Resource + DeserializeOwned>(
     cluster: &dyn Cluster,
-    resource: &ResourceRef,
-    namespace: &str,
     name: &str,
-) -> Result<Option<DynamicObject>, ApiError> {
-    let namespace = (resource.kind != "Namespace").then_some(namespace);
-    cluster
-        .find_object(resource, namespace, name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                &format!("{} {name}", resource.kind),
-                get_read("", &resource.resource, namespace, name),
-            )
-        })
+    unreadable: &mut Vec<Status>,
+) -> Result<Option<K>, ApiError> {
+    cluster.find(Some(NAMESPACE), name).await.or_else(|error| {
+        let refusal = error
+            .into_unreadable(ResourceRef::of::<K>().got(Some(NAMESPACE), name))
+            .map_err(|e| ApiError::from(e.into_problem("the GitHub App")))?;
+        unreadable.push(zeabur_kube::Unreadable::into_status(refusal));
+        Ok(None)
+    })
 }
 
-/// The `data` of a ConfigMap or a Secret, as the object holds it.
-#[derive(Deserialize)]
-struct DataView {
-    #[serde(default)]
-    data: BTreeMap<String, String>,
-}
-
-#[expect(
-    clippy::disallowed_types,
-    reason = "the object as the cluster port answers it, for its `data` and version"
-)]
-fn data_of(object: Option<&DynamicObject>) -> BTreeMap<String, String> {
-    object
-        .and_then(|o| DataView::deserialize(&o.data).ok())
-        .map_or_default(|view| view.data)
+fn data_of(config_map: Option<&ConfigMap>) -> BTreeMap<String, String> {
+    config_map.and_then(|c| c.data.clone()).unwrap_or_default()
 }
 
 /// The namespaces of a grant, by name, and whether it is for every namespace. `uids` are the
@@ -521,21 +490,8 @@ pub(crate) async fn get(
     let cluster = cluster.as_ref();
     crate::head::require(cluster, &reads(), "the GitHub App").await?;
     let mut unreadable = Vec::new();
-    let mut read = async |resource: ResourceRef, name: &str| match cluster
-        .find_object(&resource, Some(NAMESPACE), name)
-        .await
-    {
-        Ok(object) => Ok(object),
-        Err(error) => {
-            let refusal = error
-                .into_unreadable(resource.got(Some(NAMESPACE), name))
-                .map_err(|e| ApiError::from(e.into_problem("the GitHub App")))?;
-            unreadable.push(zeabur_kube::Unreadable::into_status(refusal));
-            Ok::<_, ApiError>(None)
-        }
-    };
-    let secret = read(secrets(), SECRET).await?;
-    let grants = read(config_maps(), GRANTS).await?;
+    let secret: Option<Secret> = seen(cluster, SECRET, &mut unreadable).await?;
+    let grants: Option<ConfigMap> = seen(cluster, GRANTS, &mut unreadable).await?;
     let app = secret.as_ref().map(|s| {
         let html_url = s
             .metadata
@@ -552,7 +508,7 @@ pub(crate) async fn get(
                 format!("{html_url}/installations/new")
             },
             html_url,
-            webhook: data_of(Some(s)).contains_key("webhook-secret"),
+            webhook: (s.data.as_ref()).is_some_and(|data| data.contains_key("webhook-secret")),
         }
     });
     let can_change = permission(cluster, "secrets")
@@ -577,14 +533,10 @@ pub(crate) async fn get(
     }))
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "the object as the cluster port answers it, for its `data` and version"
-)]
 async fn listed(
     state: &AppState,
     cluster: &dyn Cluster,
-    grants: Option<&DynamicObject>,
+    grants: Option<&ConfigMap>,
 ) -> Result<Vec<GitHubInstallation>, ApiError> {
     let (issuer, key, api) = credentials(cluster, &state.settings.github.api_url).await?;
     let http = client(state)?;
@@ -954,47 +906,10 @@ async fn snapshot(
     Ok(to_json(&installation)?.to_string())
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "the object as the cluster port answers it, for its `data` and version"
-)]
-fn version(object: Option<&DynamicObject>) -> String {
-    object
-        .and_then(|o| o.metadata.resource_version.clone())
-        .unwrap_or_default()
-}
-
-/// The write that makes `after` exist at `target`: its creation, or a patch of `before` that
-/// replaces `/data` with `data`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the object as the cluster port answers it, for its `data` and version"
-)]
-fn put(
-    target: ObjectTarget,
-    before: Option<&DynamicObject>,
-    after: Value,
-    data: &impl Serialize,
-) -> Result<ClusterWrite, ApiError> {
-    Ok(match before {
-        None => ClusterWrite::create(target, after),
-        Some(before) => {
-            let operations = vec![
-                test("/metadata/resourceVersion", json!(version(Some(before)))),
-                add("/data", json!(to_json(data)?)),
-            ];
-            ClusterWrite::new(
-                target,
-                Write::patch(before.metadata.uid.as_deref(), operations),
-            )
-        }
-    })
-}
-
 /// Refuses a cluster without Zeabur Builder's namespace, where the App is kept.
 async fn builder_installed(cluster: &dyn Cluster) -> Result<(), ApiError> {
-    let namespace = ResourceRef::new("", "v1", "namespaces", "Namespace");
-    if find(cluster, &namespace, "", NAMESPACE).await?.is_none() {
+    let namespace: Option<Namespace> = object::read(cluster, None, NAMESPACE).await?;
+    if namespace.is_none() {
         return Err(problem(
             Kind::Invalid,
             format!("Zeabur Builder is not installed: the cluster has no namespace {NAMESPACE}."),
@@ -1009,7 +924,7 @@ async fn save(
     app: &Conversion,
     api_url: &str,
 ) -> Result<(Vec<ClusterWrite>, Vec<GitHubAppWarning>), ApiError> {
-    let before = find(cluster, &secrets(), NAMESPACE, SECRET).await?;
+    let before: Option<Secret> = object::read(cluster, Some(NAMESPACE), SECRET).await?;
     // The private key and the webhook secret were never shown, so they travel sealed.
     let mut unseen = BTreeMap::from([("private-key", app.pem.clone())]);
     if let Some(secret) = app.webhook_secret.as_ref().filter(|s| !s.is_empty()) {
@@ -1026,39 +941,21 @@ async fn save(
         .chain((unseen.keys()).map(|k| (*k, zeabur_plan::FILLED_AT_APPLY.to_owned())))
         .map(|(k, v)| (k.to_owned(), v))
         .collect();
-    let secret = |string_data: BTreeMap<String, String>| Secret {
+    let mut secret = before.clone().unwrap_or_else(|| Secret {
         metadata: ObjectMeta {
             name: Some(SECRET.to_owned()),
             namespace: Some(NAMESPACE.to_owned()),
-            annotations: Some(BTreeMap::from([(
-                PAGE_ANNOTATION.to_owned(),
-                app.html_url.clone(),
-            )])),
             ..ObjectMeta::default()
         },
         type_: Some("Opaque".to_owned()),
-        string_data: Some(string_data),
         ..Secret::default()
-    };
-    let target = secrets().target(NAMESPACE, SECRET);
-    let mut write = match before.as_ref() {
-        None => ClusterWrite::create(target, to_json(&secret(written))?),
-        Some(before) => {
-            let mut kept = before.metadata.annotations.clone().unwrap_or_default();
-            kept.insert(PAGE_ANNOTATION.to_owned(), app.html_url.clone());
-            // `data` empties first, so keys this App does not have go.
-            let operations = vec![
-                test("/metadata/resourceVersion", json!(version(Some(before)))),
-                add("/data", json!({})),
-                add("/stringData", json!(written)),
-                add("/metadata/annotations", json!(kept)),
-            ];
-            ClusterWrite::new(
-                target,
-                Write::patch(before.metadata.uid.as_deref(), operations),
-            )
-        }
-    };
+    });
+    (secret.metadata.annotations.get_or_insert_default())
+        .insert(PAGE_ANNOTATION.to_owned(), app.html_url.clone());
+    // Keys this App does not have go.
+    secret.data = None;
+    secret.string_data = Some(written);
+    let mut write = object::put(before.as_ref(), &secret)?;
     let mut warnings = Vec::new();
     if before.is_some() {
         warnings.push(GitHubAppWarning::ReplacesApp);
@@ -1066,11 +963,13 @@ async fn save(
     if !unseen.contains_key("webhook-secret") {
         warnings.push(GitHubAppWarning::NoWebhook);
     }
-    sealer.seal(
-        &mut write,
-        unseen.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
-    )?;
-    Ok((vec![write], warnings))
+    if let Some(write) = &mut write {
+        sealer.seal(
+            write,
+            unseen.into_iter().map(|(k, v)| (k.to_owned(), v)).collect(),
+        )?;
+    }
+    Ok((write.into_iter().collect(), warnings))
 }
 
 async fn grant(
@@ -1089,7 +988,7 @@ async fn grant(
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
     let key = id.to_string();
-    let grants = find(cluster, &config_maps(), NAMESPACE, GRANTS).await?;
+    let grants: Option<ConfigMap> = object::read(cluster, Some(NAMESPACE), GRANTS).await?;
     let mut data = data_of(grants.as_ref());
     let (old, every) = grant_of(data.get(&key).map_or("", String::as_str), &uids);
     let old: BTreeSet<&str> = old
@@ -1112,14 +1011,10 @@ async fn grant(
         data.insert(key.clone(), entries.join(", "));
     }
     let mut writes = Vec::new();
-    let after = to_json(&config_map(GRANTS, NAMESPACE, None, &data))?;
     if data_of(grants.as_ref()) != data || grants.is_none() && !namespaces.is_empty() {
-        writes.push(put(
-            config_maps().target(NAMESPACE, GRANTS),
-            grants.as_ref(),
-            after,
-            &data,
-        )?);
+        let mut after = (grants.clone()).unwrap_or_else(|| config_map(GRANTS, NAMESPACE, None));
+        after.data = Some(data);
+        writes.extend(object::put(grants.as_ref(), &after)?);
     }
     // Revoking a grant must still work after uninstall. Leave retained snapshots alone.
     let removing_only = namespaces.is_empty() || (!removed.is_empty() && chosen.is_subset(&old));
@@ -1130,36 +1025,25 @@ async fn grant(
     };
     let refresh = if removing_only { &[][..] } else { namespaces };
     for namespace in refresh.iter().map(String::as_str).chain(removed) {
-        let before = find(cluster, &config_maps(), namespace, PROJECT_CONFIG_MAP).await?;
+        let before: Option<ConfigMap> =
+            object::read(cluster, Some(namespace), PROJECT_CONFIG_MAP).await?;
         let mut data = data_of(before.as_ref());
         if let Some(snapshot) = snapshot.as_ref().filter(|_| chosen.contains(namespace)) {
             data.insert(key.clone(), snapshot.clone());
         } else if data.remove(&key).is_none() {
             continue;
         }
-        let labels = BTreeMap::from([(LABEL.to_owned(), "true".to_owned())]);
-        let after = to_json(&config_map(
-            PROJECT_CONFIG_MAP,
-            namespace,
-            Some(labels),
-            &data,
-        ))?;
-        writes.push(put(
-            config_maps().target(namespace, PROJECT_CONFIG_MAP),
-            before.as_ref(),
-            after,
-            &data,
-        )?);
+        let mut after = before.clone().unwrap_or_else(|| {
+            let labels = BTreeMap::from([(LABEL.to_owned(), "true".to_owned())]);
+            config_map(PROJECT_CONFIG_MAP, namespace, Some(labels))
+        });
+        after.data = Some(data);
+        writes.extend(object::put(before.as_ref(), &after)?);
     }
     Ok((writes, warnings))
 }
 
-fn config_map(
-    name: &str,
-    namespace: &str,
-    labels: Option<BTreeMap<String, String>>,
-    data: &BTreeMap<String, String>,
-) -> ConfigMap {
+fn config_map(name: &str, namespace: &str, labels: Option<BTreeMap<String, String>>) -> ConfigMap {
     ConfigMap {
         metadata: ObjectMeta {
             name: Some(name.to_owned()),
@@ -1167,7 +1051,6 @@ fn config_map(
             labels,
             ..ObjectMeta::default()
         },
-        data: Some(data.clone()),
         ..ConfigMap::default()
     }
 }
@@ -1183,13 +1066,8 @@ pub(crate) async fn project(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<ProjectGitHubApp>, ApiError> {
-    let object = find(
-        cluster.as_ref(),
-        &config_maps(),
-        &project,
-        PROJECT_CONFIG_MAP,
-    )
-    .await?;
+    let object: Option<ConfigMap> =
+        object::read(cluster.as_ref(), Some(&project), PROJECT_CONFIG_MAP).await?;
     let mut installations: Vec<ProjectInstallation> = data_of(object.as_ref())
         .values()
         .filter_map(|v| serde_json::from_str(v).ok())
@@ -1200,6 +1078,8 @@ pub(crate) async fn project(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn request(webhook: &str) -> GitHubManifestRequest {
