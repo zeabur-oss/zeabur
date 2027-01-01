@@ -15,9 +15,8 @@ Level 0: depends on no other workspace crate.
 
 ## Modules
 
-- `kernel`: the names Zeabur OSS and Kubernetes must agree on (label keys under `zeabur.com/`, the
-  field manager `zeabur`, and `Conventions`, which lets another tool use its own), Kubernetes
-  quantities, the SHA-256 that derives short names, and
+- `kernel`: the names Zeabur OSS and Kubernetes must agree on (label keys under `zeabur.com/` and
+  the field manager `zeabur`), Kubernetes quantities, the SHA-256 that derives short names, and
   the shared value types: `Message`, `ObjectReference`, `Tool`, `DataStore`, `Denied`. The
   `NetworkPolicy` of a new project namespace (`isolation`). Nothing here performs I/O or holds a
   key.
@@ -32,11 +31,6 @@ Level 0: depends on no other workspace crate.
   as kstatus computes it: `Current`, `InProgress` or `Failed`, with the reason. The status light
   (`zeabur-graph`'s `phase`) and the rollout panel both start from it and add Zeabur OSS's own
   states on top.
-
-## Features
-
-- `openapi`: derives `utoipa::ToSchema` for the projected view and the shared types.
-  `zeabur-api` enables it.
 
 ## Design
 

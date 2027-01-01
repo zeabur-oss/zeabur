@@ -33,7 +33,7 @@ use zeabur_model::kernel::object::{owned_by, owned_by_kind};
 use zeabur_model::{LocalObjectRef, WorkloadRef};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::changes::created;
-use zeabur_modules::k8up::crd::Restore;
+use zeabur_modules::k8up::crd::{Restore, Schedule, Snapshot};
 use zeabur_modules::k8up::{
     self, JobSettings, REPOSITORY_ANNOTATION, RestoreInto, RestoreView, SnapshotView,
 };
@@ -326,11 +326,13 @@ async fn restore_log(
 
 #[expect(
     clippy::disallowed_types,
-    reason = "K8up reads schedules, snapshots and restores through the generic list path"
+    reason = "K8up reads restores through the generic list path"
 )]
 struct Lists {
-    schedules: Vec<DynamicObject>,
-    snapshots: Vec<DynamicObject>,
+    schedules: Vec<Schedule>,
+    unread_schedules: Vec<NotReadable>,
+    snapshots: Vec<Snapshot>,
+    unread_snapshots: Vec<NotReadable>,
     restores: Vec<DynamicObject>,
     error: Option<Status>,
     sets: Vec<StatefulSet>,
@@ -370,9 +372,13 @@ async fn lists(cluster: &dyn Cluster, project: &str) -> Lists {
             Vec::new()
         }
     };
+    let (schedules, unread_schedules) = k8up::each(&schedules.unwrap_or_default()).partial();
+    let (snapshots, unread_snapshots) = k8up::each(&snapshots.unwrap_or_default()).partial();
     Lists {
-        schedules: schedules.unwrap_or_default(),
-        snapshots: snapshots.unwrap_or_default(),
+        schedules,
+        unread_schedules,
+        snapshots,
+        unread_snapshots,
         restores,
         error,
         sets,
@@ -410,32 +416,25 @@ async fn of_claim(
         Ok(from) => out.restored_from = from,
         Err(error) => out.errors.push(crate::views::status_of(error)),
     }
+    let (restores, unread_restores) = k8up::restores(&lists.restores, claim).partial();
+    out.restores = restores;
+    let schedule = k8up::schedule_of(&lists.schedules, claim);
+    if schedule.is_none()
+        && let Some(reason) = lists.unread_schedules.first()
     {
-        let Lists {
-            schedules,
-            snapshots,
-            restores,
-            ..
-        } = lists;
-        let (restores, mut unread) = k8up::restores(restores, claim).partial();
-        out.restores = restores;
-        let (schedules, odd) = k8up::schedules(schedules).partial();
-        let schedule = k8up::schedule_of(schedules, claim);
-        if schedule.is_none()
-            && let Some(reason) = odd.first()
-        {
-            out.error = Some(reason.status());
-        }
-        unread.extend(odd);
-        let noted = annotation(own.as_ref(), REPOSITORY_ANNOTATION);
-        let made = made_at(own.as_ref());
-        let (snapshots, odd) =
-            k8up::snapshots(snapshots, schedule.as_ref(), noted, claim, made).partial();
-        out.snapshots = snapshots;
-        unread.extend(odd);
-        out.schedule = schedule.and_then(|s| s.metadata.name);
-        out.errors.extend(unread.iter().map(NotReadable::status));
+        out.error = Some(reason.status());
     }
+    let noted = annotation(own.as_ref(), REPOSITORY_ANNOTATION);
+    let made = made_at(own.as_ref());
+    out.snapshots = k8up::snapshots(&lists.snapshots, schedule, noted, claim, made);
+    out.schedule = schedule.and_then(|s| s.metadata.name.clone());
+    out.errors.extend(
+        unread_restores
+            .iter()
+            .chain(&lists.unread_schedules)
+            .chain(&lists.unread_snapshots)
+            .map(NotReadable::status),
+    );
     if out.error.is_none() && out.schedule.is_none() && !out.snapshots.is_empty() {
         let secret = k8up::schedule_name(claim);
         let exists = match cluster.find::<Secret>(Some(project), &secret).await {
@@ -582,7 +581,7 @@ fn users_of(snapshot: &zeabur_graph::Snapshot, claim: &str) -> Vec<ClaimUser> {
         .map(|used| {
             let workload = match &used.controller {
                 Controller::Workload(reference) => find(reference),
-                Controller::NoWorkload | Controller::Absent(_) | Controller::Unresolved => None,
+                Controller::Other(_) => None,
             };
             workload.map_or_else(
                 || ClaimUser {
@@ -865,8 +864,8 @@ pub(crate) async fn draft(
     .await
     .map_err(|e| ApiError::from(e.into_problem(&format!("volume restores of {project}"))))?
     .map_err(unread)?;
-    let (schedules, mut odd) = k8up::schedules(&schedules).partial();
-    let schedule = k8up::schedule_of(schedules, &claim);
+    let (schedules, mut odd) = k8up::each(&schedules).partial();
+    let schedule = k8up::schedule_of(&schedules, &claim);
     // One that does not read may be the claim's.
     if schedule.is_none()
         && let Some(e) = odd.first()
@@ -881,10 +880,9 @@ pub(crate) async fn draft(
         .ok_or_else(|| missing(&project, &format!("claim {claim}")))?;
     let noted = annotation(Some(&source), REPOSITORY_ANNOTATION);
     let made = made_at(Some(&source));
-    let (offered, more) =
-        k8up::snapshots(&snapshots, schedule.as_ref(), noted, &claim, made).partial();
+    let (snapshots, more) = k8up::each(&snapshots).partial();
     odd.extend(more);
-    let snapshot = offered
+    let snapshot = k8up::snapshots(&snapshots, schedule, noted, &claim, made)
         .into_iter()
         .filter(|s| s.id == form.snapshot)
         .min_by_key(|s| s.elsewhere)
@@ -899,7 +897,7 @@ pub(crate) async fn draft(
             ),
         )));
     }
-    let settings = match &schedule {
+    let settings = match schedule {
         Some(schedule) => JobSettings::of(schedule),
         None => without_schedule(cluster.as_ref(), &project, &claim, &snapshot.repository).await?,
     };

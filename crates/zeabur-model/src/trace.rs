@@ -2,6 +2,7 @@
 
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::diagnosis::{Diagnosis, DiagnosisReason, Message};
 use crate::health::Health;
@@ -9,8 +10,9 @@ use crate::readiness::{Condition, Readiness};
 use crate::source::{Evidence, ObjectReference};
 
 /// What kind of address a trace follows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum AddressKind {
     /// A public domain, routed by an Ingress or an `HTTPRoute`.
@@ -20,8 +22,7 @@ pub enum AddressKind {
 }
 
 /// How an address stands, said once: the first of these that holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum AddressState {
     /// Only a ready replica is missing, and the service's diagnoses say why.
@@ -80,8 +81,9 @@ impl AddressState {
 }
 
 /// One hop on the way to a service, in the order traffic takes them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum HopStep {
     /// The domain resolves to an address, looked up from where Zeabur runs.
@@ -105,8 +107,9 @@ pub enum HopStep {
 }
 
 /// How a hop fared.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum HopStatus {
     /// It passes.
@@ -118,8 +121,7 @@ pub enum HopStatus {
 }
 
 /// One hop and what was seen there.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Hop {
     /// Which hop.
@@ -143,8 +145,7 @@ pub struct Hop {
 }
 
 /// The way to one address of a service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteTrace {
     /// A domain or the private address.
@@ -171,8 +172,9 @@ pub struct RouteTrace {
 }
 
 /// Whether a domain's DNS sends it to the cluster, as looked up from where Zeabur runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum DnsState {
     /// It resolves to an address the route is served on.
@@ -186,8 +188,7 @@ pub enum DnsState {
 }
 
 /// A domain's certificate, as cert-manager reports it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CertificateCheck {
     /// How it stands, with its ACME challenge: `Ok` issued, `Progress` issuing, `Fail` failed
@@ -230,8 +231,7 @@ impl CertificateCheck {
 }
 
 /// How far setting up a domain is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum DomainSetup {
     /// DNS points here, and the certificate, if any, is issued or not cert-manager's.
@@ -261,8 +261,7 @@ impl DomainSetup {
 }
 
 /// What setting up a domain needs and how far it is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DomainCheck {
     /// The records the domain's DNS should have: the ones the cluster's admin set, else made from
@@ -289,8 +288,7 @@ pub struct DomainCheck {
 }
 
 /// A DNS record a domain should have, for the name the page shows it with.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 pub struct DnsRecord {
     /// The record type, such as `A`, `AAAA` or `CNAME`.
     #[serde(rename = "type")]

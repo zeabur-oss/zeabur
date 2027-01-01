@@ -19,6 +19,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, never_a_project};
 use zeabur_core::problem::Status;
+use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_model::{ObjectReference, ProjectDetails, ResourceList};
 
@@ -180,7 +181,7 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ClusterUsage>, A
             &zeabur_modules::metrics_server::POD_METRICS,
             None
         ),
-        cluster.namespaces()
+        cluster.list::<Namespace>(None)
     );
     let pods = pods.map_err(|e| {
         refused(

@@ -26,7 +26,7 @@
 //! # Listing every kind of a namespace
 //!
 //! A page listing every kind already holds discovery's answer, so
-//! [`Cluster::list_served_metadata`](crate::Cluster::list_served_metadata) skips the per-kind
+//! [`ClusterExt::list_served_metadata`](crate::ClusterExt::list_served_metadata) skips the per-kind
 //! discovery check and asks with `resourceVersion=0` and `resourceVersionMatch=NotOlderThan`:
 //! kube-apiserver may then answer from its watch cache instead of a quorum read of etcd, which
 //! costs less but may be slightly behind the latest write [rv-semantics]. A listing of what
@@ -53,7 +53,7 @@ pub use zeabur_model::kernel::object::ResourceRef;
 use zeabur_model::kernel::object::api_group;
 use zeabur_model::table::{RowController, Table, TableColumnDefinition, TableRow};
 
-use crate::port::{ClusterError, RawList};
+use crate::port::{ClusterError, ListForm, ListRequest};
 use crate::secrets;
 use crate::wide::serves;
 
@@ -140,13 +140,6 @@ pub(crate) fn hide_last_applied(metadata: &mut ObjectMeta) {
         .and_then(|a| a.get_mut(LAST_APPLIED))
     {
         HIDDEN.clone_into(value);
-    }
-}
-
-/// Hides what a metadata-only list of `resource` must not show.
-pub(crate) fn hide_metadata(resource: &ResourceRef, metadata: &mut ObjectMeta) {
-    if resource.is_secret() {
-        hide_last_applied(metadata);
     }
 }
 
@@ -278,55 +271,6 @@ fn one_version(preferred: &str, every: &[ServedResource]) -> Vec<ServedResource>
         .collect()
 }
 
-/// The client for `resource` in `namespace`.
-///
-/// Edge: `resource` is any kind the cluster serves.
-#[expect(
-    clippy::disallowed_types,
-    reason = "`resource` is any kind the cluster serves"
-)]
-fn api(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-) -> Api<DynamicObject> {
-    let ar = api_resource(resource);
-    namespace.map_or_else(
-        || Api::all_with(client.clone(), &ar),
-        |namespace| Api::namespaced_with(client.clone(), namespace, &ar),
-    )
-}
-
-/// The path of the collection of `resource`.
-pub(crate) fn list_path(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-) -> String {
-    api(client, resource, namespace).resource_url().to_owned()
-}
-
-/// `Ok(None)` for a `404` (the resource is not served after all), the error otherwise.
-fn absent<T>(error: kube::Error) -> Result<Option<T>, ClusterError> {
-    match ClusterError::from(error) {
-        error if error.is_not_found() => Ok(None),
-        other => Err(other),
-    }
-}
-
-/// [`absent`], and `Ok(None)` for a refusal when discovery says the API is not installed.
-pub(crate) async fn absent_or_not_installed<T>(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    error: impl Into<ClusterError>,
-) -> Result<Option<T>, ClusterError> {
-    match error.into() {
-        error if error.is_not_found() => Ok(None),
-        error if error.is_refused() => not_installed(client, resource, error).await,
-        other => Err(other),
-    }
-}
-
 /// `Ok(None)` when discovery says the API of `resource` is not installed, `error` otherwise.
 async fn not_installed<T>(
     client: &kube::Client,
@@ -340,56 +284,34 @@ async fn not_installed<T>(
     }
 }
 
-/// The LIST of `resource` as kube-apiserver sent it.
+/// `request` as kube-apiserver gets it, with the continue token of `params`.
 ///
-/// Edge: `resource` is any kind the cluster serves.
+/// Edge: the resource is any kind the cluster serves.
 #[expect(
     clippy::disallowed_types,
-    reason = "`resource` is any kind the cluster serves"
+    reason = "the resource is any kind the cluster serves"
 )]
-async fn request_list(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
+pub(crate) fn list_request(
+    request: &ListRequest<'_>,
     params: &ListParams,
-) -> Result<RawList, kube::Error> {
-    let path = DynamicObject::url_path(&api_resource(resource), namespace);
-    let request = Request::new(path)
-        .list(params)
-        .map_err(kube::Error::BuildRequest)?;
-    let body = client.request_text(request).await?.into_bytes();
-    Ok(RawList::new(resource, body))
-}
-
-/// The objects of `resource` in `namespace` (every namespace when `None`) as kube-apiserver's Table
-/// rendering ([`zeabur_model::table`]), each row with only its object's metadata.
-///
-/// Edge: `resource` is any kind the cluster serves.
-#[expect(
-    clippy::disallowed_types,
-    reason = "`resource` is any kind the cluster serves"
-)]
-pub(crate) async fn list_table(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-) -> Result<Option<Table>, ClusterError> {
-    let path = DynamicObject::url_path(&api_resource(resource), namespace);
-    let mut request = Request::new(path)
-        .list(&ListParams::default())
-        .map_err(|e| ClusterError::Transport(e.to_string()))?;
-    let with_metadata = format!("{}&includeObject=Metadata", request.uri());
-    *request.uri_mut() = with_metadata
-        .parse()
-        .map_err(|e: http::uri::InvalidUri| ClusterError::Transport(e.to_string()))?;
-    request.headers_mut().insert(
-        http::header::ACCEPT,
-        http::HeaderValue::from_static("application/json;as=Table;v=v1;g=meta.k8s.io"),
-    );
-    match client.request_text(request).await {
-        Ok(body) => parse_table(body.as_bytes()).map(Some),
-        Err(error) => absent_or_not_installed(client, resource, error).await,
+) -> Result<http::Request<Vec<u8>>, ClusterError> {
+    let path = DynamicObject::url_path(&api_resource(request.resource), request.namespace);
+    let collection = Request::new(path);
+    let list = match request.form {
+        ListForm::Object | ListForm::Table => collection.list(params),
+        ListForm::Metadata => collection.list_metadata(params),
+    };
+    let mut list = list.map_err(|e| ClusterError::Transport(e.to_string()))?;
+    if request.form == ListForm::Table {
+        *list.uri_mut() = format!("{}&includeObject=Metadata", list.uri())
+            .parse()
+            .map_err(|e: http::uri::InvalidUri| ClusterError::Transport(e.to_string()))?;
+        list.headers_mut().insert(
+            http::header::ACCEPT,
+            http::HeaderValue::from_static("application/json;as=Table;v=v1;g=meta.k8s.io"),
+        );
     }
+    Ok(list)
 }
 
 /// A `meta.k8s.io/v1` Table as kube-apiserver sends it.
@@ -466,7 +388,7 @@ pub(crate) fn table_row(metadata: ObjectMeta, cells: Vec<Option<String>>) -> Tab
 }
 
 /// Reads a `meta.k8s.io/v1` Table.
-fn parse_table(body: &[u8]) -> Result<Table, ClusterError> {
+pub(crate) fn parse_table(body: &[u8]) -> Result<Table, ClusterError> {
     let table: WireTable =
         serde_json::from_slice(body).map_err(|e| ClusterError::Decode(e.to_string()))?;
     Ok(Table {
@@ -484,97 +406,6 @@ fn parse_table(body: &[u8]) -> Result<Table, ClusterError> {
             })
             .collect(),
     })
-}
-
-/// The objects of `resource` in `namespace`; `None` when its API is not installed.
-///
-/// Edge: `resource` is any kind the cluster serves.
-#[expect(
-    clippy::disallowed_types,
-    reason = "`resource` is any kind the cluster serves"
-)]
-pub(crate) async fn list_objects(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-) -> Result<Option<Vec<DynamicObject>>, ClusterError> {
-    match request_list(client, resource, namespace, &ListParams::default()).await {
-        Ok(list) => Ok(Some(list.objects()?)),
-        Err(error) => absent_or_not_installed(client, resource, error).await,
-    }
-}
-
-/// Every object of a built-in kind, without asking discovery first (see
-/// [`Cluster::list_raw`](crate::Cluster::list_raw)).
-pub(crate) async fn list_raw(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-    params: &ListParams,
-) -> Result<RawList, ClusterError> {
-    Ok(request_list(client, resource, namespace, params).await?)
-}
-
-/// The metadata of the objects of a built-in kind that carry `key=value` (see
-/// [`Cluster::list_labelled`](crate::Cluster::list_labelled)).
-pub(crate) async fn list_labelled(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-    selector: &str,
-) -> Result<Vec<ObjectMeta>, ClusterError> {
-    selected_metadata(
-        client,
-        resource,
-        namespace,
-        &ListParams::default().labels(selector),
-    )
-    .await
-}
-
-pub(crate) async fn selected_metadata(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-    params: &ListParams,
-) -> Result<Vec<ObjectMeta>, ClusterError> {
-    let list = api(client, resource, namespace)
-        .list_metadata(params)
-        .await?;
-    Ok(list
-        .items
-        .into_iter()
-        .map(|item| {
-            let mut metadata = item.metadata;
-            hide_metadata(resource, &mut metadata);
-            metadata
-        })
-        .collect())
-}
-
-/// [`crate::Cluster::list_metadata`] for a resource discovery has just named: no discovery check,
-/// and served from the watch cache when it can be (see the module documentation).
-pub(crate) async fn list_served_metadata(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: &str,
-) -> Result<Option<Vec<ObjectMeta>>, ClusterError> {
-    match api(client, resource, Some(namespace))
-        .list_metadata(&ListParams::default().match_any())
-        .await
-    {
-        Ok(list) => Ok(Some(
-            list.items
-                .into_iter()
-                .map(|item| {
-                    let mut metadata = item.metadata;
-                    hide_metadata(resource, &mut metadata);
-                    metadata
-                })
-                .collect(),
-        )),
-        Err(error) => absent(error),
-    }
 }
 
 /// One rule of a `SelfSubjectRulesReview`, as far as [`AccessRules::read_only`] needs it.

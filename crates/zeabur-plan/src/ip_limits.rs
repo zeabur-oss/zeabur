@@ -29,8 +29,8 @@ use k8s_openapi::api::networking::v1::{
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde_json::json;
-use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::{selector, traefik};
+use zeabur_model::{LocalObjectRef, WorkloadRef};
 
 use crate::access::{middleware_resource, owner_of};
 use crate::change::{Change, EgressLimitChange, RouteKind, RouteRef, Target};
@@ -91,7 +91,7 @@ pub(crate) fn offer_policy(
         let labels = template.and_then(|m| m.labels.as_ref());
         let other = other.reference();
         if selector::matches(&limited, labels.unwrap_or(&none))
-            && !planner.deletes(other.kind.as_str(), &other.name)
+            && !planner.deletes(&LocalObjectRef::of_workload(&other))
             && !planner.goes_with_its_owner(&other)?
         {
             users.push(other);

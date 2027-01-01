@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 default = ["ui"]
-ui = ["dep:zeabur-ui", "zeabur-ui/interface"]
+ui = ["dep:zeabur-ui"]
 
 [dependencies]
 zeabur-api.workspace = true

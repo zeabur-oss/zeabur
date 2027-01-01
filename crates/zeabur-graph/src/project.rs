@@ -12,7 +12,7 @@ use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::adapters::provenance::{detect_tool, managed_by};
-use zeabur_model::adapters::{Conventions, error_pages, label, traefik};
+use zeabur_model::adapters::{FIELD_MANAGER, error_pages, label, traefik};
 use zeabur_model::http_route::{
     HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, PathMatchType, maintenance_backend,
 };
@@ -36,7 +36,7 @@ use crate::pod_security::{self, Violation};
 use crate::pods::{WorkloadPods, summaries};
 use crate::restart::Writes;
 use crate::snapshot::{ByName, Snapshot, name_of};
-use crate::workload::{Workload, containers, summarise_with, workloads};
+use crate::workload::{Workload, containers, summarise, workloads};
 
 /// Which tool manages an object, from its labels and annotations.
 ///
@@ -61,12 +61,6 @@ pub fn provenance(meta: &ObjectMeta) -> Provenance {
 /// are not part of the project.
 #[must_use]
 pub fn project(snapshot: &Snapshot) -> Project {
-    project_with(snapshot, &Conventions::ZEABUR)
-}
-
-/// [`project`] under the labels and field manager of `conventions`.
-#[must_use]
-pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
     let all = workloads(snapshot);
     let graph = crate::OwnerGraph::new(snapshot);
     let attribution = attribution_of(snapshot, &all, &relations_of(snapshot, &all, &graph));
@@ -74,16 +68,7 @@ pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
     let mut writes = Writes::default();
     let services: Vec<Service> = all
         .into_iter()
-        .map(|workload| {
-            service(
-                snapshot,
-                &attribution,
-                &index,
-                &mut writes,
-                workload,
-                conventions,
-            )
-        })
+        .map(|workload| service(snapshot, &attribution, &index, &mut writes, workload))
         .collect();
     let owned = |owners: Option<&Attribution>| owners.is_some_and(|a| !a.owners.is_empty());
     let endpoints = snapshot
@@ -636,7 +621,6 @@ fn service<'a>(
     index: &Index<'a>,
     writes: &mut Writes<'a>,
     workload: Workload<'_>,
-    conventions: &Conventions,
 ) -> Service {
     // Ephemeral containers belong to running pods, not to the workload's template.
     let mut projected: Vec<Container> = workload
@@ -652,13 +636,7 @@ fn service<'a>(
                 init: view.is_init(),
                 start_command: StartCommand::of(view.command, view.args, view.env, view.env_from),
                 env: env(workload, name)?,
-                imported_env: env_from_in(
-                    snapshot,
-                    &index.objects,
-                    workload,
-                    name,
-                    &conventions.field_manager,
-                )?,
+                imported_env: env_from_in(snapshot, &index.objects, workload, name, FIELD_MANAGER)?,
                 mounts: mounts_in(&index.objects, attribution, workload, name)?,
                 resources: view.resources.and_then(container_resources),
                 probes: probes(view.probes),
@@ -673,7 +651,7 @@ fn service<'a>(
     let pods = index.pods.of(workload);
     crate::restart::mark(&index.objects, writes, pods, &mut projected);
     let me = workload.reference();
-    let summary = summarise_with(snapshot, workload, conventions);
+    let summary = summarise(snapshot, workload);
     let pods = summaries(snapshot, pods);
     let violations = workload.pod_spec().map_or_default(pod_security::violations);
     let pod_security = workload
@@ -682,7 +660,7 @@ fn service<'a>(
     let mut service = Service {
         id: zeabur_model::id::service(&snapshot.namespace, me.kind, &me.name),
         status: index.status(snapshot, workload, &summary, &pods),
-        display_name: zeabur_model::display_name(workload.meta().annotations.as_ref(), conventions),
+        display_name: zeabur_model::display_name(workload.meta().annotations.as_ref()),
         app_name: label(workload.meta().labels.as_ref(), "app.kubernetes.io/name")
             .filter(|name| *name != workload.name())
             .map(str::to_owned),

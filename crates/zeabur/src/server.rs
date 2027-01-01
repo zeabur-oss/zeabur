@@ -18,8 +18,6 @@
 //! input, so an open tab does not keep a session alive.
 
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use axum::Router;
@@ -39,7 +37,6 @@ use zeabur_api::sealing::PlanKey;
 use zeabur_auth::client::{AuthError, OAuthClient};
 use zeabur_auth::cookie;
 use zeabur_auth::flow::{FlowKey, LIFETIME_SECONDS, Pending, return_path};
-use zeabur_auth::passkey::PasskeyEndpoints;
 use zeabur_auth::session::{Activity, Bind, Clock, Credentials, Lookup, Sessions};
 use zeabur_auth::url::BaseUrl;
 use zeabur_core::guard::{self, Origins, Refusal};
@@ -95,22 +92,13 @@ enum Signed {
     IssuerDown,
 }
 
-/// The issuer's page for managing how people sign in, from its passkey endpoints.
-pub(crate) struct IssuerPage(pub(crate) PasskeyEndpoints);
-
-impl SignInPage for IssuerPage {
-    fn find(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
-        Box::pin(self.0.manage())
-    }
-}
-
 /// The whole server.
 pub(crate) fn app(
     auth: &Arc<Auth>,
     plan_key: PlanKey,
     settings: zeabur_api::Settings,
     allowed_private_hosts: Arc<[zeabur_http::PrivateHost]>,
-    sign_in: Arc<dyn SignInPage>,
+    sign_in: Option<SignInPage>,
 ) -> Router {
     let access = Arc::new(SessionAccess {
         origin: auth.public.origin(),

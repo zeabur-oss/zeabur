@@ -9,8 +9,8 @@
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_graph::Workload;
-use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
+use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{Health, ObjectReference};
 use zeabur_modules::reloader;

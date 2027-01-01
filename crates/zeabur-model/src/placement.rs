@@ -3,6 +3,7 @@
 
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::health::Health;
 use crate::readiness::{Readiness, Reason, Status};
@@ -10,8 +11,7 @@ use crate::table::{Table, TableColumnDefinition};
 use crate::{LocalObjectRef, RelationKind};
 
 /// The objects of a project: what each belongs to, how they relate, and which belong to nothing.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectPlacement {
     /// Every object of the project, in object order. Generated objects are left out and counted
@@ -53,8 +53,7 @@ impl ProjectPlacement {
 }
 
 /// An object of a project and what it belongs to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlacedObject {
     /// The object.
@@ -85,9 +84,10 @@ pub struct PlacedObject {
 }
 
 /// What a project's objects belong to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = PlacementRootKind))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
+#[schema(as = PlacementRootKind)]
 #[serde(rename_all = "camelCase")]
 pub enum RootKind {
     /// A workload that no database operator, `CronJob` or declared object controls.
@@ -104,9 +104,8 @@ pub enum RootKind {
 }
 
 /// One thing an object belongs to, and the relation that puts it there.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = PlacementRoot))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[schema(as = PlacementRoot)]
 #[serde(rename_all = "camelCase")]
 pub struct Root {
     /// What it is.
@@ -123,9 +122,8 @@ pub struct Root {
 }
 
 /// How many objects of one kind a controller generates.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = GeneratedObjects))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = GeneratedObjects)]
 #[serde(rename_all = "camelCase")]
 pub struct Generated {
     /// Their API group, empty for the core group.
@@ -137,8 +135,7 @@ pub struct Generated {
 }
 
 /// A kind and its API group.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct KindRef {
     /// The API group, empty for the core group.
@@ -159,8 +156,7 @@ impl KindRef {
 }
 
 /// Why an object has no place, and what would give it one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Unplaced {
     /// Why.
@@ -170,8 +166,7 @@ pub struct Unplaced {
 }
 
 /// Why an object belongs to nothing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum UnplacedReason {
     /// No other object names it.
@@ -213,9 +208,8 @@ pub enum UnplacedReason {
 }
 
 /// A relation that would tie an object to another.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = PlacementTie))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = PlacementTie)]
 #[serde(rename_all = "camelCase")]
 pub struct Tie {
     /// The relation.
@@ -226,8 +220,7 @@ pub struct Tie {
 }
 
 /// A relation between two objects of a project, read from fields of `from`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectRelation {
     /// The object that holds the fields.
@@ -248,8 +241,7 @@ pub struct ObjectRelation {
 }
 
 /// Whether the object a relation names exists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum RelationTarget {
     /// It exists.
@@ -261,8 +253,7 @@ pub enum RelationTarget {
 }
 
 /// The columns of one kind of Other resources.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct KindColumns {
     /// The kind's `apiVersion`.
@@ -274,9 +265,10 @@ pub struct KindColumns {
 }
 
 /// What a custom object does for its project. Zeabur owns this list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = PlacementCapability))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
+#[schema(as = PlacementCapability)]
 #[serde(rename_all = "camelCase")]
 pub enum Capability {
     /// Backups and restores.
@@ -292,8 +284,7 @@ pub enum Capability {
 }
 
 /// An object that belongs to no service, database or volume.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OtherResource {
     /// The object.

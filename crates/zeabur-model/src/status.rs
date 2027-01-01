@@ -12,13 +12,13 @@
 //! [apimachinery-errors]: https://github.com/kubernetes/apimachinery/blob/master/pkg/api/errors/errors.go
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::kernel::denied::Denied;
 use crate::kernel::object::api_group;
 
 /// A `meta/v1` `Status`: why a request or a read failed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     /// HTTP status code.
@@ -81,7 +81,6 @@ impl<T> From<Result<T, Status>> for Loaded<T> {
 
 // By hand: the derived schema copies the item's schema in instead of naming it, and the web then
 // has no type for one item.
-#[cfg(feature = "openapi")]
 mod schema {
     use std::borrow::Cow;
 
@@ -186,8 +185,7 @@ impl<T> From<Result<Vec<T>, Status>> for Listed<T> {
 }
 
 /// What a [`Status`] names: the object, the fields, and how long to wait.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusDetails {
     /// The object's name.
@@ -208,8 +206,7 @@ pub struct StatusDetails {
 }
 
 /// One field that failed: a `meta/v1` `StatusCause`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct StatusCause {
     /// The cause (`FieldValueInvalid`, `FieldValueRequired`, …).
@@ -462,8 +459,7 @@ fn qualified(kind: &str, group: &str) -> String {
 ///
 /// A review that could not be made is neither allowed nor denied, with the error in
 /// `evaluationError`: only trying tells.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AccessReview {
     /// The action is allowed.

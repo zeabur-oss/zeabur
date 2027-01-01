@@ -25,7 +25,6 @@ use serde_json::{Value, json};
 use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_model::adapters::gateway::Attachable;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
-use zeabur_model::kernel::names::Conventions;
 use zeabur_model::{
     GATEWAY_GROUP, Message, Project, WorkloadKind, WorkloadRef, http_route as httproutes,
 };
@@ -392,7 +391,6 @@ pub(crate) struct Working {
 )]
 pub(crate) struct Planner<'a> {
     pub(crate) input: Input<'a>,
-    pub(crate) conventions: &'a Conventions,
     pub(crate) project: Project,
     /// What ties the snapshot's objects to its workloads and pods.
     pub(crate) evidence: zeabur_graph::Evidence,
@@ -518,16 +516,6 @@ impl Merge {
     }
 }
 
-/// The plan for `request` against `input`.
-///
-/// # Errors
-///
-/// When a change names something that does not exist, edits an object Helm, Argo CD or Flux
-/// manages, touches a field one of them owns, or is not valid.
-pub fn plan(input: Input<'_>, request: &PlanRequest) -> Result<Plan, PlanError> {
-    plan_with(input, request, &Conventions::ZEABUR)
-}
-
 /// The class of `changes`, which all share it; [`PlanClass::Objects`] when there are none.
 ///
 /// # Errors
@@ -582,21 +570,18 @@ const TERMINAL_ALONE: &str = "terminal_change_alone";
 const TERMINAL_ALONE_DETAIL: &str = "A debug container and a tools pod are planned on their own, \
                                      from what the pod or the person's session says.";
 
-/// [`plan`] under the labels, annotations and field manager of `conventions`. A change whose object
-/// already is as it asks is left out when another change has something to do.
+/// The plan for `request` against `input`. A change whose object already is as it asks is left out
+/// when another change has something to do.
 ///
 /// # Errors
 ///
-/// As [`plan`].
-pub fn plan_with(
-    input: Input<'_>,
-    request: &PlanRequest,
-    conventions: &Conventions,
-) -> Result<Plan, PlanError> {
+/// When a change names something that does not exist, edits an object Helm, Argo CD or Flux
+/// manages, touches a field one of them owns, or is not valid.
+pub fn plan(input: Input<'_>, request: &PlanRequest) -> Result<Plan, PlanError> {
     let mut unchanged = BTreeSet::new();
     let mut first = None;
     loop {
-        match plan_of(input, request, &unchanged, conventions) {
+        match plan_of(input, request, &unchanged) {
             Err(refusal)
                 if refusal.kind == ErrorKind::Unchanged
                     && refusal.change.is_some_and(|index| unchanged.insert(index)) =>
@@ -624,7 +609,6 @@ fn plan_of(
     input: Input<'_>,
     request: &PlanRequest,
     unchanged: &BTreeSet<usize>,
-    conventions: &Conventions,
 ) -> Result<Plan, PlanError> {
     if request.changes.is_empty() {
         return Err(no_changes());
@@ -637,7 +621,7 @@ fn plan_of(
             .filter_map(crate::create::created_object)
             .filter_map(Result::ok)
             .collect(),
-        ..Planner::new(input, conventions)
+        ..Planner::new(input)
     };
     let mut updates = BTreeMap::new();
     for index in crate::create::order(&request.changes) {
@@ -672,11 +656,10 @@ fn plan_of(
 }
 
 impl<'a> Planner<'a> {
-    pub(crate) fn new(input: Input<'a>, conventions: &'a Conventions) -> Self {
+    pub(crate) fn new(input: Input<'a>) -> Self {
         Self {
             input,
-            conventions,
-            project: zeabur_graph::project_with(input.snapshot, conventions),
+            project: zeabur_graph::project(input.snapshot),
             evidence: zeabur_graph::evidence(input.snapshot),
             workloads: OnceCell::new(),
             objects: Vec::new(),

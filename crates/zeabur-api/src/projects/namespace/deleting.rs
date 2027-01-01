@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::k8s_openapi::api::core::v1::NamespaceStatus;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::{Cluster, DynamicObject, ResourceRef};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 
 /// How long the controllers may take to clean up before the deletion counts as stalled. The
 /// namespace controller looks at the Namespace again within this time.

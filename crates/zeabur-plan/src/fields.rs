@@ -16,14 +16,14 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use zeabur_graph::fields::{Fields, FieldsError, shown};
 use zeabur_model::adapters::provenance::Tool;
 
 use crate::change::FieldOwners;
 
 /// A tool that writes a field again from its own source, so a change by hand comes back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 pub enum Reapplier {
     /// Helm.
     Helm,

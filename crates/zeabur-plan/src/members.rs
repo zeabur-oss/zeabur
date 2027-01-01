@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 use k8s_openapi::api::rbac::v1::{RoleRef, Subject};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::names::{API_TOKENS_NAMESPACE, admin_only_namespace};
 
@@ -59,8 +60,7 @@ const MANAGED_BY: &str = "app.kubernetes.io/managed-by";
 const ZEABUR: &str = "zeabur";
 
 /// What a member may do in one project.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[derive(strum::Display, strum::VariantArray)]
 #[strum(serialize_all = "camelCase")]
@@ -98,8 +98,7 @@ impl ProjectRole {
 }
 
 /// A member's role in a project.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProjectGrant {
     /// The project (its namespace).
@@ -524,8 +523,7 @@ pub fn own_change(person: &str, change: &MemberChange) -> Result<(), Refusal> {
 }
 
 /// Where an app that members sign in to runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum AppKind {
     /// On a server, which can keep a secret.
@@ -535,8 +533,7 @@ pub enum AppKind {
 }
 
 /// A change to the members, as a person asks for it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum MemberChange {
     /// Invite someone: a one-time link that adds a passkey to their account, the member made
@@ -544,12 +541,9 @@ pub enum MemberChange {
     #[serde(rename_all = "camelCase")]
     Invite {
         /// Login name: lower-case letters, digits, `-` and `.`, at most 63 characters.
-        #[cfg_attr(
-            feature = "openapi",
-            schema(
-                max_length = 63,
-                pattern = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
-            )
+        #[schema(
+            max_length = 63,
+            pattern = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
         )]
         username: String,
         /// Name shown in the interface, for a new member.
@@ -596,10 +590,7 @@ pub enum MemberChange {
     #[serde(rename_all = "camelCase")]
     CreateToken {
         /// Its name: lower-case letters, digits and `-`, at most 63 characters.
-        #[cfg_attr(
-            feature = "openapi",
-            schema(max_length = 63, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
-        )]
+        #[schema(max_length = 63, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")]
         name: String,
         /// Its roles in projects.
         #[serde(default)]
@@ -635,12 +626,12 @@ pub enum MemberChange {
     #[serde(rename_all = "camelCase")]
     ConnectApp {
         /// Its name, which members see when they sign in.
-        #[cfg_attr(feature = "openapi", schema(max_length = 128))]
+        #[schema(max_length = 128)]
         name: String,
         /// Where it runs. This cannot change later.
         kind: AppKind,
         /// The addresses a sign-in may return to (redirect URIs), compared exactly.
-        #[cfg_attr(feature = "openapi", schema(max_items = 16))]
+        #[schema(max_items = 16)]
         addresses: Vec<String>,
         /// Where people open it. Anyone who opens the sign-in page can see it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -655,10 +646,10 @@ pub enum MemberChange {
         /// The app.
         client_id: String,
         /// Its name.
-        #[cfg_attr(feature = "openapi", schema(max_length = 128))]
+        #[schema(max_length = 128)]
         name: String,
         /// The addresses a sign-in may return to; none for an app that uses no address.
-        #[cfg_attr(feature = "openapi", schema(max_items = 16))]
+        #[schema(max_items = 16)]
         addresses: Vec<String>,
         /// Where people open it.
         #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -135,7 +135,7 @@ mod tests {
             (json!({"type": "builds"}), &[][..]),
             (
                 json!({"type": "chosen", "services":
-                    [{"namespace": "shop", "kind": "Deployment", "name": "api"}]}),
+                    [{"namespace": "shop", "group": "apps", "kind": "Deployment", "name": "api"}]}),
                 &["Deployment name", "Deployment namespace"],
             ),
         ] {

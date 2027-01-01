@@ -34,7 +34,7 @@ use zeabur_kube::k8s_openapi::Resource;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
 use zeabur_kube::k8s_openapi::api::core::v1::{
-    Node, PersistentVolume, Pod, Taint as NodeTaint, Toleration,
+    Namespace, Node, PersistentVolume, Pod, Taint as NodeTaint, Toleration,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
@@ -302,7 +302,7 @@ fn only_on(volume: &PersistentVolume, name: &str, nodes: &[Node]) -> bool {
 impl Now {
     async fn read(cluster: &dyn Cluster, name: &str) -> Result<Self, ApiError> {
         let (namespaces, pods, workloads) = futures_util::join!(
-            cluster.namespaces(),
+            cluster.list::<Namespace>(None),
             cluster.node_pods(name),
             read_workloads(cluster),
         );
@@ -689,7 +689,7 @@ async fn planned(
     };
     check_free(&tainted.taints, &tainted.own)?;
     let now = Now::read(cluster, name).await?;
-    let chosen: BTreeSet<NodeWorkload> = services.into_iter().map(with_group).collect();
+    let chosen: BTreeSet<NodeWorkload> = services.into_iter().collect();
     let taints = taints_for(&tainted.taints, &tainted.own, Use::Chosen, kept);
     let changes = changes(&now.services, &chosen, &tainted.own, &taints)?;
     let mut replaced: Vec<ReplacedService> = Vec::new();
@@ -837,15 +837,6 @@ fn changes(
         }
     }
     Ok(out)
-}
-
-/// `service` as a person sent it, with the group of its kind among those they can choose.
-fn with_group(service: NodeWorkload) -> NodeWorkload {
-    let group = kinds()
-        .into_iter()
-        .find(|resource| resource.kind == service.kind)
-        .map_or_else(String::new, |resource| resource.group);
-    NodeWorkload { group, ..service }
 }
 
 fn refused(workload: &NodeWorkload, why: &str) -> ApiError {

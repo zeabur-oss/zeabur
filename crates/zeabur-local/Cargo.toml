@@ -11,8 +11,8 @@ publish.workspace = true
 workspace = true
 
 [features]
-# Serve Zeabur's web interface next to the API (`zeabur-ui` with its `interface` feature).
-ui = ["dep:zeabur-ui", "zeabur-ui/interface"]
+# Serve Zeabur's web interface next to the API (`zeabur-ui`).
+ui = ["dep:zeabur-ui"]
 
 [dependencies]
 zeabur-api.workspace = true

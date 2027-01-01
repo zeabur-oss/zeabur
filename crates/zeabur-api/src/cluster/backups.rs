@@ -51,7 +51,7 @@ use zeabur_modules::velero::crd::{
 use zeabur_modules::velero::sync_log::{UnreadBackup, unread_backups};
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::{Reading, k8up};
-use zeabur_plan::json::{add, test};
+use zeabur_plan::json::add;
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write};
 
 use crate::cluster::object_store::made_with_another_key;
@@ -63,7 +63,7 @@ use crate::handlers::{AppState, Person};
 use crate::notifications::Notice;
 use crate::projects::backups::{BackupProvider, provider};
 use crate::services::cron;
-use crate::writes::{ClusterWrite, Sealer};
+use crate::writes::{ClusterWrite, Sealer, object};
 
 /// Velero's API group.
 pub(crate) const GROUP: &str = "velero.io";
@@ -1280,18 +1280,11 @@ async fn keys_from(
     locations: &[v::Location],
 ) -> Option<String> {
     let main = main_location(locations)?;
-    let secret: Secret = typed(
-        cluster
-            .find_object(&secrets(), Some(namespace), main.credential.as_deref()?)
-            .await
-            .ok()??,
-    )
-    .ok()?;
+    let secret: Secret = cluster
+        .find(Some(namespace), main.credential.as_deref()?)
+        .await
+        .ok()??;
     s3_destinations::copied_from(&secret.metadata)
-}
-
-fn secrets() -> ResourceRef {
-    ResourceRef::of::<Secret>()
 }
 
 /// What a plan reads and writes.
@@ -1303,12 +1296,6 @@ struct Computed {
     hosts: Vec<String>,
     /// The hostnames of an attach that another project serves.
     held: Vec<Held>,
-}
-
-fn version<K: kube::Resource>(object: Option<&K>) -> String {
-    object
-        .and_then(|o| o.meta().resource_version.clone())
-        .unwrap_or_default()
 }
 
 /// `object` as JSON, for a write body or the YAML a plan shows. This is an edge: the wire format
@@ -1376,13 +1363,10 @@ where
     if current.get("spec") == after.get("spec") {
         return Ok(None);
     }
-    let operations = vec![
-        test("/metadata/resourceVersion", json!(version(Some(before)))),
-        add("/spec", json!(after.get("spec"))),
-    ];
-    Ok(Some(ClusterWrite::new(
+    Ok(Some(object::patch(
         resource.target(namespace, name),
-        Write::patch(before.meta().uid.as_deref(), operations),
+        before.meta(),
+        vec![add("/spec", json!(after.get("spec")))],
     )))
 }
 
@@ -1462,57 +1446,25 @@ async fn location_writes(
     }
     let mut writes = Vec::new();
     if let Some((access, secret)) = keys {
-        let existing: Option<Secret> = cluster
-            .find_object(&secrets(), Some(namespace), v::CREDENTIALS)
-            .await
-            .map_err(|e| {
-                read_problem(
-                    e,
-                    &format!("Secret {} in {namespace}", v::CREDENTIALS),
-                    get_read("", "secrets", Some(namespace), v::CREDENTIALS),
-                )
-            })?
-            .map(typed)
-            .transpose()?;
-        let file = v::credentials_file(access, secret);
-        let annotated = |mut secret: Secret| {
-            if let Some(name) = destination {
-                s3_destinations::mark(&mut secret, name, v::CREDENTIALS_KEY);
-            }
-            value(&secret)
-        };
+        let existing = velero_secret(cluster, namespace, v::CREDENTIALS).await?;
         // Keys copied from a destination are read again at apply, so the newest keys are written.
-        let written = if destination.is_some() {
-            FILLED_AT_APPLY
-        } else {
-            file.as_str()
-        };
-        let write = match existing.as_ref() {
-            None => Write::create(annotated(v::credentials_secret(namespace, written))?),
-            Some(existing) => {
-                let mut operations = vec![
-                    test("/metadata/resourceVersion", json!(version(Some(existing)))),
-                    add("/stringData", json!({ v::CREDENTIALS_KEY: written })),
-                ];
-                operations.extend(s3_destinations::mark_ops(
-                    &existing.metadata,
-                    destination,
-                    v::CREDENTIALS_KEY,
-                ));
-                Write::patch(existing.metadata.uid.as_deref(), operations)
-            }
-        };
-        let mut write = ClusterWrite::new(secrets().target(namespace, v::CREDENTIALS), write);
-        if let Some(destination) = destination {
-            write.fill = Some(Fill::S3CredentialsFile {
-                destination: destination.to_owned(),
-                key: v::CREDENTIALS_KEY.to_owned(),
-            });
-        }
-        writes.push(write);
+        let written = destination.map_or_else(
+            || v::credentials_file(access, secret),
+            |_| FILLED_AT_APPLY.to_owned(),
+        );
+        let made = v::credentials_secret(namespace, &written);
+        let mut after = existing.clone().unwrap_or_else(|| made.clone());
+        after.string_data = made.string_data;
+        s3_destinations::mark(&mut after, destination, v::CREDENTIALS_KEY);
+        let fill = destination.map(|destination| Fill::S3CredentialsFile {
+            destination: destination.to_owned(),
+            key: v::CREDENTIALS_KEY.to_owned(),
+        });
+        let write = object::put(existing.as_ref(), &after)?;
+        writes.extend(write.map(|write| ClusterWrite { fill, ..write }));
     }
     if let Some(pem) = given.ca_cert.map(str::trim).filter(|pem| !pem.is_empty()) {
-        writes.push(ca_write(cluster, namespace, pem).await?);
+        writes.extend(ca_write(cluster, namespace, pem).await?);
     }
     let name = current
         .and_then(|c| c.metadata.name.clone())
@@ -1536,35 +1488,28 @@ async fn location_writes(
     Ok(writes)
 }
 
+/// The Secret `name` in Velero's namespace, as read.
+async fn velero_secret(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    name: &str,
+) -> Result<Option<Secret>, ApiError> {
+    let what = format!("Secret {name} in {namespace}");
+    object::read_as(cluster, Some(namespace), name, &what).await
+}
+
 /// Writes the CA certificates into [`v::CA`], creating it or replacing its value. They are not
 /// secret, so the plan shows them.
 async fn ca_write(
     cluster: &dyn Cluster,
     namespace: &str,
     pem: &str,
-) -> Result<ClusterWrite, ApiError> {
-    let existing: Option<Secret> = cluster
-        .find_object(&secrets(), Some(namespace), v::CA)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                &format!("Secret {} in {namespace}", v::CA),
-                get_read("", "secrets", Some(namespace), v::CA),
-            )
-        })?
-        .map(typed)
-        .transpose()?;
-    let write = if let Some(existing) = &existing {
-        let operations = vec![
-            test("/metadata/resourceVersion", json!(version(Some(existing)))),
-            add("/stringData", json!({ v::CA_KEY: pem })),
-        ];
-        Write::patch(existing.metadata.uid.as_deref(), operations)
-    } else {
-        Write::create(value(&v::ca_secret(namespace, pem))?)
-    };
-    Ok(ClusterWrite::new(secrets().target(namespace, v::CA), write))
+) -> Result<Option<ClusterWrite>, ApiError> {
+    let existing = velero_secret(cluster, namespace, v::CA).await?;
+    let made = v::ca_secret(namespace, pem);
+    let mut after = existing.clone().unwrap_or_else(|| made.clone());
+    after.string_data = made.string_data;
+    object::put(existing.as_ref(), &after)
 }
 
 /// Creates the SSE-C key of a new location when it does not exist. An existing key stays, because
@@ -1574,19 +1519,10 @@ async fn backup_key_write(
     namespace: &str,
     sealer: &Sealer,
 ) -> Result<Option<ClusterWrite>, ApiError> {
-    let existing: Option<Secret> = cluster
-        .find_object(&secrets(), Some(namespace), v::BACKUP_KEY)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                &format!("Secret {} in {namespace}", v::BACKUP_KEY),
-                get_read("", "secrets", Some(namespace), v::BACKUP_KEY),
-            )
-        })?
-        .map(typed)
-        .transpose()?;
-    if existing.is_some() {
+    if velero_secret(cluster, namespace, v::BACKUP_KEY)
+        .await?
+        .is_some()
+    {
         return Ok(None);
     }
     // 24 random bytes in base64url are the 32 bytes the AWS plugin needs.
@@ -1598,37 +1534,18 @@ async fn backup_key_write(
                 "The system random number generator failed, so Zeabur could not make the backup key.",
             ))
         })?;
-    let mut write = ClusterWrite::create(
-        secrets().target(namespace, v::BACKUP_KEY),
-        value(&v::backup_key_secret(namespace, FILLED_AT_APPLY))?,
-    );
-    sealer.seal(
-        &mut write,
-        BTreeMap::from([(v::BACKUP_KEY_KEY.to_owned(), key)]),
-    )?;
-    Ok(Some(write))
-}
-
-fn namespaces() -> ResourceRef {
-    ResourceRef::new("", "v1", "namespaces", "Namespace")
+    let mut write = object::put(None, &v::backup_key_secret(namespace, FILLED_AT_APPLY))?;
+    if let Some(write) = &mut write {
+        sealer.seal(write, BTreeMap::from([(v::BACKUP_KEY_KEY.to_owned(), key)]))?;
+    }
+    Ok(write)
 }
 
 async fn namespace_object(
     cluster: &dyn Cluster,
     name: &str,
 ) -> Result<Option<Namespace>, ApiError> {
-    cluster
-        .find_object(&namespaces(), None, name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                &format!("namespace {name}"),
-                get_read("", "namespaces", None, name),
-            )
-        })?
-        .map(typed)
-        .transpose()
+    object::read_as(cluster, None, name, &format!("namespace {name}")).await
 }
 
 /// The namespace of a copy: a project like a new one, enforcing the Pod Security level of the
@@ -1641,12 +1558,7 @@ async fn namespace_object(
     reason = "a plan write carries the raw object of any kind"
 )]
 fn copy_namespace(into: &str, source: &Namespace) -> Result<Value, ApiError> {
-    let made = zeabur_plan::project_namespace(
-        &zeabur_plan::Conventions::ZEABUR,
-        into,
-        None,
-        PodSecurityLevel::Restricted,
-    );
+    let made = zeabur_plan::project_namespace(into, None, PodSecurityLevel::Restricted);
     let mut namespace: Namespace = serde_json::from_value(made).map_err(|e| unreadable(&e))?;
     let enforce = source
         .metadata

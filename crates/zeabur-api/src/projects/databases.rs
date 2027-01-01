@@ -39,8 +39,9 @@ use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
+use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, DynamicObject, LogOptions};
+use zeabur_kube::{Cluster, DynamicObject, ListRequest, LogOptions, ResourceRef};
 use zeabur_model::readiness::Condition;
 use zeabur_model::{PodSummary, Reader};
 use zeabur_modules::database_backups::Current;
@@ -353,10 +354,11 @@ async fn check_maria_restores(cluster: &dyn Cluster, project: &str, items: &mut 
         .filter(|db| mariadb_operator::needs_restore_events(db))
         .collect();
     if !copies.is_empty() {
-        match cluster
-            .list_events(project, mariadb_operator::RESTORE_FAILURES)
-            .await
-        {
+        let events = ResourceRef::of::<Event>();
+        let request =
+            ListRequest::new(&events, Some(project)).fields(mariadb_operator::RESTORE_FAILURES);
+        let read = cluster.list_page(&request).await;
+        match read.and_then(|list| list.typed::<Event>()) {
             Ok(events) => {
                 for copy in copies {
                     mariadb_operator::check_restore(copy, &events);
@@ -464,17 +466,11 @@ impl Listed {
         project: &str,
         jobs: &[Job],
     ) -> Found {
-        let mut with = Objects::default();
-        if self.clusters.iter().any(|(provider, clusters)| {
+        let needed = self.clusters.iter().any(|(provider, clusters)| {
             provider.with.contains(&databases::JOBS)
                 && clusters.as_ref().is_ok_and(|c| !c.is_empty())
-        }) {
-            let jobs = jobs
-                .iter()
-                .filter_map(|job| serde_json::from_value(serde_json::to_value(job).ok()?).ok())
-                .collect();
-            with.insert(databases::JOBS, jobs);
-        }
+        });
+        let with = Objects::of_jobs(if needed { jobs.to_vec() } else { Vec::new() });
         found(catalogue, project, self.clusters, &with, &[], self.errors)
     }
 }

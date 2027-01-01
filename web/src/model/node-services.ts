@@ -2,6 +2,7 @@ import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { memoryOf, millicoresOf, podsOf } from "@/lib/amount"
 
+import { workloadKey } from "@/model/reservation"
 import { collidingNames, menuName } from "@/model/service-actions"
 
 export type ServerColumn = "name" | "replicas" | "cpu" | "memory"
@@ -24,12 +25,12 @@ function sum(rows: ServerRow[], column: "cpu" | "memory") {
   return total
 }
 
-function row(item: Schemas.NodeService & { showKind?: boolean }): ServerRow {
+function row(item: Schemas.NodeService & { showKind?: boolean; kind?: string }): ServerRow {
   const { workload, replicas, usage } = item
   const complete = usage && podsOf(usage) === replicas ? usage : undefined
   return {
-    key: [workload.namespace, workload.kind, workload.name].join("/"),
-    name: menuName({ ...workload, showKind: item.showKind }),
+    key: workloadKey(workload),
+    name: menuName({ ...workload, kind: item.kind ?? workload.kind, showKind: item.showKind }),
     item,
     replicas,
     cpu: millicoresOf(complete),
@@ -39,7 +40,9 @@ function row(item: Schemas.NodeService & { showKind?: boolean }): ServerRow {
 
 export function serverServices(data: Schemas.NodeServices) {
   const items = data.items.filter((i) => !i.component)
-  const collision = collidingNames(items.map((i) => i.workload))
+  const workloads = items.map((i) => i.workload)
+  const collision = collidingNames(workloads)
+  const sameKind = collidingNames(workloads, (w) => [w.namespace, w.kind, w.name].join("/"))
   return items.map((item) => {
     const showKind = collision(item.workload)
     const actions = item.actions && {
@@ -47,7 +50,13 @@ export function serverServices(data: Schemas.NodeServices) {
       showKind,
       elsewhere: data.podScan === "complete" ? item.actions.elsewhere : undefined,
     }
-    return { ...item, showKind, actions }
+    const { group, kind } = item.workload
+    return {
+      ...item,
+      showKind,
+      kind: sameKind(item.workload) ? `${kind}.${group}` : kind,
+      actions,
+    }
   })
 }
 

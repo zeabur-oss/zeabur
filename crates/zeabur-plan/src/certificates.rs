@@ -686,8 +686,8 @@ impl Planner<'_> {
             ingress.uid.as_deref(),
             service.map(|s| (LABEL_SERVICE, s)),
         );
-        let workloads = self.users(&ObjectName::of("Secret", name));
-        let object = LocalObjectRef::new("", "Secret", name);
+        let object = LocalObjectRef::of::<Secret>(name);
+        let workloads = self.users(&object);
         let pods: BTreeSet<String> = self
             .evidence
             .pods()

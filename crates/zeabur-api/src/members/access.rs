@@ -33,7 +33,7 @@
 //! [k8s-escalation]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#restrictions-on-role-binding-creation-or-update
 
 use zeabur_core::problem::Denied;
-use zeabur_kube::{Cluster, ClusterError, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_plan::members::RoleBinding;
 pub use zeabur_plan::members::{
     BASELINE_ROLE, Binding, Holder, MEMBER_LABEL, ProjectGrant, ProjectRole, RBAC_GROUP,

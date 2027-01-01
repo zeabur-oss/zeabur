@@ -1,6 +1,7 @@
 //! Where a projected value comes from.
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::is_false;
 pub use crate::kernel::origin::{Evidence, ObjectReference};
@@ -9,8 +10,9 @@ pub use crate::kernel::origin::{Evidence, ObjectReference};
 ///
 /// This is the *value's* source, which is what a client needs to show or change it: a literal is
 /// edited in place, a Secret or ConfigMap key is edited in that object.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 pub enum SourceKind {
     /// `value`, written in the workload itself.
     Literal,
@@ -27,10 +29,9 @@ pub enum SourceKind {
 }
 
 /// The source of a value: its kind and, for references, the object and key it reads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "openapi", schema(as = ValueSource))]
+#[schema(as = ValueSource)]
 pub struct Source {
     /// What the value is read from.
     pub kind: SourceKind,
@@ -64,8 +65,7 @@ impl Source {
 }
 
 /// A Kubernetes object in the projected namespace.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectRef {
     /// The object's kind, such as `ConfigMap`.

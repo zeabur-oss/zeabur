@@ -4,12 +4,12 @@
 //! [k8s-pss]: https://kubernetes.io/docs/concepts/security/pod-security-standards/
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// The user and groups a workload's pods run as, and whether the kubelet checks that the user is
 /// not root: its first container's security context, else the pod's. An absent user or group is
 /// the image's.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RunAs {
     /// `runAsUser`.
@@ -27,8 +27,9 @@ pub struct RunAs {
 }
 
 /// A Pod Security Standards level, from the least to the most restrictive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "camelCase")]
 #[derive(strum::EnumString, strum::IntoStaticStr, strum::VariantArray)]
 #[strum(serialize_all = "camelCase")]
@@ -67,8 +68,7 @@ impl PodSecurityLevel {
 }
 
 /// A setting of a pod template that a level does not allow.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PodSecuritySetting {
     /// The container that has it; absent for a setting of the pod.

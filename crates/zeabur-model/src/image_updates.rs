@@ -4,6 +4,7 @@
 //! [keel]: https://keel.sh/docs/#policies
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::adapters::images;
 
@@ -31,8 +32,9 @@ pub const KEEL_ANNOTATIONS: [&str; 4] = [
 ];
 
 /// Which new versions of an image Keel moves a workload to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ImagePolicy {
     /// `1.2.3` to `1.2.4`, not `1.3.0`.
@@ -92,8 +94,7 @@ fn is_version(tag: &str) -> bool {
 }
 
 /// A day of the week.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum Weekday {
     /// Monday.
@@ -133,8 +134,7 @@ impl Weekday {
 }
 
 /// When Keel looks for a new image: once a day or once a week, at the start of an hour, in UTC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateWindow {
     /// The day; every day when left out.
@@ -180,8 +180,7 @@ impl UpdateWindow {
 }
 
 /// What Keel does with a workload now, by its annotations.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum UpdateSetting {
     /// Keel looks for new image tags itself, as Zeabur's setting writes it.
@@ -208,8 +207,7 @@ pub enum UpdateSetting {
 }
 
 /// A long-running workload's automatic image updates.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageUpdates {
     /// What Keel does now; absent when it leaves the workload alone.

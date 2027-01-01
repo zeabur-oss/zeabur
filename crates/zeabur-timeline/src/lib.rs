@@ -40,6 +40,7 @@ use k8s_openapi::api::core::v1::Pod;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
+use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_graph::fields::{Fields, Step};
 use zeabur_graph::{Snapshot, Workload};
@@ -53,8 +54,7 @@ use zeabur_plan::{Change, PlanRequest, Release};
 pub const LIMIT: usize = 200;
 
 /// What an entry records.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum EntryKind {
     /// A new pod template: a release.
@@ -68,8 +68,7 @@ pub enum EntryKind {
 }
 
 /// The tool behind a field manager, by its name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ManagerTool {
     /// Zeabur's plans.
@@ -91,8 +90,7 @@ pub enum ManagerTool {
 }
 
 /// Who wrote, as far as `managedFields` say.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Writer {
     /// The field manager.
@@ -108,8 +106,7 @@ pub struct Writer {
 }
 
 /// A release, as an entry names it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ReleaseRef {
     /// Its number.
@@ -126,8 +123,7 @@ pub struct ReleaseRef {
 }
 
 /// An image a release replaced.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageChange {
     /// The image of the release before.
@@ -137,8 +133,7 @@ pub struct ImageChange {
 }
 
 /// One thing that happened.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineEntry {
     /// When: the release's creation, the write, the last event, the termination.
@@ -183,8 +178,7 @@ pub struct TimelineEntry {
 }
 
 /// A timeline.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Timeline {
     /// `projects/<project>/timeline` or `projects/<project>/services/<kind>/<name>/timeline`.

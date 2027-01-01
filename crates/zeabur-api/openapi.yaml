@@ -22594,7 +22594,11 @@ components:
       - namespace
       - kind
       - name
+      - group
       properties:
+        group:
+          type: string
+          description: The API group of `kind`; empty for a `Pod`.
         kind:
           type: string
           description: "`Deployment`, `StatefulSet`, the kind of an operator's resource, or `Pod`."

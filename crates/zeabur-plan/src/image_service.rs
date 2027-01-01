@@ -29,6 +29,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use utoipa::ToSchema;
 use zeabur_model::image::Reference;
 use zeabur_model::kernel::dns::{is_hostname, is_rfc1035_label};
 use zeabur_model::{PodSecurityLevel, StartCommand, starting};
@@ -49,22 +50,18 @@ pub const IMAGE_PATTERN: &str = "^[a-z0-9][A-Za-z0-9._/:@-]*$";
 const STOP_DELAY_SECONDS: i64 = 5;
 
 /// A [`crate::Change::CreateImageService`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImageServiceChange {
     /// The service's name, which its workload, Service and Ingress share.
-    #[cfg_attr(
-        feature = "openapi",
-        schema(max_length = 40, pattern = "^[a-z]([-a-z0-9]*[a-z0-9])?$")
-    )]
+    #[schema(max_length = 40, pattern = "^[a-z]([-a-z0-9]*[a-z0-9])?$")]
     pub name: String,
     /// The image reference.
-    #[cfg_attr(feature = "openapi", schema(pattern = "^[a-z0-9][A-Za-z0-9._/:@-]*$"))]
+    #[schema(pattern = "^[a-z0-9][A-Za-z0-9._/:@-]*$")]
     pub image: String,
     /// The port the app listens on. Left out: a worker, which takes no connections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(minimum = 1))]
+    #[schema(minimum = 1)]
     pub port: Option<u16>,
     /// Ports besides `port` the Kubernetes Service carries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -83,7 +80,7 @@ pub struct ImageServiceChange {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub volumes: Vec<ServiceVolume>,
     /// How many pods run.
-    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20))]
+    #[schema(minimum = 1, maximum = 20)]
     pub replicas: u32,
     /// What a private image is pulled with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -99,8 +96,7 @@ pub struct ImageServiceChange {
 }
 
 /// What a private image is pulled with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ImagePull {
     /// A login to its registry. A new service keeps it in the Secret `<name>-registry`.
@@ -113,8 +109,7 @@ pub enum ImagePull {
 }
 
 /// A variable of a new service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(try_from = "VariableFields")]
 pub struct ServiceVariable {
     /// The variable's name.
@@ -174,8 +169,7 @@ impl ServiceVariable {
 }
 
 /// The value of a variable of a new service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum ServiceValue {
     /// The value itself.
@@ -227,15 +221,11 @@ impl TryFrom<VariableFields> for ServiceVariable {
 }
 
 /// A claim of a new service and where it is mounted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceVolume {
     /// The volume's name; the claim is `<service>-<name>`.
-    #[cfg_attr(
-        feature = "openapi",
-        schema(max_length = 63, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
-    )]
+    #[schema(max_length = 63, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")]
     pub name: String,
     /// Where the container sees it; absolute.
     pub mount_path: String,
@@ -247,8 +237,7 @@ pub struct ServiceVolume {
 }
 
 /// A login to a private registry.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegistryLogin {
     /// The registry's host, such as `ghcr.io`.
@@ -269,8 +258,7 @@ impl std::fmt::Debug for RegistryLogin {
 }
 
 /// Hosts an init container waits for, with the image that waits.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WaitFor {
     /// Each host and port, waited for in turn.
@@ -280,8 +268,7 @@ pub struct WaitFor {
 }
 
 /// A host and a port.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPort {
     /// The host.

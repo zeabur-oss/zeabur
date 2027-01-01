@@ -6,8 +6,11 @@ export type MenuService = (Service | Schemas.NodeServiceActions) & { showKind?: 
 
 export const serviceKey = (s: MenuService) => s.id + "@" + (s.createdAt ?? "")
 
-export function collidingNames(workloads: Schemas.NodeWorkload[]) {
-  const key = (s: Schemas.NodeWorkload) => s.namespace + "/" + s.name
+type Named = Pick<Schemas.NodeWorkload, "namespace" | "kind" | "name">
+
+const nameKey = (s: Named) => s.namespace + "/" + s.name
+
+export function collidingNames(workloads: Named[], key = nameKey) {
   const seen = new Set<string>()
   const repeated = new Set<string>()
   for (const workload of workloads) {
@@ -15,7 +18,7 @@ export function collidingNames(workloads: Schemas.NodeWorkload[]) {
     if (seen.has(name)) repeated.add(name)
     seen.add(name)
   }
-  return (s: Schemas.NodeWorkload) => repeated.has(key(s))
+  return (s: Named) => repeated.has(key(s))
 }
 
 export const menuName = (s: { name: string; kind: string; showKind?: boolean }, name = s.name) =>

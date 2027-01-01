@@ -9,8 +9,6 @@ pub mod provenance;
 pub mod selector;
 pub mod traefik;
 
-/// The label and annotation keys and the field manager, Zeabur's by default.
-pub use crate::kernel::names::Conventions;
 /// The label that names the service a scheduled task was made from.
 pub use crate::kernel::names::LABEL_TASK_OF;
 /// The field manager (`fieldManager`) Zeabur's writes are recorded under in `managedFields`.

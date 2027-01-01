@@ -1,15 +1,11 @@
-//! With the `interface` feature, generates the table of Zeabur's web-interface files from
-//! `ZEABUR_UI_DIST`, which `scripts/build-ui.sh` fills ([`zeabur_embed`]). Without it, the crate
-//! embeds nothing and needs no `ZEABUR_UI_DIST`.
+//! Generates the table of Zeabur's web-interface files from `ZEABUR_UI_DIST`, which
+//! `scripts/build-ui.sh` fills ([`zeabur_embed`]).
 
 use proc_macro2::TokenStream;
 use quote::quote;
 use zeabur_embed::{Entry, Kind};
 
 fn main() {
-    if std::env::var_os("CARGO_FEATURE_INTERFACE").is_none() {
-        return;
-    }
     zeabur_embed::generate(
         "ZEABUR_UI_DIST",
         "run scripts/build-ui.sh and set ZEABUR_UI_DIST to its output directory, or build \

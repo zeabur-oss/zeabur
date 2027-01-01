@@ -22,10 +22,11 @@ pub(crate) mod tests {
     use zeabur_api::Settings;
     use zeabur_api::settings::GitHubSettings;
     use zeabur_api::used::Used;
-    use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Secret};
+    use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{
-        Cluster as _, Identity, NamespaceObjects, ResourceRef, WriteBody, WriteRequest,
+        Cluster as _, ClusterExt as _, Identity, NamespaceObjects, ResourceRef, WriteBody,
+        WriteRequest,
     };
     use zeabur_telemetry::Feature;
 
@@ -222,22 +223,13 @@ pub(crate) mod tests {
         });
     }
 
-    /// What the last write to Builder's grants puts in them.
-    fn written(cluster: &MemoryCluster) -> Value {
-        let body = cluster
-            .inspect(|s| {
-                s.writes
-                    .iter()
-                    .rev()
-                    .find(|w| w.target.name == "github-app-installations")
-                    .map(|w| w.body.clone())
-            })
-            .flatten()
+    /// What Builder's grants hold.
+    async fn written(cluster: &MemoryCluster) -> Value {
+        let grants: Option<ConfigMap> = cluster
+            .find(Some("builder-system"), "github-app-installations")
+            .await
             .unwrap();
-        let WriteBody::JsonPatch(operations) = body else {
-            panic!("{body:?}")
-        };
-        json!(operations.last())["value"].clone()
+        json!(grants.unwrap().data)
     }
 
     fn cluster() -> MemoryCluster {
@@ -504,7 +496,7 @@ pub(crate) mod tests {
         let (_, blog) = send(&app, "GET", "/api/v1/projects/blog/github-app", None).await;
         assert_eq!(blog["installations"][0]["id"], INSTALLATION);
         assert_eq!(
-            written(&cluster),
+            written(&cluster).await,
             json!({"4242": format!("blog/{}", uid("blog"))})
         );
     }
@@ -525,7 +517,7 @@ pub(crate) mod tests {
         assert_eq!(planned["warnings"], json!([]), "{planned}");
         apply(&app, &planned).await;
         assert_eq!(
-            written(&cluster),
+            written(&cluster).await,
             json!({"4242": format!("blog/{}, shop/{}", uid("blog"), uid("shop"))})
         );
         let (_, found) = send(&app, "GET", BASE, None).await;
@@ -560,7 +552,7 @@ pub(crate) mod tests {
         assert_eq!(places, ["builder-system", "shop"], "{planned}");
         apply(&app, &planned).await;
         assert_eq!(
-            written(&cluster),
+            written(&cluster).await,
             json!({"4242": format!("shop/{}", uid("shop"))})
         );
 

@@ -13,7 +13,7 @@
 use zeabur_apply::refusals::already_exist;
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_graph::{Snapshot, controller_of};
-use zeabur_kube::{Cluster, DynamicObject};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject};
 use zeabur_modules::databases::{DatabaseProvider, MADE, PROVIDERS};
 use zeabur_modules::seaweedfs::{CREDENTIALS, SEAWEEDS};
 use zeabur_modules::{Read, cloudnative_pg};

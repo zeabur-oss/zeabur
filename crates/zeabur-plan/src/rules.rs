@@ -4,12 +4,9 @@
 //! managed-object refusal codes, the diff a person confirms, and where a workload keeps its pod
 //! template.
 
-#![cfg_attr(
-    feature = "openapi",
-    expect(
-        clippy::option_if_let_else,
-        reason = "the code utoipa makes for the generic EnvSource"
-    )
+#![expect(
+    clippy::option_if_let_else,
+    reason = "the code utoipa makes for the generic EnvSource"
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +18,7 @@ use serde::{Deserialize, Deserializer, Serialize};
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
+use utoipa::ToSchema;
 use zeabur_model::adapters::provenance::Tool;
 use zeabur_model::kernel::dns::is_hostname;
 
@@ -61,8 +59,7 @@ pub fn route_labels(name: &str) -> Option<BTreeMap<String, String>> {
 // ── Environment variables ────────────────────────────────────────────────────────────────────
 
 /// One requested change to a container's environment.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub enum EnvEdit<F = EnvValueFrom> {
     /// Set a variable.
@@ -93,8 +90,7 @@ impl<F> EnvEdit<F> {
 }
 
 /// A variable as the `env` of a container has it (`EnvVar`), with a value or a `valueFrom`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(try_from = "EnvFields<F>")]
 pub struct EnvSet<F = EnvValueFrom> {
     /// The variable.
@@ -105,8 +101,7 @@ pub struct EnvSet<F = EnvValueFrom> {
 }
 
 /// Where the value of a variable comes from.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum EnvSource<F = EnvValueFrom> {
     /// The value itself.
@@ -164,8 +159,7 @@ impl<F> TryFrom<EnvFields<F>> for EnvSet<F> {
 }
 
 /// What a variable reads, as Kubernetes' `EnvVarSource` names it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", try_from = "ValueFromFields")]
 #[expect(clippy::enum_variant_names, reason = "the names are Kubernetes'")]
 pub enum EnvValueFrom {
@@ -211,8 +205,7 @@ pub(crate) fn at_most_one<T, const N: usize>(
 }
 
 /// A key of a Secret, where nothing else can hold the value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SecretValueFrom {
     /// The key.
@@ -232,8 +225,7 @@ impl SecretValueFrom {
 }
 
 /// A key of a Secret or ConfigMap.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KeyRef {
     /// The object.
@@ -243,8 +235,7 @@ pub struct KeyRef {
 }
 
 /// A field of a pod.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FieldRef {
     /// Its path, such as `metadata.name`.
@@ -363,8 +354,7 @@ pub const fn managed_code(tool: Tool) -> &'static str {
 pub const REDACTED: &str = zeabur_graph::manifest::HIDDEN;
 
 /// One changed field.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct FieldChange {
     /// The field, dotted; keyed list entries as `[name=app]` or `[containerPort=53,protocol=UDP]`,
     /// others by position.
@@ -458,9 +448,8 @@ fn is_noise(path: &str) -> bool {
         ]
         .iter()
         .any(|noise| {
-            path == *noise
-                || path.starts_with(&format!("{noise}."))
-                || path.starts_with(&format!("{noise}["))
+            path.strip_prefix(noise)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
         })
 }
 

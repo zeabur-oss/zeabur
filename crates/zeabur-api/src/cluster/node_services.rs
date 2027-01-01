@@ -15,7 +15,7 @@ use zeabur_core::problem::{Denied, Status};
 use zeabur_core::quantity;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterPod, ContainerResources};
+use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, ContainerResources};
 use zeabur_model::kernel::object::api_group;
 use zeabur_model::{
     DataStore, LocalObjectRef, ObjectReference, Replicas, ResourceList, ServiceRole, WorkloadKind,
@@ -41,8 +41,7 @@ pub struct NodeWorkload {
     pub kind: String,
     /// The name.
     pub name: String,
-    /// The API group of `kind`; never sent.
-    #[serde(skip)]
+    /// The API group of `kind`; empty for a `Pod`.
     pub group: String,
 }
 
@@ -415,8 +414,10 @@ pub(crate) async fn list(
     Path(node): Path<String>,
 ) -> Result<Json<NodeServices>, ApiError> {
     let mut errors = Vec::new();
-    let (pods, namespaces) =
-        futures_util::join!(cluster.cluster_pods(WIDE_LIMIT), cluster.namespaces());
+    let (pods, namespaces) = futures_util::join!(
+        cluster.cluster_pods(WIDE_LIMIT),
+        cluster.list::<Namespace>(None)
+    );
     let namespaces = optional(namespaces, list_read("", "namespaces", None), &mut errors)
         .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?;
     let wide = optional(pods, list_read("", "pods", None), &mut errors)

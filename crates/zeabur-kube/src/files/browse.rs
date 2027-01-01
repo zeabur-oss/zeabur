@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::{KeyToPath, Pod, Volume};
 use serde::Serialize;
+use utoipa::ToSchema;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 
@@ -51,8 +52,7 @@ pub const MAX_PREVIEW: u64 = 1_000_000;
 const KERNEL: [&str; 3] = ["/proc", "/sys", "/dev"];
 
 /// What a mount is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum FileMountKind {
     /// A `PersistentVolumeClaim`.
@@ -70,8 +70,7 @@ pub enum FileMountKind {
 }
 
 /// When a mount's files go away.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum FileLost {
     /// When the replica is replaced.
@@ -81,8 +80,7 @@ pub enum FileLost {
 }
 
 /// A place in the container's file system.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FileMount {
     /// Where it is mounted.
@@ -115,8 +113,7 @@ pub struct FileMount {
 }
 
 /// How the files are reached.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum FileReaderKind {
     /// Through the container itself.
@@ -131,8 +128,7 @@ pub enum FileReaderKind {
 }
 
 /// How the files are reached, and what is missing when they are not.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FileReader {
     /// How.
@@ -150,8 +146,7 @@ pub struct FileReader {
 }
 
 /// The limits of this server.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FileLimits {
     /// The most entries a listing returns.
@@ -163,8 +158,7 @@ pub struct FileLimits {
 }
 
 /// A container's mounts and how its files are reached.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Files {
     /// The pod.
@@ -184,8 +178,7 @@ pub struct Files {
 }
 
 /// What an entry is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum FileEntryType {
     /// A file.
@@ -199,8 +192,7 @@ pub enum FileEntryType {
 }
 
 /// One entry of a folder.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FileEntry {
     /// Its name.
@@ -218,8 +210,7 @@ pub struct FileEntry {
 }
 
 /// A folder's entries.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FileList {
     /// The folder.
@@ -233,8 +224,7 @@ pub struct FileList {
 }
 
 /// One entry a search found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FileMatch {
     /// The folder it is in.
@@ -244,8 +234,7 @@ pub struct FileMatch {
 }
 
 /// What a search found below a folder.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FileMatches {
     /// The folder searched.
@@ -257,8 +246,7 @@ pub struct FileMatches {
 }
 
 /// A file shown as text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FilePreview {
     /// The file, links resolved.

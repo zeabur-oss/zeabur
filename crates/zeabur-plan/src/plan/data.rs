@@ -187,10 +187,8 @@ impl Planner<'_> {
         if let Some(object) = edited.as_object_mut() {
             object.insert("data".to_owned(), Value::Object(data));
         }
-        for operation in edit_operations(current, &edited) {
-            self.patch(index, operation)?;
-        }
-        Ok(())
+        let operations = edit_operations(current, &edited);
+        self.patch(index, operations)
     }
 
     /// A Secret's key changes. Only an addition needs the existing keys.

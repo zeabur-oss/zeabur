@@ -20,10 +20,17 @@ export const defaultDrain: DrainOptions = {
 /** A pod without a controller, which nothing creates again. */
 export const unmanaged = ({ workload }: Schemas.DrainedService) => workload.kind === "Pod"
 
-const WITH_PAGE = new Set(["Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"])
+const WITH_PAGE = new Set([
+  "apps/Deployment",
+  "apps/StatefulSet",
+  "apps/DaemonSet",
+  "batch/Job",
+  "batch/CronJob",
+])
 
 /** Whether the workload is a service with a page of its own. */
-export const hasServicePage = ({ kind }: Schemas.NodeWorkload) => WITH_PAGE.has(kind)
+export const hasServicePage = ({ group, kind }: Schemas.NodeWorkload) =>
+  WITH_PAGE.has(`${group}/${kind}`)
 
 /** Whether kubectl refuses the whole drain, because `options` don't allow what it would delete. */
 export const needsPermission = (services: Schemas.DrainedService[], options: DrainOptions) =>

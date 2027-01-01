@@ -21,6 +21,7 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use zeabur_model::Message;
 
 /// `kubectl rollout restart` and Zeabur's own restart set this annotation of the pod template.
@@ -34,9 +35,8 @@ const RELOADER_VARIABLE: &str = "STAKATER_";
 const CHECKSUM: &str = "checksum/";
 
 /// A setting that two releases of a workload have differently.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = ReleaseDifference))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ReleaseDifference)]
 #[serde(rename_all = "camelCase")]
 pub struct Difference {
     /// The setting: `release.setting.<image|variable|…>`, with the `container` when the template

@@ -1,6 +1,7 @@
 //! Where a value comes from: the Kubernetes object and the field inside it.
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// Where a value is *declared* or read from: the Kubernetes object and the field inside it.
 ///
@@ -17,8 +18,7 @@ use serde::{Deserialize, Serialize};
 /// addressed by that key, `containers[name=app]`; an atomic list by index, `envFrom[0]`.
 ///
 /// [k8s-api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#object-references
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectReference {
     /// The object's `apiVersion`, when the response stands alone.
@@ -46,8 +46,7 @@ pub struct ObjectReference {
 
 /// What a conclusion rests on: the object and field it read, and the value read there (`4` at a
 /// quota's `status.hard.requests.cpu`), when the value is what matters.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
 pub struct Evidence {
     /// The object and field.
     #[serde(flatten)]

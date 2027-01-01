@@ -17,16 +17,15 @@ use std::collections::BTreeMap;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use serde::Deserialize as _;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use zeabur_catalog::Rendered;
 use zeabur_catalog::templates::{INSTANCE_LABEL, annotate};
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::k8s_openapi::Resource;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
-use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef,
-};
-use zeabur_plan::json::{replace, test};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::{Cluster, ClusterError, ObjectTarget, ResourceRef};
 use zeabur_plan::{Change, PlanRequest, PlannedObject, Write};
 use zeabur_release::{
     Base, Identity, Index, Overlay, ReleaseError as Error, Revision, TYPE, checksum,
@@ -34,6 +33,7 @@ use zeabur_release::{
 
 use crate::error::ApiError;
 use crate::projects::templates::{self, Render, Renders};
+use crate::writes::{ClusterWrite, object};
 
 pub(crate) const REV: &str = "templates.zeabur.com/release";
 const HASH: &str = "templates.zeabur.com/release-digest";
@@ -52,18 +52,12 @@ fn error(e: Error) -> ApiError {
 fn invalid() -> ApiError {
     error(Error::Invalid)
 }
-fn target(id: &Identity, rev: Option<u32>) -> ObjectTarget {
-    let (resource, name) = rev.map_or_else(
-        || (ResourceRef::of::<ConfigMap>(), id.name()),
-        |n| (ResourceRef::of::<Secret>(), id.secret(n)),
-    );
-    resource.target(&id.project, &name)
-}
-async fn read(cluster: &dyn Cluster, t: &ObjectTarget) -> Result<Option<DynamicObject>, ApiError> {
-    cluster
-        .find_object(&t.resource, t.namespace(), &t.name)
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("release metadata")))
+async fn read<K: Resource + DeserializeOwned>(
+    cluster: &dyn Cluster,
+    id: &Identity,
+    name: &str,
+) -> Result<Option<K>, ApiError> {
+    object::read_as(cluster, Some(&id.project), name, "release metadata").await
 }
 async fn load(
     cluster: &dyn Cluster,
@@ -72,19 +66,16 @@ async fn load(
     index: &Index,
 ) -> Result<Revision, ApiError> {
     let digest = index.history.get(&n).ok_or_else(invalid)?;
-    let t = target(id, Some(n));
-    let object = read(cluster, &t).await?.ok_or_else(invalid)?;
-    let Ok(secret) = Secret::deserialize(&object.data) else {
-        return Err(invalid());
-    };
+    let name = id.secret(n);
+    let secret: Secret = read(cluster, id, &name).await?.ok_or_else(invalid)?;
     if secret.type_.as_deref() != Some(TYPE) || secret.immutable != Some(true) {
         return Err(invalid());
     }
-    if object.metadata.labels.as_ref().and_then(|l| l.get(OWNER)) != Some(&id.name()) {
+    if secret.metadata.labels.as_ref().and_then(|l| l.get(OWNER)) != Some(&id.name()) {
         return Err(invalid());
     }
     let values = cluster
-        .reveal_secret(&id.project, &t.name)
+        .reveal_secret(&id.project, &name)
         .await
         .map_err(|e| ApiError::from(e.into_problem("the selected release Secret")))?;
     let bytes = values.get("release").ok_or_else(invalid)?;
@@ -93,7 +84,7 @@ async fn load(
 
 /// The Secret that holds revision `n`.
 fn secret(id: &Identity, n: u32, encoded: &[u8]) -> (ObjectTarget, Write) {
-    let t = target(id, Some(n));
+    let t = ResourceRef::of::<Secret>().target(&id.project, &id.secret(n));
     let body = json!({"apiVersion":"v1","kind":"Secret","type":TYPE,"immutable":true,
         "metadata":{"namespace":id.project,"name":t.name,"labels":{(OWNER):id.name()}},
         "data":{"release":STANDARD.encode(encoded)}});
@@ -104,29 +95,20 @@ fn secret(id: &Identity, n: u32, encoded: &[u8]) -> (ObjectTarget, Write) {
 fn indexed(
     id: &Identity,
     index: &Index,
-    held: Option<&DynamicObject>,
-) -> Result<(ObjectTarget, Write), ApiError> {
-    let t = target(id, None);
+    held: Option<&ConfigMap>,
+) -> Result<ClusterWrite, ApiError> {
     let value = serde_json::to_string(index).map_err(|_e| invalid())?;
-    let write = if let Some(held) = held {
-        let version = held
-            .metadata
-            .resource_version
-            .as_ref()
-            .ok_or_else(invalid)?;
-        Write::patch(
-            held.metadata.uid.as_deref(),
-            vec![
-                test("/metadata/resourceVersion", json!(version)),
-                replace("/data/index", json!(value)),
-            ],
-        )
-    } else {
-        Write::create(json!({"apiVersion":"v1","kind":"ConfigMap",
-            "metadata":{"namespace":id.project,"name":t.name,"labels":{(OWNER):id.name()}},
-            "data":{"index":value}}))
-    };
-    Ok((t, write))
+    let mut after = held.cloned().unwrap_or_else(|| ConfigMap {
+        metadata: ObjectMeta {
+            name: Some(id.name()),
+            namespace: Some(id.project.clone()),
+            labels: Some(BTreeMap::from([(OWNER.to_owned(), id.name())])),
+            ..ObjectMeta::default()
+        },
+        ..ConfigMap::default()
+    });
+    (after.data.get_or_insert_default()).insert("index".to_owned(), value);
+    object::put(held, &after)?.ok_or_else(|| error(Error::Stale))
 }
 
 /// Dry-runs `write` of `t`, which is `held` now, and returns it as a plan shows it; `None` when an
@@ -135,7 +117,7 @@ async fn tried(
     cluster: &dyn Cluster,
     t: ObjectTarget,
     write: Write,
-    held: Option<&DynamicObject>,
+    held: Option<&ConfigMap>,
 ) -> Result<Option<PlannedObject>, ApiError> {
     let request = zeabur_apply::trial(&zeabur_apply::request(&t, &write));
     let answer = match cluster.write(&request).await {
@@ -251,23 +233,20 @@ fn patches(edits: &BTreeMap<String, String>) -> Result<Overlay, ApiError> {
 pub(in crate::projects) async fn current(
     cluster: &dyn Cluster,
     id: &Identity,
-) -> Result<Option<(Index, DynamicObject)>, ApiError> {
-    let Some(object) = read(cluster, &target(id, None)).await? else {
+) -> Result<Option<(Index, ConfigMap)>, ApiError> {
+    let Some(config): Option<ConfigMap> = read(cluster, id, &id.name()).await? else {
         return Ok(None);
     };
-    if object.metadata.labels.as_ref().and_then(|l| l.get(OWNER)) != Some(&id.name()) {
+    if config.metadata.labels.as_ref().and_then(|l| l.get(OWNER)) != Some(&id.name()) {
         return Err(invalid());
     }
-    let Ok(config) = ConfigMap::deserialize(&object.data) else {
-        return Err(invalid());
-    };
     let value = config
         .data
         .as_ref()
         .and_then(|d| d.get("index"))
         .ok_or_else(invalid)?;
     let index: Index = serde_json::from_str(value).map_err(|_e| invalid())?;
-    Ok(Some((index, object)))
+    Ok(Some((index, config)))
 }
 
 fn creates_secret(change: &Change) -> bool {
@@ -360,8 +339,8 @@ pub(super) async fn prepare(
     };
     let digest = checksum(&encoded);
     index.record(number, digest.clone());
-    let (t, write) = indexed(&id, &index, held.as_ref())?;
-    let indexed = tried(cluster, t, write, held.as_ref())
+    let ClusterWrite { target, write, .. } = indexed(&id, &index, held.as_ref())?;
+    let indexed = tried(cluster, target, write, held.as_ref())
         .await?
         .ok_or_else(|| error(Error::Stale))?;
     mark(render, &record, number, digest)?;

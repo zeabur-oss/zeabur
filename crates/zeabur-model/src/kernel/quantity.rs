@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// A quantity in `unit`s (10^`exponent` of the base: −3 for millicores, 0 for bytes), rounded up.
 /// `None` when it is not a Kubernetes quantity [k8s-quantity].
@@ -103,8 +104,7 @@ pub fn of_bytes(bytes: u64) -> String {
 /// writes each total in canonical form (`1500m`, `8Gi`).
 ///
 /// [k8s-resource-list]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#resources
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(transparent)]
 pub struct ResourceList(pub BTreeMap<String, String>);
 

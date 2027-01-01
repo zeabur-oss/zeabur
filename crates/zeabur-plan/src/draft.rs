@@ -2,12 +2,12 @@
 //! besides them. Nothing is written until the person plans and applies the changes.
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::change::Change;
 
 /// Changes to plan, with notes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct Draft {
     /// The changes, as `POST /api/v1/projects/{project}/plan` takes them; empty when there is
     /// nothing to change.
@@ -28,8 +28,7 @@ impl Draft {
 }
 
 /// A note of a draft. An open set.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum DraftNote {
     /// The address other services reach a new Service at.

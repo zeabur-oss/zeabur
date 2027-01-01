@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
-import { defaultDrain, drainCommand, needsPermission, validTimeout } from "@/model/drain"
+import {
+  defaultDrain,
+  drainCommand,
+  hasServicePage,
+  needsPermission,
+  validTimeout,
+} from "@/model/drain"
 
 describe("drainCommand", () => {
   test("Zeabur's terminal pods are left out, so the drain keeps the terminal it runs in", () => {
@@ -41,7 +47,7 @@ describe("drainCommand", () => {
 
 test("a move needs permission for scratch space and for a pod without a controller", () => {
   const service = (kind: string, emptyDir: boolean) => ({
-    workload: { namespace: "shop", kind, name: "web" },
+    workload: { namespace: "shop", group: kind === "Pod" ? "" : "apps", kind, name: "web" },
     pods: ["web-0"],
     localDisks: [],
     budgets: [],
@@ -56,4 +62,10 @@ test("a move needs permission for scratch space and for a pod without a controll
   expect(asks("Pod", false, {})).toBe(true)
   expect(asks("Pod", true, { force: true })).toBe(true)
   expect(asks("Pod", true, { force: true, deleteEmptydirData: true })).toBe(false)
+})
+
+test("only a workload of Kubernetes has a service page", () => {
+  const set = { namespace: "shop", kind: "StatefulSet", name: "web" }
+  expect(hasServicePage({ ...set, group: "apps" })).toBe(true)
+  expect(hasServicePage({ ...set, group: "apps.kruise.io" })).toBe(false)
 })

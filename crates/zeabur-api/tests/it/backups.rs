@@ -55,8 +55,8 @@ pub(crate) mod tests {
         assert_eq!(body["running"], true, "{body}");
         for call in [
             "serves velero.io/v1",
-            "list_objects schedules.velero.io velero",
-            "list_objects backups.velero.io velero",
+            "list schedules.velero.io velero",
+            "list backups.velero.io velero",
         ] {
             assert_eq!(recorded.tally().get(call), Some(&1), "{call}");
         }

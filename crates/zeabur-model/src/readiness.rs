@@ -20,12 +20,12 @@ use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomRe
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// The kstatus status of an object.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "openapi", schema(as = ReadinessStatus))]
+#[schema(as = ReadinessStatus)]
 pub enum Status {
     /// The object has reached the state its spec asks for.
     Current,
@@ -37,10 +37,9 @@ pub enum Status {
 
 /// Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
 /// `Current` result are Zeabur's names for the kstatus messages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "openapi", schema(as = ReadinessReason))]
+#[schema(as = ReadinessReason)]
 pub enum Reason {
     /// `status.observedGeneration` is not `metadata.generation`.
     LatestGenerationNotObserved,
@@ -136,9 +135,8 @@ impl fmt::Display for Reason {
 }
 
 /// The [`Status`] of an object and why.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = ObjectReadiness))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ObjectReadiness)]
 pub struct Readiness {
     /// The status.
     pub status: Status,
@@ -176,8 +174,7 @@ impl Readiness {
 }
 
 /// A status condition as the object writes it, with the fields [`generic`] reads.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Condition {
     /// Its type, such as `Ready`.

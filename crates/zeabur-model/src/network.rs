@@ -2,14 +2,14 @@
 
 use k8s_openapi::api::networking::v1::IngressTLS;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::provenance::Provenance;
 use crate::source::ObjectReference;
 use crate::status::Status;
 
 /// The application protocol a Service port speaks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 pub enum PortProtocol {
     /// HTTP.
     #[serde(rename = "HTTP")]
@@ -29,8 +29,7 @@ pub enum PortProtocol {
 }
 
 /// The transport protocol of a port. A Service can have the same port number once for each.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum TransportProtocol {
     /// TCP.
@@ -68,8 +67,7 @@ impl TransportProtocol {
     clippy::struct_field_names,
     reason = "the field names are the Kubernetes ones"
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Port {
     /// The port's name.
@@ -96,8 +94,7 @@ pub struct Port {
 }
 
 /// Where clients connect to a Service port: a host and a port, an IPv6 host in brackets.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PortAddress {
     /// Who can connect to it.
@@ -113,8 +110,7 @@ pub struct PortAddress {
 /// [k8s-service-type].
 ///
 /// [k8s-service-type]: https://kubernetes.io/docs/concepts/services-networking/service/#publishing-services-service-types
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum PortAddressKind {
     /// The Service name, for pods in the same namespace.
@@ -128,8 +124,7 @@ pub enum PortAddressKind {
 }
 
 /// A Kubernetes Service selecting workloads' pods: how they are reached inside the cluster.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Endpoint {
     /// The Service's name.
@@ -154,8 +149,7 @@ pub struct Endpoint {
 }
 
 /// The Service port that a public port opens.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedPort {
     /// The Service.
@@ -168,8 +162,7 @@ pub struct OpenedPort {
 
 /// An Ingress or a Gateway API `HTTPRoute` routing to workloads' Services: how they are reached
 /// from outside.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Route {
     /// The Ingress's or `HTTPRoute`'s name.
@@ -247,8 +240,7 @@ pub fn tls_entry<'a>(tls: &'a [IngressTLS], host: &str) -> Option<(usize, &'a In
 }
 
 /// The Secret an Ingress names for one HTTPS host.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteTls {
     /// The host.
@@ -260,8 +252,7 @@ pub struct RouteTls {
 }
 
 /// A Traefik `Middleware` an Ingress lists.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteMiddleware {
     /// The host it acts on; absent when it acts on every host of the Ingress.
@@ -279,8 +270,7 @@ pub struct RouteMiddleware {
 }
 
 /// One backend of an Ingress: the requests that reach a Service port.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteRule {
     /// The host it matches; absent matches every host.
