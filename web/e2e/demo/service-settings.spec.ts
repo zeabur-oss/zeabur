@@ -650,6 +650,20 @@ test("the output folder is set, shown again and removed in the build options", a
   await expect(build).not.toContainText("Output folder set")
 })
 
+test("an output folder set by hand does not stop another build option", async ({ page }) => {
+  await change(page, "getProjectBuilds", ["blog"], (body) => ({
+    ...body,
+    builds: body.builds.map((build) => ({ ...build, outputDir: "/app/my site" })),
+  }))
+  await page.goto("/projects/blog/services/Deployment/docs?tab=settings")
+  await page.getByRole("button", { name: "Edit Build options" }).click()
+  const drawer = page.getByRole("dialog")
+  await expect(drawer.getByRole("textbox", { name: "Output folder" })).toHaveValue("/app/my site")
+  await drawer.getByLabel("Add or replace").fill("SENTRY_TOKEN=s3cret")
+  await drawer.getByRole("button", { name: "Review changes" }).click()
+  await expect(drawer.getByRole("button", { name: "Save build options" })).toBeVisible()
+})
+
 test("without the right to read secrets, the build options list the folder's variable", async ({
   page,
 }) => {

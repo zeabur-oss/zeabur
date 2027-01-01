@@ -149,30 +149,30 @@ const isOutputDir = ({ name }: { name: string }) => OUTPUT_DIR.includes(name)
 export const outputDirIn = (variables: readonly Schemas.NameValue[]) =>
   OUTPUT_DIR.map((name) => variables.findLast((v) => v.name === name)?.value).find(Boolean)
 
-/** The build variables with `dir` as the output folder; empty removes it. */
-function withOutputDir(variables: readonly Schemas.NameValue[], dir: string): Schemas.NameValue[] {
-  const value = cleanPath(dir)
+/** An output folder as Railpack takes it. `.` is the root directory itself; empty is not set. */
+const cleanOutputDir = (dir: string) => (/^\.\/*$/.test(dir.trim()) ? "." : cleanPath(dir))
+
+/** The build variables with `dir` as the output folder; empty removes it, and without `dir` they
+ * stay as they are. */
+export function withOutputDir(
+  variables: Schemas.NameValue[],
+  dir: string | undefined,
+): Schemas.NameValue[] {
+  if (dir === undefined) return variables
+  const value = cleanOutputDir(dir)
   return [
     ...variables.filter((v) => !isOutputDir(v)),
     ...(value ? OUTPUT_DIR.map((name) => ({ name, value })) : []),
   ]
 }
 
-/** The output folder of a new service and the build variables sent for it: as the person typed them,
- * until they use the field. */
-export const outputDirOf = (
-  { method, outputDir }: Pick<GitService, "method" | "outputDir">,
-  typed: Schemas.NameValue[],
-) => ({
-  outputDir: outputDir ?? outputDirIn(typed),
-  buildVariables:
-    method === "railpack" && outputDir !== undefined ? withOutputDir(typed, outputDir) : typed,
-})
-
-/** What is wrong with an output folder: a path as the other ones, whose folders may also start
- * with a dot, such as `.vitepress/dist`. */
-export const outputDirProblem = (path: string) =>
-  pathProblem(cleanPath(path).replace(/(^|\/)\.(?=[^./])/g, "$1"))
+/** What is wrong with the output folder typed in its field: a path as the other ones, whose folders
+ * may also start with a dot, such as `.vitepress/dist`. One set by hand as a build variable is not
+ * checked. */
+export function outputDirProblem(typed: string | undefined) {
+  const path = cleanOutputDir(typed ?? "")
+  return path === "." ? undefined : pathProblem(path.replace(/(^|\/)\.(?=[^./])/g, "$1"))
+}
 
 /** What is wrong with the fields every service built by Zeabur Builder has. */
 export function builtProblems(
@@ -189,7 +189,7 @@ export function builtProblems(
     host: form.publicUrl ? hostProblem(form.host) : undefined,
     directory: pathProblem(form.directory),
     dockerfile: pathProblem(form.dockerfile),
-    outputDir: form.method === "railpack" ? outputDirProblem(form.outputDir ?? "") : undefined,
+    outputDir: form.method === "railpack" ? outputDirProblem(form.outputDir) : undefined,
     env: badEnv,
     buildEnv: badBuildEnv,
     start: startInvalid(form.start),
@@ -414,7 +414,7 @@ export function buildOptionsChange(
   const paths = { contextDir: cleanPath(directory), dockerfile: cleanPath(dockerfile) }
   let { removed, set } = typed
   if (outputDir?.now !== undefined) {
-    const same = cleanPath(outputDir.now) === cleanPath(outputDir.was ?? "")
+    const same = cleanOutputDir(outputDir.now) === cleanOutputDir(outputDir.was ?? "")
     const had = same ? [] : build.env.filter(isOutputDir).map((v) => v.name)
     removed = [...removed.filter((name) => !OUTPUT_DIR.includes(name)), ...had]
     set = withOutputDir(set, same ? "" : outputDir.now)

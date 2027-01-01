@@ -135,6 +135,17 @@ describe("the output folder of a static website", () => {
     ])
   })
 
+  test("can be the root directory itself", () => {
+    for (const now of [".", "./"]) {
+      expect(outputDirProblem(now), now).toBeUndefined()
+      expect(change(buildOf(), { outputDir: { was: "", now } }), now).toEqual([
+        { op: "set", name: spa, value: "." },
+        { op: "set", name: root, value: "." },
+      ])
+      expect(change(buildOf({ outputDir: "." }), { outputDir: { was: ".", now } })).toBeUndefined()
+    }
+  })
+
   test("emptied, its variables go and the others stay", () => {
     const build = buildOf({ env: [inSecret("NPM_TOKEN"), inSecret(root)] })
     expect(change(build, { outputDir: { was: "out", now: " " } })).toEqual([

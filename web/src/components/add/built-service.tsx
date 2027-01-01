@@ -19,7 +19,8 @@ import {
   buildProfile,
   defaultPort,
   derivedMethod,
-  outputDirOf,
+  outputDirIn,
+  withOutputDir,
   type BuildMethod,
   type BuiltService,
   type GitService,
@@ -98,7 +99,10 @@ export function resolveBuilt<F extends BuiltForm>(
     host,
     variables: context.env.variables,
     dockerfile: method === "dockerfile" ? form.dockerfile : "",
-    ...outputDirOf({ method, outputDir: form.outputDir }, context.buildEnv.variables),
+    buildVariables:
+      method === "railpack"
+        ? withOutputDir(context.buildEnv.variables, form.outputDir)
+        : context.buildEnv.variables,
     security,
   }
   return {
@@ -341,7 +345,7 @@ export function BuiltMore({
         form={{
           ...built.form,
           method: built.method,
-          outputDir: built.resolved.outputDir ?? "",
+          outputDir: built.resolved.outputDir ?? outputDirIn(built.resolved.buildVariables) ?? "",
         }}
         set={built.set}
         onDockerfile={built.typeDockerfile}

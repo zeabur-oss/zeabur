@@ -221,7 +221,7 @@ function useOutputDir(project: string, build: Build, added: BuildOptions["set"])
   return {
     field: shown ? { value, onChange, disabled: was === undefined } : undefined,
     variables: shown ? otherVariables(build) : build.env,
-    problem: shown ? outputDirProblem(value) : undefined,
+    problem: shown ? outputDirProblem(typed) : undefined,
     change: { was, now: typed },
   }
 }

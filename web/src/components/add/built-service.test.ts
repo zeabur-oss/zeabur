@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { resolveBuilt, type Choices, type FoundFiles } from "@/components/add/built-service"
-import { builtProblems, newGitService, type GitService } from "@/model/git-service"
+import { builtProblems, newGitService, outputDirIn, type GitService } from "@/model/git-service"
 import { envVariables } from "@/model/image-service"
 
 const untouched: Choices = {
@@ -99,12 +99,20 @@ describe("how Zeabur builds what it found", () => {
 
 describe("the output folder of a static website", () => {
   const names = (env: { name: string; value: string }[]) => env.map((v) => `${v.name}=${v.value}`)
+  const rules = { taken: [], badEnv: false, badBuildEnv: false }
   const byHand = "NPM_TOKEN=t\nRAILPACK_SPA_OUTPUT_DIR=build"
 
   test("typed by hand as a build variable, it shows in the field and is sent as typed", () => {
     const { resolved } = resolve({ buildEnv: byHand })
-    expect(resolved.outputDir).toBe("build")
+    expect(outputDirIn(resolved.buildVariables)).toBe("build")
     expect(names(resolved.buildVariables)).toEqual(byHand.split("\n"))
+  })
+
+  test("typed by hand as a build variable, it never stops the service", () => {
+    const buildEnv = "RAILPACK_SPA_OUTPUT_DIR=/app/my site"
+    const { resolved } = resolve({ buildEnv })
+    expect(builtProblems(resolved, rules).outputDir).toBeUndefined()
+    expect(names(resolved.buildVariables)).toEqual([buildEnv])
   })
 
   test("the field replaces the variable typed by hand, and emptied removes it", () => {
@@ -119,7 +127,6 @@ describe("the output folder of a static website", () => {
   })
 
   test("goes to Railpack only", () => {
-    const rules = { taken: [], badEnv: false, badBuildEnv: false }
     const form = { outputDir: "../out" }
     const railpack = resolve({ form }).resolved
     expect(builtProblems(railpack, rules).outputDir).toBe("invalid")
