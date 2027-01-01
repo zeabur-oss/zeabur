@@ -1,4 +1,4 @@
-# zeabur-oss/builder d265e2c4ec56b403b5aab5937b93e9a708b231d1 deploy/chart/crds/crds.yaml, copied by scripts/builder-crds.sh
+# zeabur-oss/builder 58249071a53c304c2f5cca9e0a47a01999851343 deploy/chart/crds/crds.yaml, copied by scripts/builder-crds.sh
 ---
 {
   "apiVersion": "apiextensions.k8s.io/v1",
@@ -1055,12 +1055,18 @@
                     "type": "integer"
                   },
                   "plan": {
-                    "description": "The plan of the newest successful run whose `agent` planner ran. A new run reuses it while\nthe `Build` names the builder that made it, unless its `cachePolicy` is `Ignore`.",
+                    "description": "The plan of the newest successful run whose `agent` planner ran. A new run reuses it while\nthe `Build` names the builder and the `contextDir` it was made for, unless the source has a\n`Dockerfile` there or the run's `cachePolicy` is `Ignore`.",
                     "nullable": true,
                     "properties": {
                       "builder": {
                         "description": "The `ClusterBuilder` whose planner wrote it.",
                         "maxLength": 253,
+                        "type": "string"
+                      },
+                      "contextDir": {
+                        "description": "The build context in the source it was written for, `.` for the root. Builder v0.4.1 and\nearlier did not record it; such a plan is used for any context.",
+                        "maxLength": 1024,
+                        "nullable": true,
                         "type": "string"
                       },
                       "image": {
@@ -1405,6 +1411,12 @@
                     },
                     "maxItems": 8,
                     "type": "array"
+                  },
+                  "contextDir": {
+                    "description": "The build context in the source, `.` for the root, set before the Job exists.",
+                    "maxLength": 1024,
+                    "nullable": true,
+                    "type": "string"
                   },
                   "exposedPorts": {
                     "description": "Ports the image declares in its `ExposedPorts`, as the image config writes them\n(`3000/tcp`), sorted.",

@@ -194,10 +194,10 @@ mod tests {
         assert!(health["checks"].as_u64().unwrap() > 5, "{body}");
         assert_eq!(health["leaders"], json!([]), "{body}");
 
-        // Backups: discovery says Velero and K8up are not installed on a plain k3s, before any of
-        // the person's rights matter (Velero's objects would be read cluster-wide). CloudNativePG
-        // may be served meanwhile: project_deletion and databases make stand-ins of its CRDs,
-        // which this person cannot list.
+        // Backups: discovery says Velero is not installed on a plain k3s, before any of the
+        // person's rights matter (its objects would be read cluster-wide). CloudNativePG and K8up
+        // may be served meanwhile: project_deletion, databases and owners make stand-ins of their
+        // CRDs, which this person cannot list.
         let (status, body) = call(&app, "GET", &format!("/api/v1/projects/{ns}/backups")).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let backups: Value = serde_json::from_str(&body).unwrap();
@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(modules, ["cloudnative-pg", "k8up", "velero"]);
         assert!(
             providers.iter().all(|p| p["error"]["reason"] == "NotFound"
-                || (p["module"] == "cloudnative-pg" && p["error"]["reason"] == "Forbidden")),
+                || (p["module"] != "velero" && p["error"]["reason"] == "Forbidden")),
             "{body}"
         );
 
