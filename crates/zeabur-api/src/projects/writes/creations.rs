@@ -185,13 +185,15 @@ pub(super) async fn dry_run(
                         object: effect(&write, None),
                     });
                 }
-                older_builder(&mut problem, &write);
+                // Set for an object that a person wrote, whose mistakes are their own.
                 if let Some(change) = object.change {
                     problem.at = Some(ProblemAt {
                         change,
                         line: None,
                         field: refused_field(&problem),
                     });
+                } else {
+                    older_builder(&mut problem, &write);
                 }
                 return Err(ApiError::from(problem));
             }
@@ -200,8 +202,9 @@ pub(super) async fn dry_run(
     Ok(())
 }
 
-/// Names the cause when the cluster does not know the fields of a `BuildRun`. Zeabur writes all of
-/// them, from the types of the Zeabur Builder it was made for, so the one installed is another.
+/// Names the cause when the cluster refuses the fields of a `BuildRun` that Zeabur made. Zeabur
+/// writes them from the types of the Zeabur Builder it was made for, so the one installed is
+/// another.
 fn older_builder(problem: &mut Problem, write: &WriteRequest) {
     let resource = &write.target.resource;
     if problem.kind != Kind::Invalid

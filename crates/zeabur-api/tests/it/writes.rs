@@ -462,6 +462,22 @@ pub(crate) mod tests {
         );
     }
 
+    /// kube-apiserver's refusal of a `BuildRun` without the required `field`.
+    fn missing_build_run_field(field: &str) -> zeabur_core::problem::Status {
+        use zeabur_core::problem::{Status, StatusCause, StatusDetails};
+        let mut refusal = Status::new(422, "Invalid", "BuildRun is invalid");
+        refusal.details = Some(Box::new(StatusDetails {
+            kind: "BuildRun".to_owned(),
+            causes: vec![StatusCause {
+                field: field.to_owned(),
+                reason: "FieldValueRequired".to_owned(),
+                message: "Required value".to_owned(),
+            }],
+            ..StatusDetails::default()
+        }));
+        refusal
+    }
+
     #[tokio::test]
     async fn a_rebuild_reads_the_build_and_plans_a_run() {
         let cluster = cluster();
@@ -501,18 +517,11 @@ pub(crate) mod tests {
         assert_eq!(object["after"]["spec"]["buildRef"], "web");
 
         // Zeabur Builder 0.3 requires a field that Zeabur no longer sends.
-        let mut refusal = zeabur_core::problem::Status::new(422, "Invalid", "BuildRun is invalid");
-        refusal.details = Some(Box::new(zeabur_core::problem::StatusDetails {
-            kind: "BuildRun".to_owned(),
-            causes: vec![zeabur_core::problem::StatusCause {
-                field: "spec.revision".to_owned(),
-                reason: "FieldValueRequired".to_owned(),
-                message: "Required value".to_owned(),
-            }],
-            ..zeabur_core::problem::StatusDetails::default()
-        }));
         cluster.update(|s| {
-            s.create_refusals.insert("BuildRun".to_owned(), refusal);
+            s.create_refusals.insert(
+                "BuildRun".to_owned(),
+                missing_build_run_field("spec.revision"),
+            );
         });
         let (status, problem) = post(
             app,
@@ -524,6 +533,36 @@ pub(crate) mod tests {
         assert_eq!(problem["summary"]["key"], "problem.summary.olderBuilder");
         assert_eq!(problem["fixKey"]["key"], "problem.invalid.fix.olderBuilder");
         assert_eq!(problem["fields"][0]["field"], "spec.revision");
+    }
+
+    #[tokio::test]
+    async fn a_build_run_written_by_hand_keeps_its_own_mistake() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "builder.zeabur.com",
+                "v1alpha1",
+                "buildruns",
+                "BuildRun",
+                true,
+            ));
+            s.create_refusals.insert(
+                "BuildRun".to_owned(),
+                missing_build_run_field("spec.buildRef"),
+            );
+        });
+        let run = json!({"apiVersion": "builder.zeabur.com/v1alpha1", "kind": "BuildRun",
+            "metadata": {"name": "by-hand"}, "spec": {"trigger": "Manual"}});
+        let (status, problem) = post(
+            app,
+            "/api/v1/projects/shop/plan",
+            &json!({"changes": [{"op": "create", "object": run}]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["summary"]["key"], "problem.summary.invalid");
+        assert_eq!(problem["at"]["field"], "spec.buildRef");
     }
 
     #[tokio::test]
