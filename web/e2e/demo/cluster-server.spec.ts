@@ -87,7 +87,7 @@ test("maintenance starts and ends on the server's page", async ({ page }) => {
 test("a server in maintenance names what is leaving it and what waits for a server", async ({
   page,
 }) => {
-  const workload = { namespace: "shop", kind: "StatefulSet", name: "db" }
+  const workload = { namespace: "shop", group: "apps", kind: "StatefulSet", name: "db" }
   const message = "0/3 nodes are available: 1 node(s) were unschedulable."
   await page.route("**/api/v1/cluster/nodes", async (route) => {
     if (route.request().method() !== "GET") return route.fallback()
