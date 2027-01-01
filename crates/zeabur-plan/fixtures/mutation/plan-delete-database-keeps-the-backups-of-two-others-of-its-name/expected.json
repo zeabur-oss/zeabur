@@ -1,0 +1,16 @@
+{
+  "objects": [
+    {"target": {"kind": "MariaDB", "name": "pg"}, "write": {"type": "delete", "uid": "ma-pg"}},
+    {"target": {"kind": "Secret", "name": "pg-root"}, "write": {"type": "delete", "uid": "x-pg-root"}},
+    {"target": {"kind": "Backup", "name": "pg-backups"}, "write": {"type": "delete", "uid": "b-pg"}}
+  ],
+  "warnings": [
+    {
+      "type": "deletesOwned",
+      "target": {"kind": "MariaDB", "name": "pg"},
+      "objects": [{"kind": "Secret", "name": "pg-root"}, {"kind": "Backup", "name": "pg-backups"}]
+    },
+    {"type": "stays", "object": {"kind": "BackupPolicy", "name": "pg-backups"}, "reason": "usedByDatabase", "database": "pg"},
+    {"type": "stays", "object": {"kind": "Secret", "name": "pg-backups-s3"}, "reason": "usedByDatabase", "database": "pg"}
+  ]
+}
