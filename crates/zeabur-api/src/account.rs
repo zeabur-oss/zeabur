@@ -44,7 +44,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, never_a_project};
 use zeabur_core::problem::Denied;
-use zeabur_kube::{AccessRules, Cluster};
+use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
+use zeabur_kube::{AccessRules, Cluster, ClusterExt as _};
 use zeabur_model::{AccessReview, ProjectDetails};
 
 use crate::error::{ApiError, Problems};
@@ -169,7 +170,7 @@ pub(crate) async fn admin(Person(cluster): Person) -> Json<AccessReview> {
 
 /// The adopted projects the person may list, by name; `None` when they may not list them.
 async fn adopted(cluster: &dyn Cluster) -> Option<Vec<(String, ProjectDetails)>> {
-    let namespaces = cluster.namespaces().await.ok()?;
+    let namespaces = cluster.list::<Namespace>(None).await.ok()?;
     let mut projects: Vec<_> = namespaces
         .into_iter()
         .filter(|n| {

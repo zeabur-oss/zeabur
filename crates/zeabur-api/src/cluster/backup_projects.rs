@@ -20,6 +20,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
 use zeabur_core::problem::{Kind, Problem, Status};
+use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::backups::{Coverage, Outcome, Target, TargetKind};
@@ -220,7 +221,7 @@ pub(super) fn is_project(namespace: &Namespace) -> bool {
 pub(super) async fn namespaces(
     cluster: &dyn zeabur_kube::Cluster,
 ) -> Result<Vec<Namespace>, ApiError> {
-    cluster.namespaces().await.map_err(|e| {
+    cluster.list::<Namespace>(None).await.map_err(|e| {
         read_problem(
             e,
             "the list of namespaces",

@@ -17,7 +17,7 @@ use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::kernel::object::owned_by_kind;
 use zeabur_model::{AccessReview, Listed, ObjectReference};
 

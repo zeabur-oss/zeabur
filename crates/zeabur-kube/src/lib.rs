@@ -78,10 +78,10 @@ pub use logs::unavailable_log;
 pub use objects::{AccessRule, AccessRules, ResourceRef, ServedResource};
 pub use port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterExt, ClusterPod, ClusterPods,
-    ClusterWorkload, ClusterWorkloads, ContainerResources, EachObject, ExecRequest, ExecSession,
-    ExecStream, ExitStatus, FIELD_MANAGER, GatewayRef, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectTarget, PodWorkload, Preconditions, RawList, Reduced, Resize,
-    SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
+    ClusterWorkload, ClusterWorkloads, ContainerResources, ExecRequest, ExecSession, ExecStream,
+    ExitStatus, FIELD_MANAGER, GatewayRef, Identity, IssuedToken, ListForm, ListRequest, LogLines,
+    LogOptions, NamespaceObjects, ObjectTarget, PodWorkload, Preconditions, RawList, Reduced,
+    Resize, SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
     read_error,
 };
 use secrecy::{ExposeSecret as _, SecretString};
@@ -1150,7 +1150,7 @@ users:
 
     #[tokio::test(start_paused = true)]
     async fn a_list_is_bound_per_page_not_in_total() {
-        use crate::port::Cluster as _;
+        use crate::port::ClusterExt as _;
         let page_time = DEADLINE / 3 * 2;
         let server = tower::service_fn(
             move |request: http::Request<kube::client::Body>| async move {
@@ -1276,7 +1276,7 @@ users:
     async fn a_list_that_expires_halfway_is_read_to_its_end() {
         use k8s_openapi::api::apps::v1::{Deployment, ReplicaSet};
 
-        use crate::port::{Cluster as _, ClusterExt as _};
+        use crate::port::ClusterExt as _;
         let client = expiring(Some("rest"));
         let names = client
             .list_all_reduced(|d: Deployment| d.metadata.name.unwrap())
@@ -1299,7 +1299,7 @@ users:
     async fn a_list_whose_items_are_null_is_empty() {
         use k8s_openapi::api::apps::v1::ReplicaSet;
 
-        use crate::port::Cluster as _;
+        use crate::port::ClusterExt as _;
         let server = tower::service_fn(|_: http::Request<kube::client::Body>| async {
             let body = br#"{"metadata":{"resourceVersion":"1"},"items":null}"#;
             let body = kube::client::Body::from(body.to_vec());
@@ -1319,7 +1319,7 @@ users:
     async fn a_list_that_expires_with_no_way_on_or_twice_is_an_error() {
         use k8s_openapi::api::apps::v1::ReplicaSet;
 
-        use crate::port::Cluster as _;
+        use crate::port::ClusterExt as _;
         for token in [None, Some("older")] {
             let replica_sets = ResourceRef::of::<ReplicaSet>();
             let read = expiring(token).list_metadata(&replica_sets, None).await;

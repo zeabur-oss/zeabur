@@ -20,7 +20,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, PodWorkload, ResourceRef};
+use zeabur_kube::{Cluster, ClusterExt as _, PodWorkload, ResourceRef};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::Reading;
 use zeabur_modules::falco::{self, Alert, Maker, MakerKind};

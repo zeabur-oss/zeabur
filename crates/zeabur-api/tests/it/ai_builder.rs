@@ -313,7 +313,7 @@ mod tests {
                 .calls()
                 .iter()
                 .all(|call| !call.starts_with("reveal_secret")
-                    && !call.starts_with("list_objects secrets")
+                    && !call.starts_with("list secrets")
                     && !call.starts_with("get_object secrets"))
         );
         let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();

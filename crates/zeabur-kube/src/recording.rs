@@ -14,9 +14,6 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use k8s_openapi::api::core::v1::{Namespace, Pod};
-use k8s_openapi::api::events::v1::Event;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 #[expect(
     clippy::disallowed_types,
     reason = "the cluster port carries objects of any kind as on the wire"
@@ -24,14 +21,13 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use kube::api::DynamicObject;
 use tokio::sync::Semaphore;
 use zeabur_core::problem::{Denied, Status};
-use zeabur_model::table::Table;
 
 use crate::kind_schema::{GroupVersionKind, KindSchema};
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
 use crate::port::{
-    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
-    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, RawList, ServicePort, WriteRequest, Written,
+    Answer, Cluster, ClusterError, ExecRequest, ExecSession, ExecStream, ExitStatus, Identity,
+    IssuedToken, ListForm, ListRequest, LogLines, LogOptions, NamespaceObjects, RawList,
+    ServicePort, WriteRequest, Written,
 };
 
 /// Wraps a [`Cluster`] and logs each call made through it; a clone shares the log.
@@ -132,11 +128,6 @@ impl<C: Cluster> Cluster for Recording<C> {
     fn whoami(&self) -> Answer<'_, Identity> {
         self.note("whoami".to_owned());
         self.inner.whoami()
-    }
-
-    fn namespaces(&self) -> Answer<'_, Vec<Namespace>> {
-        self.note("namespaces".to_owned());
-        self.inner.namespaces()
     }
 
     fn namespace_objects<'a>(&'a self, namespace: &'a str) -> Answer<'a, NamespaceObjects> {
@@ -250,39 +241,22 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.request_token(namespace, name, seconds)
     }
 
-    fn cluster_pods(&self, limit: usize) -> Answer<'_, ClusterPods> {
-        self.note("cluster_pods".to_owned());
-        self.inner.cluster_pods(limit)
-    }
-
-    fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>> {
-        self.note(format!("node_pods {node}"));
-        self.inner.node_pods(node)
-    }
-
-    fn cluster_workloads<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        limit: usize,
-    ) -> Answer<'a, Option<ClusterWorkloads>> {
-        self.note(format!("cluster_workloads {}", resource.key()));
-        self.inner.cluster_workloads(resource, limit)
-    }
-
-    fn list_each<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        limit: usize,
-        each: &'a mut EachObject<'a>,
-    ) -> Answer<'a, Option<bool>> {
-        self.note(scoped("list_each", resource, namespace));
-        self.inner.list_each(resource, namespace, limit, each)
-    }
-
-    fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents> {
-        self.note("cluster_events".to_owned());
-        self.inner.cluster_events(limit)
+    fn list_page<'a>(&'a self, request: &'a ListRequest<'a>) -> Answer<'a, RawList> {
+        let form = match request.form {
+            ListForm::Object => "list",
+            ListForm::Metadata => "list_metadata",
+            ListForm::Table => "list_table",
+        };
+        let mut call = scoped(form, request.resource, request.namespace);
+        let selectors = [
+            request.labels.as_ref().map(ToString::to_string),
+            request.params.field_selector.clone(),
+        ];
+        for selector in selectors.into_iter().flatten() {
+            call = format!("{call} {selector}");
+        }
+        self.note(call);
+        self.inner.list_page(request)
     }
 
     fn serves<'a>(&'a self, group_version: &'a str) -> Answer<'a, Option<bool>> {
@@ -293,57 +267,6 @@ impl<C: Cluster> Cluster for Recording<C> {
     fn served_resources(&self) -> Answer<'_, Vec<ServedResource>> {
         self.note("served_resources".to_owned());
         self.inner.served_resources()
-    }
-
-    /// Edge: passes the port's answer on, of any kind.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "passes the port's answer on, of any kind"
-    )]
-    fn list_objects<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Vec<DynamicObject>>> {
-        self.note(scoped("list_objects", resource, namespace));
-        self.inner.list_objects(resource, namespace)
-    }
-
-    fn list_table<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Table>> {
-        self.note(scoped("list_table", resource, namespace));
-        self.inner.list_table(resource, namespace)
-    }
-
-    fn list_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Vec<ObjectMeta>>> {
-        self.note(scoped("list_metadata", resource, namespace));
-        self.inner.list_metadata(resource, namespace)
-    }
-
-    fn named_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        name: &'a str,
-    ) -> Answer<'a, Vec<ObjectMeta>> {
-        self.note(scoped("named_metadata", resource, namespace));
-        self.inner.named_metadata(resource, namespace, name)
-    }
-
-    fn list_served_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: &'a str,
-    ) -> Answer<'a, Option<Vec<ObjectMeta>>> {
-        self.note(scoped("list_served_metadata", resource, Some(namespace)));
-        self.inner.list_served_metadata(resource, namespace)
     }
 
     fn access_rules<'a>(&'a self, namespace: &'a str) -> Answer<'a, AccessRules> {
@@ -359,41 +282,6 @@ impl<C: Cluster> Cluster for Recording<C> {
     fn review_access_of<'a>(&'a self, who: &'a Identity, request: &'a Denied) -> Answer<'a, bool> {
         self.note(format!("review_access_of {}", who.username));
         self.inner.review_access_of(who, request)
-    }
-
-    fn list_raw<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, RawList> {
-        self.note(scoped("list", resource, namespace));
-        self.inner.list_raw(resource, namespace)
-    }
-
-    fn list_raw_selected<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        selector: &'a LabelSelector,
-    ) -> Answer<'a, RawList> {
-        self.note(scoped("list_raw_selected", resource, namespace));
-        self.inner.list_raw_selected(resource, namespace, selector)
-    }
-
-    fn list_labelled<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        key: &'a str,
-        value: &'a str,
-    ) -> Answer<'a, Vec<ObjectMeta>> {
-        self.note(scoped("list_labelled", resource, namespace));
-        self.inner.list_labelled(resource, namespace, key, value)
-    }
-
-    fn list_events<'a>(&'a self, namespace: &'a str, fields: &'a str) -> Answer<'a, Vec<Event>> {
-        self.note(format!("list_events {namespace} {fields}"));
-        self.inner.list_events(namespace, fields)
     }
 
     /// Edge: passes the port's answer on, of any kind.

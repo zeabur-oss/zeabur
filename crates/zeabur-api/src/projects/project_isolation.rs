@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::RawQuery;
+use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::isolation::{allow_from, allow_name, project_policy};

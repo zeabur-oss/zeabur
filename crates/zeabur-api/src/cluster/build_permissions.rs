@@ -66,7 +66,7 @@ async fn controller(cluster: &dyn Cluster) -> Result<Option<Controller>, ApiErro
 
 async fn projects(cluster: &dyn Cluster) -> Result<BTreeSet<String>, ApiError> {
     let namespaces = cluster
-        .namespaces()
+        .list::<Namespace>(None)
         .await
         .map_err(|e| read_problem(e, "namespaces", list_of::<Namespace>(None)))?;
     Ok(namespaces

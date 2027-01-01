@@ -36,9 +36,9 @@ pub(crate) mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{found}");
         for call in [
-            "list_objects schedules.k8up.io shop",
-            "list_objects snapshots.k8up.io shop",
-            "list_objects restores.k8up.io shop",
+            "list schedules.k8up.io shop",
+            "list snapshots.k8up.io shop",
+            "list restores.k8up.io shop",
             "list statefulsets.apps shop",
         ] {
             assert_eq!(rec.tally().get(call), Some(&1), "{call}");
