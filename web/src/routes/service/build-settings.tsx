@@ -9,7 +9,7 @@ import { useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanner, usePlanStep } from "@/components/plan/planner"
 import { ReadOnlySettings, SettingButton, SettingRow, useReadOnly } from "@/components/setting-rows"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { buildChoices, reasonKey, sourceContainer, type Build } from "@/model/builds"
 import {
@@ -21,6 +21,7 @@ import {
   outputDirProblem,
   outputDirSecret,
   pathProblem,
+  type BuildOptions,
 } from "@/model/git-service"
 import { imageOptions, envVariables, rightsOf } from "@/model/image-service"
 import type { Service } from "@/model/service"
@@ -138,6 +139,16 @@ function StopBuilding({ project, service }: { project: string; service: Service 
   )
 }
 
+function optionFacts(t: Translate, build: Build) {
+  const variables = otherVariables(build).length
+  return [
+    t("buildOptions.directory", build.contextDir || "/"),
+    build.dockerfile && t("buildOptions.dockerfile", build.dockerfile),
+    variables < build.env.length && t("buildOptions.outputDir"),
+    variables > 0 && t("buildOptions.variables", variables),
+  ].filter(Boolean)
+}
+
 /** Where the Build looks in the source, and the variables only it reads. */
 function BuildOptionsRow({
   project,
@@ -150,20 +161,13 @@ function BuildOptionsRow({
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const variables = otherVariables(build).length
-  const facts = [
-    t("buildOptions.directory", buildOptionsOf(build).directory || "/"),
-    build.dockerfile && t("buildOptions.dockerfile", build.dockerfile),
-    variables < build.env.length && t("buildOptions.outputDir"),
-    variables > 0 && t("buildOptions.variables", variables),
-  ].filter(Boolean) as string[]
   return (
     <SettingRow
       label={t("buildOptions.title")}
       container={name}
       hint={
         <>
-          {facts.join(t("common.sep"))}
+          {optionFacts(t, build).join(t("common.sep"))}
           {build.problem ? (
             <span className="line-clamp-3 wrap-anywhere text-fail-strong">
               {build.problem.reason === "ModelKeyMissing" ||
@@ -188,9 +192,9 @@ function BuildOptionsRow({
   )
 }
 
-/** The output folder of a Railpack build. `value` is missing until its Secret is read, and stays so
- * when the person may not read it. Only the folder is kept, never the Secret's other values. */
-function useOutputDir(project: string, build: Build) {
+/** The output folder that the Build has; `undefined` until its Secret is read. Only the folder is
+ * kept, never the Secret's other values. */
+function useSavedOutputDir(project: string, build: Build) {
   const at = outputDirSecret(build)
   const read = useQuery({
     queryKey: ["project", project, "outputDir", at],
@@ -204,9 +208,21 @@ function useOutputDir(project: string, build: Build) {
     gcTime: 0,
     retry: false,
   })
+  return { value: at ? read.data : (build.outputDir ?? ""), unread: read.isError }
+}
+
+/** The output folder field of a Railpack build. Without the right to read its Secret there is no
+ * field, and the variables list it. */
+function useOutputDir(project: string, build: Build, added: BuildOptions["set"]) {
+  const { value: was, unread } = useSavedOutputDir(project, build)
+  const [typed, onChange] = useState<string>()
+  const value = typed ?? outputDirIn(added) ?? was ?? ""
+  const shown = methodOf(build) === "railpack" && !unread
   return {
-    value: at ? read.data : (build.outputDir ?? ""),
-    shown: methodOf(build) === "railpack" && !read.isError,
+    field: shown ? { value, onChange, disabled: was === undefined } : undefined,
+    variables: shown ? otherVariables(build) : build.env,
+    problem: shown ? outputDirProblem(value) : undefined,
+    change: { was, now: typed },
   }
 }
 
@@ -225,22 +241,17 @@ function BuildOptionsDrawer({
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
   const parsed = envVariables(added)
-  const saved = useOutputDir(project, build)
-  const [typedDir, setTypedDir] = useState<string>()
-  const outputDir = typedDir ?? outputDirIn(parsed.variables) ?? saved.value ?? ""
+  const outputDir = useOutputDir(project, build, parsed.variables)
   const problems = {
     directory: pathProblem(options.directory),
     dockerfile: pathProblem(options.dockerfile),
-    outputDir: saved.shown ? outputDirProblem(outputDir) : undefined,
+    outputDir: outputDir.problem,
     env: parsed.bad.length > 0,
   }
   const change = buildOptionsChange(build, {
     ...options,
     set: parsed.variables,
-    outputDir:
-      typedDir === undefined || saved.value === undefined
-        ? undefined
-        : { was: saved.value, now: typedDir },
+    outputDir: outputDir.change,
   })
   const review = () => {
     setTried(true)
@@ -278,16 +289,14 @@ function BuildOptionsDrawer({
         {build.builder === "dockerfile" || build.dockerfile
           ? path("dockerfile", "Dockerfile")
           : null}
-        {saved.shown ? (
+        {outputDir.field ? (
           <OutputDirField
-            value={outputDir}
-            onChange={setTypedDir}
+            {...outputDir.field}
             errors={shown(problems.outputDir, t("add.problem.outputDir"))}
-            disabled={saved.value === undefined}
           />
         ) : null}
         <BuildVariables
-          variables={saved.shown ? otherVariables(build) : build.env}
+          variables={outputDir.variables}
           removed={options.removed}
           onRemoved={(removed) => setOptions((o) => ({ ...o, removed }))}
         />

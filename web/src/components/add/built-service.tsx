@@ -19,8 +19,7 @@ import {
   buildProfile,
   defaultPort,
   derivedMethod,
-  outputDirIn,
-  withOutputDir,
+  outputDirOf,
   type BuildMethod,
   type BuiltService,
   type GitService,
@@ -90,7 +89,6 @@ export function resolveBuilt<F extends BuiltForm>(
   const publicUrl = options.publicUrl && options.port && publish
   const host = choices.hosted ? form.host : suggestedHost(name, context.project, context.suffix)
   const security = choices.securitySet ? form.security : buildProfile(method, found.dockerfile)
-  const { variables: typed } = context.buildEnv
   const resolved: F = {
     ...form,
     method,
@@ -100,11 +98,7 @@ export function resolveBuilt<F extends BuiltForm>(
     host,
     variables: context.env.variables,
     dockerfile: method === "dockerfile" ? form.dockerfile : "",
-    buildVariables:
-      method === "railpack" && form.outputDir !== undefined
-        ? withOutputDir(typed, form.outputDir)
-        : typed,
-    outputDir: form.outputDir ?? outputDirIn(typed),
+    ...outputDirOf({ method, outputDir: form.outputDir }, context.buildEnv.variables),
     security,
   }
   return {

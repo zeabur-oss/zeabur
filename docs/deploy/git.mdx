@@ -45,7 +45,7 @@ Leave **Branch** empty to track the repository's default branch. To always track
 
 Zeabur OSS picks how to build a public repository on GitHub: with its Dockerfile when there is one, otherwise with Railpack. To change it, use **Build with** under **More settings**. Zeabur OSS can't look into other repositories, so the form asks you:
 
-- **Railpack**: Let the builder detect the app's language.
+- **Railpack**: Let the builder detect the app's language. It also builds [static websites](#deploy-a-static-website).
 - **Dockerfile**: Use the Dockerfile in the repository.
 - **Write a Dockerfile with AI**: AI reads the repository's code and writes a Dockerfile. An administrator chooses which projects can use it. See [Write a Dockerfile with AI](#write-a-dockerfile-with-ai).
 
@@ -135,7 +135,35 @@ Each container has its own source. Saving your choice doesn't restart the servic
 
 To start a build now, select **Build again** in **Deployments**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**, then review and apply. After the build succeeds, select **Deploy latest image**, then review and apply the image change.
 
-To change the build folder, Dockerfile, or build variables, select **Edit** on the **Build options** row under **Settings** → **Source and version**. Review and apply the changes from the drawer. Changes take effect on the next build.
+To change the build folder, Dockerfile, output folder, or build variables, select **Edit** on the **Build options** row under **Settings** → **Source and version**. Review and apply the changes from the drawer. Changes take effect on the next build.
+
+## Deploy a static website
+
+A static website needs no Dockerfile. Railpack builds the pages and serves them with Caddy, and the **Strict** security profile works. These projects deploy without extra settings:
+
+| Project | What is served |
+| --- | --- |
+| No `package.json`, and a `public` folder | `public` |
+| No `package.json` and no `public` folder, and an `index.html` in the root directory | The whole root directory, apart from `.git` and `.env` files |
+| Vite, Astro, Create React App or Angular | The folder that the `build` script writes |
+| Next.js with `output: 'export'` | The folder that the `build` script writes |
+| React Router with `ssr: false` | The folder that the `build` script writes |
+
+For any other project, enter the folder with the finished files, such as `dist`, in **Output folder** under **More settings**. The path starts from the root directory. Do the same when `package.json` has a `start` script of its own: without an output folder, Railpack runs that script instead. If there is a `build` script, it runs first.
+
+For a service that already exists, go to **Settings** → **Source and version** and select **Edit** on the **Build options** row. Change **Output folder**, apply it, then select **Build again** in **Deployments**. Clear the field to let Railpack find the folder again.
+
+### Paths that don't exist
+
+Without a `package.json`, an unknown path returns 404 with your `404.html`, if the website has one. With a `package.json`, it opens `index.html`, so the routes of a single-page app work.
+
+To choose yourself, add a file named `Staticfile` to the root directory:
+
+```yaml
+index_fallback: true
+```
+
+`true` opens `index.html` for unknown paths, and `false` returns 404. With a `package.json`, the 404 page is empty and doesn't show your `404.html`.
 
 ## Write a Dockerfile with AI
 
@@ -299,6 +327,16 @@ spec:
 - `web-build-env` and the Build's `spec.env` are only needed when using build variables.
 - The Deployment starts with the nonexistent `:pending` tag, which Keel replaces after the first build finishes. `keel.sh/policy: force` corresponds to **Auto-deploy new builds**.
 - To build with a Dockerfile, change `builderRef` to `dockerfile` and add `contextDir` and `dockerfile` under `spec.source` as needed. When `ref` is empty, the form writes `HEAD` to track the default branch.
+- **Output folder** is two build variables with the same value: `RAILPACK_SPA_OUTPUT_DIR` for a project with a `package.json`, and `RAILPACK_STATIC_FILE_ROOT` for one without. The form keeps the values in `web-build-env`. In YAML, you can write them in the Build directly:
+
+  ```yaml
+  spec:
+    env:
+      - name: RAILPACK_SPA_OUTPUT_DIR
+        value: dist
+      - name: RAILPACK_STATIC_FILE_ROOT
+        value: dist
+  ```
 
 To use a deploy key instead, generate a key pair, add the public key to the repository, and put the private key and `known_hosts` in a `kubernetes.io/ssh-auth` secret. Change the Build's `url` to an SSH URL, such as `git@github.com:acme/web.git`:
 

@@ -52,13 +52,15 @@ const folder: Site = {
   outputDir: "site",
 }
 
-/** A build that writes two folders, and a `start` script that would fail if it ran. */
+/** A build that writes two folders, a `start` script that would fail if it ran, and a `Staticfile`
+ * that turns the fallback to `index.html` off. */
 const built: Site = {
   files: {
     "package.json": JSON.stringify({
       private: true,
       scripts: { build: "node build.js", start: "node -e 'process.exit(1)'" },
     }),
+    Staticfile: "index_fallback: false\n",
     "build.js": `const { mkdirSync, writeFileSync } = require("node:fs")
 for (const [dir, page] of ${JSON.stringify([
       ["out", html("First folder")],
@@ -189,6 +191,7 @@ test("static websites build from a folder and answer over HTTP", async ({ page, 
       })
       await runs(developer, nameOf("built"))
       expect(await get(nameOf("built"))).toMatchObject({ status: 200, text: html("First folder") })
+      expect(await get(nameOf("built"), "/missing")).toEqual({ status: 404, text: "" })
     })
 
     await test.step("the build options serve another output folder", async () => {

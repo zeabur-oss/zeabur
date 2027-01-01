@@ -45,7 +45,7 @@ GitHub Actions 可以替你建置映像檔，不必升級主機或另外買編�
 
 GitHub 上的公開儲存庫，Zeabur 開源版會自己決定怎麼建置：有 Dockerfile 就用 Dockerfile，沒有就用 Railpack。要改的話，到**更多設定**的**建置方式**選擇。其他儲存庫 Zeabur 開源版看不到內容，表單會直接請你選擇：
 
-- **Railpack**：讓建置器判斷應用程式語言。
+- **Railpack**：讓建置器判斷應用程式語言，也能建置[靜態網站](#部署靜態網站)。
 - **Dockerfile**：使用儲存庫裡的 Dockerfile。
 - **用 AI 寫 Dockerfile**：AI 會讀取儲存庫的程式碼，寫出 Dockerfile。哪些專案可以使用由管理員決定，見[用 AI 寫 Dockerfile](#用-ai-寫-dockerfile)。
 
@@ -135,7 +135,35 @@ Zeabur Builder 每分鐘檢查一次分支。有新的提交時，Builder 會建
 
 要馬上建置一次，在**部署紀錄**按**重新建置**，檢查變更後套用。Zeabur Builder 會用分支最新的提交。想先確認建置結果再上線，就關閉**新建置完成後自動部署**，檢查後套用。建置成功後按**部署最新映像檔**，檢查並套用映像檔變更。
 
-要改建置資料夾、Dockerfile 或建置變數，到服務**設定**的**來源與版本**，在**建置選項**那一列按**編輯**。改完直接從側邊面板檢查並套用，下次建置就會用到。
+要改建置資料夾、Dockerfile、輸出資料夾或建置變數，到服務**設定**的**來源與版本**，在**建置選項**那一列按**編輯**。改完直接從側邊面板檢查並套用，下次建置就會用到。
+
+## 部署靜態網站
+
+靜態網站不用寫 Dockerfile。Railpack 會建置網頁，並用 Caddy 當網站伺服器，安全性選**嚴格**也能執行。下面這些專案不用另外設定：
+
+| 專案 | 網站提供的檔案 |
+| --- | --- |
+| 沒有 `package.json`，有 `public` 資料夾 | `public` |
+| 沒有 `package.json` 和 `public` 資料夾，根目錄有 `index.html` | 整個根目錄，`.git` 和 `.env` 開頭的檔案除外 |
+| Vite、Astro、Create React App、Angular | `build` 指令產生的資料夾 |
+| 設定了 `output: 'export'` 的 Next.js | `build` 指令產生的資料夾 |
+| 設定了 `ssr: false` 的 React Router | `build` 指令產生的資料夾 |
+
+其他專案請到**更多設定**，在**輸出資料夾**填入網頁檔案所在的資料夾，例如 `dist`，路徑從根目錄算起。`package.json` 有自己寫的 `start` 指令時也要填，不然 Railpack 會改為執行那個指令。專案有 `build` 指令的話，會先執行它。
+
+服務已經建立時，到**設定** → **來源與版本**，在**建置選項**那一列按**編輯**。修改**輸出資料夾**並套用，再到**部署紀錄**按**重新建置**。清空欄位後，Railpack 會重新自動尋找資料夾。
+
+### 網址不存在時
+
+沒有 `package.json` 的網站會回傳 404，有 `404.html` 就顯示它。有 `package.json` 的網站會回傳 `index.html`，單頁應用程式的路由因此能正常使用。
+
+要自己決定，就在根目錄加一個名為 `Staticfile` 的檔案：
+
+```yaml
+index_fallback: true
+```
+
+`true` 會回傳 `index.html`，`false` 會回傳 404。有 `package.json` 的網站回傳 404 時是空白頁，不會顯示你的 `404.html`。
 
 ## 用 AI 寫 Dockerfile
 
@@ -299,6 +327,16 @@ spec:
 - `web-build-env` 和 Build 的 `spec.env` 只在有建置變數時需要。
 - Deployment 先用不存在的 `:pending` tag，第一次建置完成後由 Keel 換掉。`keel.sh/policy: force` 就是**新建置完成後自動部署**。
 - 用 Dockerfile 建置時，`builderRef` 改成 `dockerfile`，需要時在 `spec.source` 加 `contextDir` 和 `dockerfile`。`ref` 留空時，表單寫 `HEAD`，追蹤預設分支。
+- **輸出資料夾**是兩個值相同的建置變數：有 `package.json` 的專案讀取 `RAILPACK_SPA_OUTPUT_DIR`，沒有的讀取 `RAILPACK_STATIC_FILE_ROOT`。表單把值存在 `web-build-env`。自己寫 YAML 時，可以直接寫在 Build 裡：
+
+  ```yaml
+  spec:
+    env:
+      - name: RAILPACK_SPA_OUTPUT_DIR
+        value: dist
+      - name: RAILPACK_STATIC_FILE_ROOT
+        value: dist
+  ```
 
 改用部署金鑰時，自己產生金鑰，把公開金鑰加到儲存庫，再把私密金鑰和 `known_hosts` 放進 `kubernetes.io/ssh-auth` 機密變數。Build 的 `url` 改成 SSH 網址，例如 `git@github.com:acme/web.git`：
 

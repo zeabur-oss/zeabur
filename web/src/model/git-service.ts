@@ -150,16 +150,24 @@ export const outputDirIn = (variables: readonly Schemas.NameValue[]) =>
   OUTPUT_DIR.map((name) => variables.findLast((v) => v.name === name)?.value).find(Boolean)
 
 /** The build variables with `dir` as the output folder; empty removes it. */
-export function withOutputDir(
-  variables: readonly Schemas.NameValue[],
-  dir: string,
-): Schemas.NameValue[] {
+function withOutputDir(variables: readonly Schemas.NameValue[], dir: string): Schemas.NameValue[] {
   const value = cleanPath(dir)
   return [
     ...variables.filter((v) => !isOutputDir(v)),
     ...(value ? OUTPUT_DIR.map((name) => ({ name, value })) : []),
   ]
 }
+
+/** The output folder of a new service and the build variables sent for it: as the person typed them,
+ * until they use the field. */
+export const outputDirOf = (
+  { method, outputDir }: Pick<GitService, "method" | "outputDir">,
+  typed: Schemas.NameValue[],
+) => ({
+  outputDir: outputDir ?? outputDirIn(typed),
+  buildVariables:
+    method === "railpack" && outputDir !== undefined ? withOutputDir(typed, outputDir) : typed,
+})
 
 /** What is wrong with an output folder: a path as the other ones, whose folders may also start
  * with a dot, such as `.vitepress/dist`. */
@@ -372,8 +380,8 @@ export const gitSourceChange = (
 export interface BuildOptions {
   directory: string
   dockerfile: string
-  /** The output folder the Build has and the one typed; left out to keep it. */
-  outputDir?: { was: string; now: string }
+  /** The output folder the Build has and the one typed; without `now` it stays. */
+  outputDir?: { was?: string; now?: string }
   /** Variables to remove, by name. */
   removed: string[]
   /** Variables to add, or whose values to replace. */
@@ -405,8 +413,8 @@ export function buildOptionsChange(
 ): Extract<Change, { op: "buildOptions" }> | undefined {
   const paths = { contextDir: cleanPath(directory), dockerfile: cleanPath(dockerfile) }
   let { removed, set } = typed
-  if (outputDir) {
-    const same = cleanPath(outputDir.now) === cleanPath(outputDir.was)
+  if (outputDir?.now !== undefined) {
+    const same = cleanPath(outputDir.now) === cleanPath(outputDir.was ?? "")
     const had = same ? [] : build.env.filter(isOutputDir).map((v) => v.name)
     removed = [...removed.filter((name) => !OUTPUT_DIR.includes(name)), ...had]
     set = withOutputDir(set, same ? "" : outputDir.now)
