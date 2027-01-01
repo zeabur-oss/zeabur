@@ -186,10 +186,11 @@ test("reserving a server says what restarts, and does what the review shows", as
   await review.getByRole("button", { name: "Back" }).click()
   await expect(drawer.getByRole("checkbox", { name: /^alerts/ })).not.toBeChecked()
   await drawer.getByRole("button", { name: "Review changes" }).click()
-  const sent = page.waitForRequest("**/nodes/vps-3/reservation/apply")
+  const sent = page.waitForRequest("**/api/v1/cluster/settings/apply")
   await review.getByRole("button", { name: "Apply" }).click()
   await expect(review).toBeHidden()
-  expect((await sent).postDataJSON()).toEqual({ writes })
+  const setting = { type: "nodeReservation", node: "vps-3" }
+  expect((await sent).postDataJSON()).toEqual({ setting, writes })
   const answer = await page.request.get("/api/v1/cluster/nodes/vps-3/reservation")
   const { services } = (await answer.json()) as Reservation
   const allowed = services.filter((s) => s.allowed).map((s) => s.workload.name)

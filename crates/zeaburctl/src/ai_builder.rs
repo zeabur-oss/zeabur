@@ -7,16 +7,17 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
-use zeabur_api::cluster::ai_builder::{
-    AiBuilderApplied, AiBuilderPlan, AiBuilderSettings, AiChange, AiState,
+use zeabur_api::cluster::ai_builder::{AiBuilderPlan, AiBuilderSettings, AiChange, AiState};
+use zeabur_api::cluster::setting_writes::{
+    ClusterSetting, ClusterSettingApplied, ClusterSettingApply,
 };
-use zeabur_api::writes::ClusterWrite;
 
 use crate::failure::Failure;
 use crate::in_process::InProcess;
 use crate::output::{self, Format};
 
 const PATH: &str = "/api/v1/cluster/ai-builder";
+const APPLY: &str = "/api/v1/cluster/settings/apply";
 
 #[derive(Debug, Args)]
 pub(crate) struct AiBuilderArgs {
@@ -93,11 +94,6 @@ impl std::fmt::Debug for Request {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Request { .. }")
     }
-}
-
-#[derive(Serialize)]
-struct Apply {
-    writes: Vec<ClusterWrite>,
 }
 
 fn key(path: &Path) -> Result<String, Failure> {
@@ -297,9 +293,12 @@ async fn execute(
         return Ok(ExitCode::SUCCESS);
     }
     output::info(&lines.join("\n"));
-    let writes = plan.writes;
-    let done: AiBuilderApplied = api
-        .post(&format!("{PATH}/apply"), &Apply { writes })
+    let apply = ClusterSettingApply {
+        setting: ClusterSetting::AiBuilder,
+        writes: plan.writes,
+    };
+    let done: ClusterSettingApplied = api
+        .post(APPLY, &apply)
         .await
         .map_err(|e| Failure::from_problem(&e))?;
     let saved = match request {

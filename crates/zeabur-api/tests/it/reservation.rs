@@ -2,7 +2,7 @@
 //! in-memory cluster.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use axum::http::StatusCode;
@@ -12,6 +12,7 @@ mod tests {
     use zeabur_kube::{DynamicObject, Identity, NamespaceObjects, ServedResource};
 
     use crate::common::{app, send};
+    use crate::support::apply_setting;
 
     const NODE: &str = "/api/v1/cluster/nodes/vps-3";
 
@@ -172,12 +173,14 @@ mod tests {
         body
     }
 
+    async fn apply(app: &axum::Router, node: &str, plan: &Value) -> (StatusCode, Value) {
+        apply_setting(app, json!({"type": "nodeReservation", "node": node}), plan).await
+    }
+
     async fn reserve(app: &axum::Router, request: Value) -> Value {
         let plan = plan(app, request).await;
-        let path = format!("{NODE}/reservation/apply");
-        let body = json!({"writes": plan["writes"]});
-        let (status, answer) = send(app, "POST", &path, Some(&body)).await;
-        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        let (status, answer) = apply(app, "vps-3", &plan).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
         plan
     }
 
@@ -626,7 +629,6 @@ mod tests {
     #[tokio::test]
     async fn an_apply_writes_only_what_a_reservation_writes() {
         let app = app(&cluster());
-        let path = format!("{NODE}/reservation/apply");
         for target in [
             json!({"apiVersion": "v1", "kind": "Node", "plural": "nodes", "name": "vps-1"}),
             json!({"apiVersion": "v1", "kind": "Pod", "plural": "pods",
@@ -636,7 +638,7 @@ mod tests {
         ] {
             let body = json!({"writes": [{"target": target,
                 "write": {"type": "patch", "operations": []}}]});
-            let (status, body) = send(&app, "POST", &path, Some(&body)).await;
+            let (status, body) = apply(&app, "vps-3", &body).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         }
     }
@@ -645,7 +647,7 @@ mod tests {
 
     /// The same cluster with Zeabur Builder, installed from the components page with these
     /// settings.
-    fn with_builder(settings: &Value) -> MemoryCluster {
+    pub(crate) fn with_builder(settings: &Value) -> MemoryCluster {
         let cluster = cluster();
         cluster.update(|s| {
             s.version = "v1.37.2+k3s1".to_owned();
@@ -786,8 +788,7 @@ mod tests {
         )
         .await;
         assert_eq!(written(&plan), ["Node/vps-1"], "builds go there already");
-        let body = json!({"writes": plan["writes"]});
-        send(&app, "POST", &format!("{other}/apply"), Some(&body)).await;
+        apply(&app, "vps-1", &plan).await;
 
         let request = json!({"type": "chosen", "services": [service("Deployment", "api")]});
         let plan = reserve(&app, request).await;
@@ -806,8 +807,7 @@ mod tests {
         let path = "/api/v1/cluster/nodes/vps-1/reservation";
         let request = json!({"type": "builds"});
         let (_, plan) = send(&app, "POST", &format!("{path}/plan"), Some(&request)).await;
-        let body = json!({"writes": plan["writes"]});
-        send(&app, "POST", &format!("{path}/apply"), Some(&body)).await;
+        apply(&app, "vps-1", &plan).await;
         cluster.update(|s| {
             s.nodes.remove(0);
         });
@@ -839,13 +839,7 @@ mod tests {
                 }
             }
         });
-        let (status, body) = send(
-            &app,
-            "POST",
-            &format!("{NODE}/reservation/apply"),
-            Some(&json!({"writes": plan["writes"]})),
-        )
-        .await;
+        let (status, body) = apply(&app, "vps-3", &plan).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(settings(&cluster), theirs);
     }
@@ -911,18 +905,16 @@ mod tests {
         let cluster = with_builder(&json!({}));
         let app = app(&cluster);
         let plan = plan(&app, json!({"type": "builds"})).await;
-        let path = format!("{NODE}/reservation/apply");
         let mut other = plan["writes"][1].clone();
         other["target"]["name"] = json!("traefik");
         other["write"]["body"]["metadata"]["name"] = json!("traefik");
-        let (status, body) = send(&app, "POST", &path, Some(&json!({"writes": [other]}))).await;
+        let (status, body) = apply(&app, "vps-3", &json!({"writes": [other]})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 
         cluster.update(|s| {
             s.refused_rights.insert("* *".to_owned());
         });
-        let body = json!({"writes": plan["writes"]});
-        let (status, body) = send(&app, "POST", &path, Some(&body)).await;
+        let (status, body) = apply(&app, "vps-3", &plan).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         assert_eq!(taints(&cluster), Value::Null);
     }
@@ -935,14 +927,8 @@ mod tests {
         let (status, plan) =
             send(&app, "POST", &format!("{NODE}/labels/plan"), Some(&request)).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, body) = send(
-            &app,
-            "POST",
-            &format!("{NODE}/labels/apply"),
-            Some(&json!({"writes": plan["writes"]})),
-        )
-        .await;
-        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let (status, body) = applied(&app, &plan).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
         let labels = cluster
             .inspect(|s| s.nodes[1].metadata.labels.clone())
             .unwrap();
@@ -974,7 +960,7 @@ mod tests {
     }
 
     async fn applied(app: &axum::Router, writes: &Value) -> (StatusCode, Value) {
-        send(app, "POST", &format!("{NODE}/labels/apply"), Some(writes)).await
+        apply_setting(app, json!({"type": "nodeLabels", "node": "vps-3"}), writes).await
     }
 
     #[tokio::test]
@@ -993,7 +979,7 @@ mod tests {
             .await;
             for writes in [&one, &other] {
                 let (status, body) = applied(&app, writes).await;
-                assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+                assert_eq!(status, StatusCode::OK, "{body}");
             }
             let labels = cluster.inspect(|s| s.nodes[1].metadata.labels.clone());
             let labels = labels.unwrap().unwrap();

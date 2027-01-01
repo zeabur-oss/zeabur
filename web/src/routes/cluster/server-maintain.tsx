@@ -5,7 +5,7 @@ import { useEffect, useId, useState, type ReactNode } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
 import {
-  applyNodeMaintenance,
+  applySetting,
   nodeDrainQuery,
   nodeMaintenancePlanQuery,
   nodesQuery,
@@ -91,10 +91,7 @@ export function MaintainDrawer({
   const plan = useQuery(nodeMaintenancePlanQuery(node.name, "cordon"))
   const keep = useMutation({
     mutationFn: (planned: Schemas.MaintenancePlan) =>
-      applyNodeMaintenance(node.name, {
-        request: { action: "cordon" },
-        writes: planned.writes,
-      }),
+      applySetting({ type: "nodeMaintenance", node: node.name, action: "cordon" }, planned),
     onSuccess: onClose,
     onSettled: () => void refreshNodes(),
   })

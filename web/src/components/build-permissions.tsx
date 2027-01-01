@@ -1,12 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 
-import { isStatus } from "@/api/client"
-import {
-  applyBuildPermissions,
-  buildPermissionsPlanQuery,
-  clusterGapsQuery,
-  refresh,
-} from "@/api/queries"
+import { isStatus, type Schemas } from "@/api/client"
+import { applySetting, buildPermissionsPlanQuery, clusterGapsQuery, refresh } from "@/api/queries"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
 
@@ -14,7 +9,8 @@ export function BuildPermissionsDialog({ onClose }: { onClose: () => void }) {
   const t = useT()
   const plan = useQuery(buildPermissionsPlanQuery)
   const apply = useMutation({
-    mutationFn: applyBuildPermissions,
+    mutationFn: (planned: Schemas.BuildPermissionsPlan) =>
+      applySetting({ type: "buildPermissions" }, planned),
     onSuccess: () => {
       void refresh(clusterGapsQuery)
       onClose()

@@ -2,8 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use axum::extract::State;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
@@ -14,12 +13,12 @@ use zeabur_model::kernel::builder::{BINDING, BuilderRole, Controller, RoleBindin
 use super::backup_projects::is_project;
 use crate::error::{ApiError, Problems, list_of, read_problem};
 use crate::extract::Json;
-use crate::handlers::{AppState, Person};
+use crate::handlers::Person;
 use crate::members::plan::plain;
 use crate::writes::{self, ClusterWrite};
 
 /// One RoleBinding creation per project that needs one.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BuildPermissionsPlan {
     /// The writes to review and send back unchanged.
     pub writes: Vec<ClusterWrite>,
@@ -82,6 +81,17 @@ fn grant(controller: &Controller, project: &str) -> ClusterWrite {
     ClusterWrite::create(target, plain(controller.binding(project)))
 }
 
+/// The write that lets the Builder installed now build in each project.
+///
+/// # Errors
+///
+/// `409` without a Builder; what the reads refuse.
+pub(super) async fn grants(cluster: &dyn Cluster) -> Result<Vec<ClusterWrite>, ApiError> {
+    let controller = controller(cluster).await?.ok_or_else(changed)?;
+    let projects = projects(cluster).await?;
+    Ok(projects.iter().map(|p| grant(&controller, p)).collect())
+}
+
 /// List the projects that need a grant to Zeabur Builder.
 #[utoipa::path(post, path = "/api/v1/cluster/build-permissions/plan", tag = "cluster",
     operation_id = "planBuildPermissions",
@@ -114,28 +124,4 @@ pub(crate) async fn plan(Person(cluster): Person) -> Result<Json<BuildPermission
     let mut writes: Vec<_> = missing.iter().map(|p| grant(&controller, p)).collect();
     writes::review(cluster, &mut writes).await?;
     Ok(Json(BuildPermissionsPlan { writes }))
-}
-
-/// Create the reviewed bindings, each the grant of a project to the Builder installed now.
-#[utoipa::path(post, path = "/api/v1/cluster/build-permissions/apply", tag = "cluster",
-    operation_id = "applyBuildPermissions", request_body = BuildPermissionsPlan,
-    responses((status = 204, description = "Created"), Problems<400>, Problems<403>, Problems<409>))]
-pub(crate) async fn apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Json(BuildPermissionsPlan { writes }): Json<BuildPermissionsPlan>,
-) -> Result<axum::http::StatusCode, ApiError> {
-    let controller = controller(cluster.as_ref()).await?.ok_or_else(changed)?;
-    let projects = projects(cluster.as_ref()).await?;
-    writes::in_scope(&writes, |w| {
-        let project = w.target.namespace.as_str();
-        if !projects.contains(project) {
-            return Some("the namespace is not a project");
-        }
-        let grant = grant(&controller, project);
-        (w.target != grant.target || w.write != grant.write || w.fill.is_some())
-            .then_some("it is not the RoleBinding Zeabur plans for this project")
-    })?;
-    writes::apply(&state, &cluster, writes).await?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
 }

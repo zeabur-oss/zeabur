@@ -77,6 +77,16 @@ pub(crate) async fn planned_and_applied(app: &Router, project: &str, changes: Va
     planned
 }
 
+/// Applies the writes `planned` for a cluster `setting`.
+pub(crate) async fn apply_setting(
+    app: &Router,
+    setting: Value,
+    planned: &Value,
+) -> (StatusCode, Value) {
+    let body = json!({"setting": setting, "writes": planned["writes"]});
+    send(app, "POST", "/api/v1/cluster/settings/apply", Some(&body)).await
+}
+
 pub(crate) fn now() -> Timestamp {
     "2026-12-20T08:00:00Z".parse().unwrap()
 }

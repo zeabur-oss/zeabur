@@ -1,16 +1,16 @@
 //! Builder permissions through the project and cluster plans.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, Identity, ServedResource};
 
     use crate::common::{app, plan_and_apply, send};
+    use crate::support::apply_setting;
 
     const PLAN: &str = "/api/v1/cluster/build-permissions/plan";
-    const APPLY: &str = "/api/v1/cluster/build-permissions/apply";
     const GAPS: &str = "/api/v1/cluster/gaps";
     const RBAC: &str = "rbac.authorization.k8s.io";
     const ROLE: &str = "not-a-release-name";
@@ -33,7 +33,7 @@ mod tests {
         .unwrap()
     }
 
-    fn cluster() -> MemoryCluster {
+    pub(crate) fn cluster() -> MemoryCluster {
         let namespaces = ["shop", "blog", "outside"].map(|name| {
             let labels = if name == "outside" {
                 json!({})
@@ -230,8 +230,9 @@ mod tests {
         assert_eq!(gap["message"]["params"]["count"], "1");
         let (_, left) = send(&router, "POST", PLAN, None).await;
         assert_eq!(left["writes"][0]["target"]["namespace"], "shop", "{left}");
-        let (status, body) = send(&router, "POST", APPLY, Some(&left)).await;
-        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let (status, body) =
+            apply_setting(&router, json!({"type": "buildPermissions"}), &left).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
         let written = cluster
             .inspect(|s| {
                 s.writes
@@ -257,7 +258,7 @@ mod tests {
             (
                 "existing",
                 "zeabur-builder",
-                StatusCode::NO_CONTENT,
+                StatusCode::OK,
                 vec!["blog", "shop"],
             ),
             (
@@ -272,7 +273,8 @@ mod tests {
             let router = app(&cluster);
             let (_, plan) = send(&router, "POST", PLAN, None).await;
             cluster.update(|s| s.dynamic.push(binding("blog", name, account)));
-            let (status, body) = send(&router, "POST", APPLY, Some(&plan)).await;
+            let (status, body) =
+                apply_setting(&router, json!({"type": "buildPermissions"}), &plan).await;
             assert_eq!(status, expected, "{body}");
             let made: Vec<_> = cluster
                 .inspect(|s| {
@@ -297,7 +299,8 @@ mod tests {
             let router = app(&cluster);
             let (_, plan) = send(&router, "POST", PLAN, None).await;
             cluster.update(|s| s.dynamic = now);
-            let (status, body) = send(&router, "POST", APPLY, Some(&plan)).await;
+            let (status, body) =
+                apply_setting(&router, json!({"type": "buildPermissions"}), &plan).await;
             assert_eq!(status, expected, "{body}");
             assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
         }
@@ -317,7 +320,8 @@ mod tests {
             } else {
                 write["write"]["body"]["roleRef"]["name"] = json!("other");
             }
-            let (status, problem) = send(&router, "POST", APPLY, Some(&tampered)).await;
+            let (status, problem) =
+                apply_setting(&router, json!({"type": "buildPermissions"}), &tampered).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
             assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
         }

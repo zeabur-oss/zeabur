@@ -110,49 +110,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/ai-builder/apply:
-    post:
-      tags:
-      - cluster
-      summary: Sends the writes of a plan as the person.
-      operationId: applyAiBuilder
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AiBuilderApply"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AiBuilderApplied"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/ai-builder/plan:
     post:
       tags:
@@ -247,46 +204,6 @@ paths:
           description: None of its reads is allowed.
         "503":
           description: Whether it is allowed could not be checked.
-  /api/v1/cluster/backups/apply:
-    post:
-      tags:
-      - cluster
-      summary: |-
-        Carries out a backups plan: checks each write is one this module makes, then
-        writes.
-      operationId: applyClusterBackups
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/BackupsApply"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/BackupsApplied"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/backups/deleted-projects:
     get:
       tags:
@@ -450,38 +367,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/build-permissions/apply:
-    post:
-      tags:
-      - cluster
-      summary: >-
-        Create the reviewed bindings, each the grant of a project to the Builder
-        installed now.
-      operationId: applyBuildPermissions
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/BuildPermissionsPlan"
-        required: true
-      responses:
-        "204":
-          description: Created
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
           content:
             application/problem+json:
               schema:
@@ -954,44 +839,6 @@ paths:
           description: None of its reads is allowed.
         "503":
           description: Whether it is allowed could not be checked.
-  /api/v1/cluster/github-app/apply:
-    post:
-      tags:
-      - cluster
-      summary: Sends the writes of a GitHub App plan as the person.
-      operationId: applyGitHubApp
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/GitHubAppApply"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/GitHubAppApplied"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/github-app/conversion:
     post:
       tags:
@@ -1227,43 +1074,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/cluster/nodes/{node}/labels/apply":
-    post:
-      tags:
-      - cluster
-      summary: Sends the write of a plan.
-      operationId: applyNodeLabels
-      parameters:
-      - name: node
-        in: path
-        description: The node's name
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/NodeLabelsApply"
-        required: true
-      responses:
-        "204":
-          description: The labels were changed.
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/cluster/nodes/{node}/labels/plan":
     post:
       tags:
@@ -1305,46 +1115,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/cluster/nodes/{node}/maintenance/apply":
-    post:
-      tags:
-      - cluster
-      summary: "Sends the write of a plan: patches `spec.unschedulable`, or deletes the Node it was made for."
-      operationId: applyNodeMaintenance
-      parameters:
-      - name: node
-        in: path
-        description: The node's name
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/MaintenanceApply"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/MaintenanceApplied"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
           content:
             application/problem+json:
               schema:
@@ -1443,46 +1213,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/cluster/nodes/{node}/reservation/apply":
-    post:
-      tags:
-      - cluster
-      summary: |-
-        Sends the writes of a plan in order. When one fails, the ones before it stay: tolerations come
-        before the taint and change nothing without it, and builds are sent only to a node that is
-        ready for them.
-      operationId: applyNodeReservation
-      parameters:
-      - name: node
-        in: path
-        description: The node's name
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ReservationApply"
-        required: true
-      responses:
-        "204":
-          description: The writes were made.
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
           content:
             application/problem+json:
               schema:
@@ -1589,44 +1319,6 @@ paths:
           description: None of its reads is allowed.
         "503":
           description: Whether it is allowed could not be checked.
-  /api/v1/cluster/notifications/apply:
-    post:
-      tags:
-      - cluster
-      summary: Carries out the cluster's notifications plan.
-      operationId: applyClusterNotifications
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/NotificationsApply"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/NotificationsApplied"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/notifications/plan:
     post:
       tags:
@@ -1755,44 +1447,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/s3-destinations/apply:
-    post:
-      tags:
-      - cluster
-      summary: "Carries out a destinations plan: checks each write is one a destination is made of, then writes."
-      operationId: applyS3Destinations
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/S3DestinationsApply"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/S3DestinationsApplied"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/s3-destinations/plan:
     post:
       tags:
@@ -1847,28 +1501,26 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/cluster/store-fences/{name}/apply":
+  /api/v1/cluster/settings/apply:
     post:
       tags:
       - cluster
-      summary: Creates the policy a plan returned, as you.
-      operationId: applyStoreFence
-      parameters:
-      - name: name
-        in: path
-        description: The policy's name
-        required: true
-        schema:
-          type: string
+      summary: |-
+        Sends the reviewed writes of a cluster setting in order, as the person. A write that the
+        setting does not make is refused before any is sent. When one fails, the ones before it stay.
+      operationId: applyClusterSetting
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/StoreFenceApply"
+              $ref: "#/components/schemas/ClusterSettingApply"
         required: true
       responses:
-        "204":
-          description: Created
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterSettingApplied"
         "400":
           content:
             application/problem+json:
@@ -1885,6 +1537,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
           content:
             application/problem+json:
               schema:
@@ -4206,53 +3863,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/Notifications"
         "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/notifications/apply":
-    post:
-      tags:
-      - projects
-      summary: |-
-        Carries out a project's notifications plan: checks each write is one a channel is made of,
-        then writes.
-      operationId: applyProjectNotifications
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/NotificationsApply"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/NotificationsApplied"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
           content:
             application/problem+json:
               schema:
@@ -8785,28 +8395,6 @@ components:
             enum:
             - serviceAccount
       description: What a project needs for the `agent` builder's runs to sign in to the model.
-    AiBuilderApplied:
-      type: object
-      description: What an apply wrote.
-      required:
-      - written
-      properties:
-        written:
-          type: array
-          items:
-            type: string
-          description: The objects written, `Kind/name`.
-    AiBuilderApply:
-      type: object
-      description: The writes of a plan to send.
-      required:
-      - writes
-      properties:
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes the plan returned.
     AiBuilderPlan:
       type: object
       description: The changes for review, without credentials.
@@ -10111,42 +9699,6 @@ components:
           - $ref: "#/components/schemas/VeleroLocationProblem"
             description: What Velero's last check of it met.
           - type: "null"
-    BackupsApplied:
-      type: object
-      description: What an apply wrote.
-      required:
-      - written
-      properties:
-        backup:
-          type:
-          - string
-          - "null"
-          description: The backup a `backupNow` plan created.
-        restore:
-          type:
-          - string
-          - "null"
-          description: The restore a `restore` or `attachDomains` plan created.
-        written:
-          type: array
-          items:
-            type: string
-          description: The objects written, `Kind/name`.
-    BackupsApply:
-      type: object
-      description: A plan to carry out.
-      required:
-      - request
-      - writes
-      properties:
-        request:
-          $ref: "#/components/schemas/BackupsPlanRequest"
-          description: The request the plan was made from.
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes the plan returned.
     BackupsPlan:
       type: object
       description: A plan.
@@ -13530,6 +13082,162 @@ components:
         scans:
           $ref: "#/components/schemas/ImageScans"
           description: The scans of the images.
+    ClusterSetting:
+      oneOf:
+      - type: object
+        description: The AI builder.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - aiBuilder
+      - type: object
+        description: The cluster's backups.
+        required:
+        - request
+        - type
+        properties:
+          request:
+            $ref: "#/components/schemas/BackupsPlanRequest"
+            description: The request the plan was made from.
+          type:
+            type: string
+            enum:
+            - backups
+      - type: object
+        description: The projects Zeabur Builder may build in.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - buildPermissions
+      - type: object
+        description: The GitHub App and its installations.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - githubApp
+      - type: object
+        description: The labels of a node.
+        required:
+        - node
+        - type
+        properties:
+          node:
+            type: string
+            description: The node's name.
+          type:
+            type: string
+            enum:
+            - nodeLabels
+      - type: object
+        description: The maintenance of a node.
+        required:
+        - node
+        - action
+        - type
+        properties:
+          action:
+            $ref: "#/components/schemas/NodeAction"
+            description: The action that was planned.
+          node:
+            type: string
+            description: The node's name.
+          type:
+            type: string
+            enum:
+            - nodeMaintenance
+      - type: object
+        description: Who can use a node.
+        required:
+        - node
+        - type
+        properties:
+          node:
+            type: string
+            description: The node's name.
+          type:
+            type: string
+            enum:
+            - nodeReservation
+      - type: object
+        description: The channels that receive alerts.
+        required:
+        - request
+        - type
+        properties:
+          project:
+            type:
+            - string
+            - "null"
+            description: The project; absent for the cluster's channels.
+          request:
+            $ref: "#/components/schemas/NotificationsPlanRequest"
+            description: The request the plan was made from.
+          type:
+            type: string
+            enum:
+            - notifications
+      - type: object
+        description: An S3 destination.
+        required:
+        - name
+        - type
+        properties:
+          name:
+            type: string
+            description: Its name.
+          type:
+            type: string
+            enum:
+            - s3Destination
+      - type: object
+        description: The policy that fences a store.
+        required:
+        - name
+        - type
+        properties:
+          name:
+            type: string
+            description: The policy's name.
+          type:
+            type: string
+            enum:
+            - storeFence
+      description: The setting a plan was made for.
+    ClusterSettingApplied:
+      type: object
+      description: What an apply wrote.
+      required:
+      - written
+      properties:
+        written:
+          type: array
+          items:
+            type: string
+          description: The objects written, `Kind/name`.
+    ClusterSettingApply:
+      type: object
+      description: A reviewed plan to carry out.
+      required:
+      - setting
+      - writes
+      properties:
+        setting:
+          $ref: "#/components/schemas/ClusterSetting"
+          description: The setting.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes the plan returned.
     ClusterToolsApplied:
       type: object
       description: What an apply did.
@@ -19039,28 +18747,6 @@ components:
         webUrl:
           type: string
           description: Where people open GitHub, `https://github.com`.
-    GitHubAppApplied:
-      type: object
-      description: What an apply wrote.
-      required:
-      - written
-      properties:
-        written:
-          type: array
-          items:
-            type: string
-          description: The objects written, `Kind/name`.
-    GitHubAppApply:
-      type: object
-      description: The writes of a plan to send.
-      required:
-      - writes
-      properties:
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes the plan returned.
     GitHubAppPlan:
       type: object
       description: "A plan: the writes to send to `apply`."
@@ -21119,34 +20805,6 @@ components:
           - string
           - "null"
           description: "`status.state`: `attached`, `detached` and others."
-    MaintenanceApplied:
-      type: object
-      description: The node after an apply.
-      required:
-      - cordoned
-      - removed
-      properties:
-        cordoned:
-          type: boolean
-          description: Whether the node is cordoned.
-        removed:
-          type: boolean
-          description: Whether the Node was deleted.
-    MaintenanceApply:
-      type: object
-      description: The request of a plan, and its writes.
-      required:
-      - request
-      - writes
-      properties:
-        request:
-          $ref: "#/components/schemas/MaintenanceRequest"
-          description: The request the plan was made for.
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes the plan returned.
     MaintenanceChange:
       type: object
       description: A [`Change::Maintenance`].
@@ -22542,17 +22200,6 @@ components:
         node:
           type: string
           description: The node.
-    NodeLabelsApply:
-      type: object
-      description: The writes of a plan.
-      required:
-      - writes
-      properties:
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes the plan returned.
     NodeLabelsPlan:
       type: object
       description: The write that changes the labels.
@@ -23147,32 +22794,6 @@ components:
         verdict:
           $ref: "#/components/schemas/ChannelsVerdict"
           description: Whether alerts reach anyone.
-    NotificationsApplied:
-      type: object
-      description: What an apply wrote.
-      required:
-      - written
-      properties:
-        written:
-          type: array
-          items:
-            type: string
-          description: The objects written, `Kind/name`.
-    NotificationsApply:
-      type: object
-      description: A plan to carry out.
-      required:
-      - request
-      - writes
-      properties:
-        request:
-          $ref: "#/components/schemas/NotificationsPlanRequest"
-          description: The request the plan was made from.
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes the plan returned.
     NotificationsPlan:
       type: object
       description: A plan.
@@ -28522,17 +28143,6 @@ components:
           items:
             $ref: "#/components/schemas/ReservationService"
           description: The services of every project, those on the node first.
-    ReservationApply:
-      type: object
-      description: The request of a plan, and its writes.
-      required:
-      - writes
-      properties:
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes the plan returned.
     ReservationFixed:
       oneOf:
       - type: object
@@ -29630,32 +29240,6 @@ components:
         namespace:
           type: string
           description: The namespace they are kept in.
-    S3DestinationsApplied:
-      type: object
-      description: What an apply wrote.
-      required:
-      - written
-      properties:
-        written:
-          type: array
-          items:
-            type: string
-          description: The objects written, `Kind/name`.
-    S3DestinationsApply:
-      type: object
-      description: A plan to carry out.
-      required:
-      - request
-      - writes
-      properties:
-        request:
-          $ref: "#/components/schemas/S3DestinationsPlanRequest"
-          description: The request the plan was made from.
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes the plan returned.
     S3DestinationsPlan:
       type: object
       description: A plan.
@@ -31796,17 +31380,6 @@ components:
       - mariadb
       - dragonfly
       - seaweedfs
-    StoreFenceApply:
-      type: object
-      description: The writes a plan returned.
-      required:
-      - writes
-      properties:
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes.
     StoreFencePlan:
       type: object
       description: "What fencing a store writes: the policy's creation."
