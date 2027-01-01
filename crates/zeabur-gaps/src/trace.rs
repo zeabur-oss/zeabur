@@ -10,7 +10,7 @@
 //!    one of the displayed records. The admin's records override the Ingress status [k8s-ingress].
 //!    A CDN can hide both, so a mismatch is inconclusive.
 //! 3. **Controller.** The controller of the Ingress's class has a ready replica (see
-//!    [`crate::problems`]); an `ingressClassName` no IngressClass has fails.
+//!    [`crate::Causes`]); an `ingressClassName` no IngressClass has fails.
 //! 4. **Certificate.** For a host `spec.tls` lists or covers with a wildcard: cert-manager's
 //!    `Certificate` for its `secretName` is `Ready` [cert-manager-certificate]; one still being
 //!    issued is unknown, not failed. Without such a `Certificate`, the Secret is not checked
@@ -159,8 +159,6 @@ pub struct TraceInput<'a> {
     pub certificates: Certificates<'a>,
     /// The namespace's ACME `Challenges`; empty when none is under way or they were not read.
     pub challenges: &'a [Challenge],
-    /// The names looked up, by name.
-    pub resolved: &'a BTreeMap<String, Resolved>,
     /// The records the cluster's admin set for every domain; empty: they come from the Ingresses'
     /// status.
     pub public_records: &'a [DnsRecord],
@@ -168,45 +166,6 @@ pub struct TraceInput<'a> {
     pub services_readable: bool,
     /// Whether the Secrets could be listed.
     pub secrets_readable: bool,
-}
-
-/// The names a trace of `service` looks up: its domains, and the host names its records point
-/// to (the admin's, else its Ingresses' status).
-#[must_use]
-pub fn names_to_resolve(input: &TraceInput<'_>, service: &Service) -> Vec<String> {
-    let targets = targets(service);
-    let mut out = BTreeSet::new();
-    for ingress in &input.snapshot.ingresses {
-        let routes = ingress_routes(ingress, &targets);
-        if routes.is_empty() {
-            continue;
-        }
-        out.extend(
-            routes
-                .into_iter()
-                .filter_map(|r| r.host)
-                .filter(|h| !h.contains('*')),
-        );
-        out.extend(
-            records_for(input, ingress)
-                .iter()
-                .filter_map(DnsRecord::host),
-        );
-    }
-    for route in input.http_routes {
-        if route.local_services().any(|s| targets.contains(s)) {
-            out.extend(
-                route
-                    .spec
-                    .hostnames
-                    .iter()
-                    .flatten()
-                    .filter(|h| !h.contains('*'))
-                    .cloned(),
-            );
-        }
-    }
-    out.into_iter().collect()
 }
 
 /// The names a route to `service` may use: its Services', and its workload's for a backend whose
@@ -379,13 +338,11 @@ fn domain_check(
     if host.contains('*') {
         return None;
     }
-    let records = records_for(input, ingress);
-    let wanted = public_addresses(&records, input.resolved);
-    let (dns, resolved) = Resolved::check(input.resolved.get(host), &records, &wanted);
+    let dns = DnsState::Unknown;
     Some(DomainCheck {
-        records,
+        records: records_for(input, ingress),
         dns,
-        resolved,
+        resolved: Vec::new(),
         certificate: certificate.cloned(),
         setup: DomainSetup::of(dns, certificate.map(|c| c.health)),
         shared: is_sslip(host),
@@ -449,27 +406,31 @@ impl HopExt for Hop {
     }
 }
 
+/// The ways to a service before its domains are looked up. A lookup can take seconds, and this
+/// needs nothing of the project any more.
+#[derive(Debug)]
+pub struct Unresolved(Vec<RouteTrace>);
+
 /// Every way to `service`: its domains first, by route and host, then its private addresses.
 #[must_use]
-pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
+pub fn trace(input: &TraceInput<'_>, service: &Service) -> Unresolved {
     let targets = targets(service);
     let mut out = Vec::new();
     for ingress in &input.snapshot.ingresses {
         let name = ingress.metadata.name.as_deref().unwrap_or_default();
         for route in ingress_routes(ingress, &targets) {
             let host = route.host.clone();
-            let mut hops = Vec::new();
-            if let Some(h) = host.as_deref() {
-                dns(input, h, &mut hops);
-            }
             let certified = host.as_deref().and_then(|h| certificate(input, ingress, h));
             let domain = host
                 .as_deref()
                 .and_then(|h| domain_check(input, ingress, h, certified.as_ref().map(|(_, c)| c)));
-            hops.push(address(ingress, domain.as_ref()));
+            let lb = load_balancer(ingress);
+            let mut hops = Vec::new();
+            if domain.is_none() {
+                hops.push(address(name, &lb, None));
+            }
             hops.push(controller(input, ingress));
             hops.extend(certified.map(|(hop, _)| hop));
-            let lb = load_balancer(ingress);
             hops.push(if lb.is_empty() {
                 hop(HopStep::Route, HopStatus::Unknown, "noStatus").with("route", name)
             } else {
@@ -517,11 +478,7 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
         };
         for host in hosts {
             for &(backend, port) in &backends {
-                let mut hops = Vec::new();
-                if let Some(h) = host.as_deref() {
-                    dns(input, h, &mut hops);
-                }
-                hops.push(accepted(route));
+                let mut hops = vec![accepted(route)];
                 let origin = ObjectReference::field("HTTPRoute", &name, "spec.rules".to_owned());
                 let port = port.map(|port| port.to_string());
                 backend_hops(input, service, backend, port.as_deref(), &origin, &mut hops);
@@ -545,8 +502,62 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
             hops,
         ));
     }
-    conclude(&mut out, service);
-    out
+    Unresolved(out)
+}
+
+impl Unresolved {
+    fn to_look_up(&self) -> impl Iterator<Item = &RouteTrace> {
+        let Self(traces) = self;
+        traces
+            .iter()
+            .filter(|t| t.kind == AddressKind::Domain && !t.address.contains('*'))
+    }
+
+    /// The domains to look up.
+    pub fn domains(&self) -> impl Iterator<Item = &str> {
+        self.to_look_up().map(|trace| trace.address.as_str())
+    }
+
+    /// The records its domains should have (the admin's, else from their Ingress' status). Their
+    /// host names are to be looked up too.
+    pub fn records(&self) -> impl Iterator<Item = &DnsRecord> {
+        self.to_look_up()
+            .filter_map(|trace| trace.domain.as_ref())
+            .flat_map(|domain| &domain.records)
+    }
+
+    /// The ways to `service`, now that [`Self::domains`] and [`Self::records`] are `resolved`.
+    #[must_use]
+    pub fn conclude(
+        self,
+        service: &Service,
+        resolved: &BTreeMap<String, Resolved>,
+    ) -> Vec<RouteTrace> {
+        let Self(mut traces) = self;
+        for trace in &mut traces {
+            if trace.kind == AddressKind::Domain && !trace.address.contains('*') {
+                look_up(trace, resolved);
+            }
+            trace.status = status_of(&trace.hops);
+        }
+        conclude(&mut traces, service);
+        traces
+    }
+}
+
+/// Puts what the lookup of its domain says before the other hops of `trace`.
+fn look_up(trace: &mut RouteTrace, resolved: &BTreeMap<String, Resolved>) {
+    let answer = resolved.get(&trace.address);
+    let mut first = vec![dns(answer, &trace.address)];
+    if let Some(domain) = &mut trace.domain {
+        let wanted = public_addresses(&domain.records, resolved);
+        (domain.dns, domain.resolved) = Resolved::check(answer, &domain.records, &wanted);
+        let certificate = domain.certificate.as_ref().map(|c| c.health);
+        domain.setup = DomainSetup::of(domain.dns, certificate);
+        let records: Vec<String> = domain.records.iter().map(|r| r.value.clone()).collect();
+        first.push(address(&trace.via.name, &records, Some(domain)));
+    }
+    trace.hops.splice(..0, first);
 }
 
 /// Says how each of `traces` stands. Of several ways of one domain through one route, the one with
@@ -585,20 +596,28 @@ fn none_ready(service: &Service) -> bool {
     replicas.is_some_and(|r| r.desired > 0 && r.ready <= 0)
 }
 
-fn finish(kind: AddressKind, address: String, via: ObjectReference, hops: Vec<Hop>) -> RouteTrace {
-    let status = if hops.iter().any(|h| h.status == HopStatus::Failed) {
+fn status_of(hops: &[Hop]) -> HopStatus {
+    if hops.iter().any(|h| h.status == HopStatus::Failed) {
         HopStatus::Failed
     } else if hops.iter().any(|h| h.status == HopStatus::Unknown) {
         HopStatus::Unknown
     } else {
         HopStatus::Ok
-    };
+    }
+}
+
+const fn finish(
+    kind: AddressKind,
+    address: String,
+    via: ObjectReference,
+    hops: Vec<Hop>,
+) -> RouteTrace {
     RouteTrace {
         kind,
         address,
         via,
         hops,
-        status,
+        status: HopStatus::Unknown,
         state: AddressState::Unknown,
         health: Health::Idle,
         problem: None,
@@ -607,11 +626,8 @@ fn finish(kind: AddressKind, address: String, via: ObjectReference, hops: Vec<Ho
 }
 
 /// The DNS hop of a non-wildcard host.
-fn dns(input: &TraceInput<'_>, host: &str, hops: &mut Vec<Hop>) {
-    if host.contains('*') {
-        return;
-    }
-    hops.push(match input.resolved.get(host) {
+fn dns(answer: Option<&Resolved>, host: &str) -> Hop {
+    match answer {
         Some(answer) if let Some(addresses) = answer.ips() => {
             hop(HopStep::Dns, HopStatus::Ok, "ok")
                 .with("host", host)
@@ -621,17 +637,12 @@ fn dns(input: &TraceInput<'_>, host: &str, hops: &mut Vec<Hop>) {
             .with("host", host)
             .saw(error.clone()),
         _ => hop(HopStep::Dns, HopStatus::Unknown, "unknown").with("host", host),
-    });
+    }
 }
 
 // Reuse the domain verdict for the trace. Rechecking only the IPs here
 // would contradict a valid CNAME match when the edge rotates addresses.
-fn address(ingress: &Ingress, domain: Option<&DomainCheck>) -> Hop {
-    let name = ingress.metadata.name.as_deref().unwrap_or_default();
-    let lb = domain.map_or_else(
-        || load_balancer(ingress),
-        |d| d.records.iter().map(|r| r.value.clone()).collect(),
-    );
+fn address(name: &str, lb: &[String], domain: Option<&DomainCheck>) -> Hop {
     let evidence =
         ObjectReference::field("Ingress", name, "status.loadBalancer.ingress".to_owned());
     if lb.is_empty() {

@@ -305,11 +305,10 @@ async fn view(state: &AppState, cluster: &dyn Cluster) -> DomainsSetting {
         .iter()
         .map(|s| format!("zeabur-check-{label}.{s}"))
         .collect();
-    let hosts: BTreeSet<String> = records.iter().filter_map(DnsRecord::host).collect();
     let answers = crate::resolve::all(
         state.resolver.as_ref(),
-        probes.iter().cloned().chain(hosts).collect(),
-        &records,
+        probes.iter().cloned().collect(),
+        records.iter().cloned().collect(),
     )
     .await;
     let target = zeabur_gaps::public_addresses(&records, &answers);

@@ -15,7 +15,6 @@
 
 use std::collections::BTreeMap;
 
-use axum::extract::State;
 use json_patch::PatchOperation;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -34,7 +33,7 @@ use zeabur_plan::json::{add, remove, test};
 
 use crate::error::{ApiError, Problems, get_read, list_of, read_problem};
 use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Person};
+use crate::handlers::Person;
 use crate::views::unread;
 use crate::writes::{self, ClusterWrite};
 
@@ -136,24 +135,6 @@ pub struct MaintenancePlan {
     pub leave: Vec<LeaveCommand>,
     /// The reads that failed, which leave `warnings` incomplete.
     pub errors: Vec<Status>,
-}
-
-/// The request of a plan, and its writes.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct MaintenanceApply {
-    /// The request the plan was made for.
-    pub request: MaintenanceRequest,
-    /// The writes the plan returned.
-    pub writes: Vec<ClusterWrite>,
-}
-
-/// The node after an apply.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-pub struct MaintenanceApplied {
-    /// Whether the node is cordoned.
-    pub cordoned: bool,
-    /// Whether the Node was deleted.
-    pub removed: bool,
 }
 
 fn is_cordoned(node: &Node) -> bool {
@@ -463,45 +444,6 @@ fn unschedulable_patch(node: &Node, cordon: bool) -> Option<Vec<PatchOperation>>
         remove("/spec/unschedulable")
     };
     Some(vec![test("/metadata/uid", json!(uid)), change])
-}
-
-/// Whether a plan for `action` on the node `name` makes `write`.
-fn out_of_scope(name: &str, action: NodeAction, write: &ClusterWrite) -> Option<&'static str> {
-    let target = &write.target;
-    if !target.resource.is("", "nodes") || target.name != name {
-        return Some("the write targets a different node");
-    }
-    let made = match action {
-        NodeAction::Remove => matches!(write.write, Write::Delete { .. }),
-        NodeAction::Cordon | NodeAction::Uncordon => matches!(write.write, Write::Patch { .. }),
-    };
-    (!made).then_some("this action does not make that write")
-}
-
-/// Sends the write of a plan: patches `spec.unschedulable`, or deletes the Node it was made for.
-#[utoipa::path(post, path = "/api/v1/cluster/nodes/{node}/maintenance/apply", tag = "cluster",
-    operation_id = "applyNodeMaintenance", request_body = MaintenanceApply,
-    params(("node" = String, Path, description = "The node's name")),
-    responses((status = 200, body = MaintenanceApplied),
-              Problems<400>,
-              Problems<403>,
-              Problems<409>))]
-pub(crate) async fn apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Path(name): Path<String>,
-    Json(apply): Json<MaintenanceApply>,
-) -> Result<Json<MaintenanceApplied>, ApiError> {
-    let action = apply.request.action;
-    writes::in_scope(&apply.writes, |w| out_of_scope(&name, action, w))?;
-    writes::apply(&state, &cluster, apply.writes).await?;
-    if action == NodeAction::Cordon {
-        crate::used::tell(&state, zeabur_telemetry::Feature::NodeMaintenance);
-    }
-    Ok(Json(MaintenanceApplied {
-        cordoned: action == NodeAction::Cordon,
-        removed: action == NodeAction::Remove,
-    }))
 }
 
 /// A node's pods as maintenance sees them.

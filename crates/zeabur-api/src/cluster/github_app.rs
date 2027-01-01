@@ -8,7 +8,6 @@
 //! | `GET /api/v1/cluster/github-app/form` | where the page [`CONTINUE_PATH`] sends the manifest, and the manifest |
 //! | `POST /api/v1/cluster/github-app/conversion` | turns the code GitHub sent back into the App, and plans storing it; writes nothing |
 //! | `POST /api/v1/cluster/github-app/plan` | what granting an installation to projects writes; writes nothing |
-//! | `POST /api/v1/cluster/github-app/apply` | sends the writes of a plan |
 //! | `GET /api/v1/projects/{p}/github-app` | the installations granted to the project, and the repositories each can build |
 //!
 //! Zeabur Builder reads the App from the Secret [`SECRET`] in [`NAMESPACE`] (`app-id`,
@@ -245,20 +244,6 @@ pub struct GitHubAppPlan {
     pub expires_at: Option<Timestamp>,
     /// What to know first.
     pub warnings: Vec<GitHubAppWarning>,
-}
-
-/// The writes of a plan to send.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct GitHubAppApply {
-    /// The writes the plan returned.
-    pub writes: Vec<ClusterWrite>,
-}
-
-/// What an apply wrote.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct GitHubAppApplied {
-    /// The objects written, `Kind/name`.
-    pub written: Vec<String>,
 }
 
 /// The installations granted to a project.
@@ -1185,39 +1170,6 @@ fn config_map(
         data: Some(data.clone()),
         ..ConfigMap::default()
     }
-}
-
-/// Whether a GitHub App plan makes `write`: Builder's Secret and grants, and a project's
-/// installations.
-fn out_of_scope(write: &ClusterWrite) -> Option<&'static str> {
-    let target = &write.target;
-    let ours = match (target.resource.resource.as_str(), target.name.as_str()) {
-        ("secrets", SECRET) | ("configmaps", GRANTS) => target.namespace == NAMESPACE,
-        ("configmaps", PROJECT_CONFIG_MAP) => !target.namespace.is_empty(),
-        _ => false,
-    };
-    let made = matches!(write.write, Write::Create { .. } | Write::Patch { .. });
-    (!(target.resource.group.is_empty() && ours && made))
-        .then_some("the GitHub App does not make that write")
-}
-
-/// Sends the writes of a GitHub App plan as the person.
-#[utoipa::path(post, path = "/api/v1/cluster/github-app/apply", tag = "cluster",
-    operation_id = "applyGitHubApp", request_body = GitHubAppApply,
-    responses((status = 200, body = GitHubAppApplied),
-              Problems<400>,
-              Problems<403>,
-              Problems<409>,
-              Problems<422>))]
-pub(crate) async fn apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Json(apply): Json<GitHubAppApply>,
-) -> Result<Json<GitHubAppApplied>, ApiError> {
-    writes::in_scope(&apply.writes, out_of_scope)?;
-    let written = writes::apply(&state, &cluster, apply.writes).await?;
-    crate::used::tell(&state, zeabur_telemetry::Feature::GithubAppConnected);
-    Ok(Json(GitHubAppApplied { written }))
 }
 
 /// The installations granted to the project, and the repositories each could read when it was

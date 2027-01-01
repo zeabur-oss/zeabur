@@ -74,6 +74,7 @@ mod s3_destinations;
 mod scenes;
 mod schemas;
 mod service_servers;
+mod setting_writes;
 mod socket;
 mod source_upload;
 mod storage;

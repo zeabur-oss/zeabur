@@ -91,7 +91,7 @@ Only for a cluster that deploys private repositories with a GitHub App. Access t
 
 ### Update scripts that call the HTTP API
 
-Only for scripts that send changes to `/api/v1/projects/<project>/plan` and `apply`. A few fields now have the names and shape that Kubernetes uses:
+Only for scripts that send a plan or apply one. In changes sent to `/api/v1/projects/<project>/plan` and `apply`, a few fields now have the names and shape that Kubernetes uses:
 
 | Change | v0.3 | v0.4.0 |
 | --- | --- | --- |
@@ -107,6 +107,14 @@ Only for scripts that send changes to `/api/v1/projects/<project>/plan` and `app
 The variables of `createImageService` and `buildOptions` take the same `valueFrom`, but only from a Secret. A `value` in `buildOptions` now goes in the Secret `<build>-build-env`, which the build reads. A `probe` of another kind uses `tcpSocket`, `grpc` or `exec`. Reading an image with `/api/v1/projects/<project>/images/inspect` also takes `pull`.
 
 A variable now needs either `value` or `valueFrom`. For an empty variable, send `"value": ""`. A request with a wrong or unknown field in these changes gets `400`, and `detail` names the field.
+
+Scripts that apply a plan for a cluster setting or a notification channel now send it to one address, `/api/v1/cluster/settings/apply`. Name the setting, and put the `writes` that the plan returned beside it:
+
+```json
+{"setting": {"type": "nodeLabels", "node": "vps-3"}, "writes": []}
+```
+
+The addresses that end in `/plan` stay the same. The `apply` address of each setting is gone.
 
 ## v0.3.0 → v0.3.2
 
