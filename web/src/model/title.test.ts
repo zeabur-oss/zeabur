@@ -51,6 +51,5 @@ test("the tab names the selected data view, the destination of redirects and mis
     "Suggestions",
     "shop",
   ])
-  expect(titleParts({ route: "/account" }, t)).toEqual(["Settings"])
   expect(titleParts({ route: "__root__" }, t)).toEqual(["This page doesn't exist"])
 })

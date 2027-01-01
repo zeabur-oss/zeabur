@@ -119,7 +119,7 @@ describe("connecting GitHub from the Git form", () => {
     expect(withProject(["blog"], "shop")).toEqual(["blog", "shop"])
   })
 
-  test("a list to check, or an old Zeabur Builder, sends the person to the settings", () => {
+  test("a list to check sends the person to the settings", () => {
     const unsaved: Schemas.GitHubInstallation = {
       ...installation(2, []),
       grants: [
@@ -131,12 +131,6 @@ describe("connecting GitHub from the Git form", () => {
     expect(connectStep(cluster({ installations: [unsaved] }), "shop")?.step).toBe("settings")
     const step = connectStep(cluster({ installations: [unsaved, installation(3, [])] }), "shop")
     expect(step?.step === "grant" && step.installations.map((i) => i.id)).toEqual([3])
-    const old = cluster({
-      builderUpdate: { needed: "0.4.0" },
-      installations: [installation(2, ["blog"])],
-    })
-    expect(connectStep(old, "shop")?.step).toBe("settings")
-    expect(connectStep(old, "blog")?.step).toBe("install")
   })
 
   test("a project made again is granted again", () => {

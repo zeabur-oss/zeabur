@@ -1,7 +1,7 @@
 // Cluster → Settings → GitHub: the App Zeabur Builder builds private GitHub repositories with, made through
 // GitHub's manifest flow, and which projects may use each installation.
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
+import { getRouteApi, useNavigate } from "@tanstack/react-router"
 import { useId, useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -273,7 +273,6 @@ function Accounts({
   const [grant, setGrant] = useState<Grant>()
   return (
     <>
-      {data.builderUpdate ? <UpdateBuilder update={data.builderUpdate} /> : null}
       {data.installationsProblem ? (
         <div className="p-4">
           <Problem problem={data.installationsProblem} />
@@ -286,7 +285,6 @@ function Accounts({
             key={installation.id}
             installation={installation}
             editable={editable}
-            outdated={Boolean(data.builderUpdate)}
             onReview={(namespaces) => setGrant({ installation, namespaces })}
           />
         ))
@@ -299,21 +297,6 @@ function Accounts({
       </SettingLine>
       {grant ? <ReviewGrant {...grant} onClose={() => setGrant(undefined)} /> : null}
     </>
-  )
-}
-
-function UpdateBuilder({ update }: { update: Schemas.BuilderUpdate }) {
-  const t = useT()
-  return (
-    <SettingLine
-      title={t("clusterSettings.github.updateBuilder")}
-      now={t("clusterSettings.github.updateBuilderHint", update.needed)}
-      health="warn"
-    >
-      <Link to="/cluster/components" className={buttonVariants({ variant: "outline", size: "sm" })}>
-        {t("clusterSettings.github.components")}
-      </Link>
-    </SettingLine>
   )
 }
 
@@ -356,13 +339,10 @@ function grantedTo(t: Translate, i: Installation): string {
 function AccountRow({
   installation: i,
   editable,
-  outdated,
   onReview,
 }: {
   installation: Installation
   editable: boolean
-  /** Zeabur Builder has to be updated before a list with projects can be saved. */
-  outdated: boolean
   onReview: (namespaces: string[]) => void
 }) {
   const t = useT()
@@ -396,7 +376,6 @@ function AccountRow({
           ? (close) => (
               <GrantDrawer
                 installation={i}
-                outdated={outdated}
                 onClose={close}
                 onReview={(namespaces) => {
                   close()
@@ -419,12 +398,10 @@ const grantNote = {
 
 function GrantDrawer({
   installation,
-  outdated,
   onClose,
   onReview,
 }: {
   installation: Installation
-  outdated: boolean
   onClose: () => void
   onReview: (namespaces: string[]) => void
 }) {
@@ -439,22 +416,12 @@ function GrantDrawer({
   const [chosen, setChosen] = useState(() => projectsIn(installation, "granted", "unsaved"))
   const toggle = (name: string, on: boolean) =>
     setChosen((c) => (on ? [...c, name] : c.filter((n) => n !== name)))
-  const blocked = outdated && chosen.length > 0
-  const review = () => {
-    if (!blocked) onReview([...chosen].sort())
-  }
+  const review = () => onReview([...chosen].sort())
   return (
     <FormDrawer
       title={t("clusterSettings.github.who", installation.account)}
       onClose={onClose}
-      footer={
-        <ReviewFooter
-          onCancel={onClose}
-          onReview={review}
-          disabled={blocked}
-          note={blocked ? t("clusterSettings.github.updateFirst") : undefined}
-        />
-      }
+      footer={<ReviewFooter onCancel={onClose} onReview={review} />}
     >
       <ReviewForm onReview={review}>
         <p id={legend} className="text-sm text-secondary">

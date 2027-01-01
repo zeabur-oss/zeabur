@@ -36,25 +36,3 @@ test("a list to check says so, marks its projects, and is right after one save",
   await expect(list.getByRole("checkbox", { name: "shop", exact: true })).toBeChecked()
   await expect(list.getByText("old-shop")).toBeHidden()
 })
-
-test("an older Zeabur Builder is updated before projects are chosen", async ({ page }) => {
-  await page.route("**/api/v1/cluster/github-app", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback()
-    const response = await route.fetch()
-    const json = (await response.json()) as object
-    await route.fulfill({
-      response,
-      json: { ...json, builderUpdate: { needed: "0.4.0" } },
-    })
-  })
-  await page.goto("/cluster/settings#github-app")
-  await expect(
-    github(page).getByText("Choosing projects needs version 0.4.0 or later"),
-  ).toBeVisible()
-  await github(page).getByRole("button", { name: "Choose projects" }).first().click()
-  const list = page.getByRole("dialog", { name: "Who can use acme" })
-  const review = list.getByRole("button", { name: "Review changes" })
-  await expect(review).toBeDisabled()
-  await list.getByRole("checkbox", { name: "shop Can use it after" }).click()
-  await expect(review).toBeEnabled()
-})

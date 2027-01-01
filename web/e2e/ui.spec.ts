@@ -155,19 +155,13 @@ test("the cluster page shows the cluster itself, and its components on their own
   await expect(page).toHaveURL(/\/cluster$/)
 })
 
-test("the cluster settings are one page, and the old addresses open their section", async ({
+test("the cluster settings are one page, and GitHub's address opens its section", async ({
   page,
 }) => {
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Settings" }).click()
   await expect(page).toHaveURL(/\/cluster\/settings$/)
   await expect(page.getByRole("region", { name: "Addresses and HTTPS" })).toBeVisible()
-
-  await page.goto("/cluster/notifications")
-  await expect(page).toHaveURL(/\/cluster\/settings#cluster-notifications$/)
-  await expect(
-    page.getByRole("region", { name: "Notify when the cluster has a problem" }),
-  ).toBeInViewport()
 
   // A project's form leads here to connect GitHub, so the form for it is open.
   await page.goto("/cluster/github-app?project=shop")

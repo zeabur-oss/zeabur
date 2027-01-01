@@ -71,7 +71,7 @@ test("clearing a search brings back the projects a member can use", async ({ pag
     clusterAdmin: false,
     projects: Array.from({ length: 11 }, (_, i) => ({ name: "shop-" + i, role: "viewer" })),
   })
-  await page.goto("/account")
+  await page.goto("/settings")
   await expect(page).toHaveTitle("Settings – Zeabur")
   const access = page.getByRole("region", { name: "Projects you can use" })
   await access.getByRole("searchbox").fill("books")

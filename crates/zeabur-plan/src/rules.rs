@@ -42,8 +42,7 @@ pub const SERVICE_LABEL: &str = "app.kubernetes.io/name";
 pub use zeabur_model::kernel::names::LABEL_SERVICE;
 
 /// The labels of an object Zeabur makes for service `name`: [`SERVICE_LABEL`] and
-/// [`LABEL_SERVICE`]. A selector keeps to [`SERVICE_LABEL`], so the pods of an older service
-/// still match.
+/// [`LABEL_SERVICE`]. Selectors use only [`SERVICE_LABEL`].
 #[must_use]
 pub fn service_labels(name: &str) -> BTreeMap<String, String> {
     BTreeMap::from([

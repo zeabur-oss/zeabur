@@ -100,7 +100,7 @@ describe("what an apply that stopped had done", () => {
     })
   })
 
-  test("nothing written, or an older server's answer, has no effects to show", () => {
+  test("nothing written, or an answer that names no write, has no effects to show", () => {
     expect(effectsOf(problem({}))).toBeUndefined()
     expect(
       effectsOf(problem({ failed: { step: 0, dryRun: true, object: written("a") } })),

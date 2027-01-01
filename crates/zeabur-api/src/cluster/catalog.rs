@@ -305,7 +305,7 @@ impl Catalog {
     }
 
     /// The README of the template `id` of `snapshot` in `wanted`, else in English, with the
-    /// language it is in; `None` when the release has neither, as releases before v0.6.3.
+    /// language it is in; `None` when the release has neither.
     /// Each one is read once per catalog release.
     ///
     /// # Errors
@@ -599,8 +599,7 @@ impl Catalog {
         if !self.templates {
             index.templates.clear();
         }
-        // A file the snapshot lacks is asked for again: one an older build could not read, or
-        // a template file a cache from before templates were cached never held.
+        // A file the snapshot lacks is asked for again: one an older build could not read.
         if previous.is_some_and(|p| p.index == index && p.stale(&index) == (Vec::new(), Vec::new()))
         {
             return Ok(None);

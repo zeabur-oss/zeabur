@@ -18,8 +18,8 @@ export type ServiceTab = (typeof serviceTabs)[number]
  * people who know Kubernetes, which leads to the Objects page. */
 const serviceModes = { findings: "overview", yaml: "settings" } as const
 export type ServiceMode = keyof typeof serviceModes
-export const modeIn = (tab: ServiceTab = "overview", mode?: ServiceMode | "events") =>
-  mode && mode !== "events" && serviceModes[mode] === tab ? mode : undefined
+export const modeIn = (tab: ServiceTab = "overview", mode?: ServiceMode) =>
+  mode && serviceModes[mode] === tab ? mode : undefined
 
 /** The parts of Settings, each an anchor. */
 const settingsParts = [
