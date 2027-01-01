@@ -15,9 +15,8 @@ use k8s_openapi::api::authentication::v1::{SelfSubjectReview, TokenRequest, Toke
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
-    ConfigMap, Namespace, PersistentVolumeClaim, Pod, Secret, Service, ServiceAccount,
+    ConfigMap, PersistentVolumeClaim, Pod, Secret, Service, ServiceAccount,
 };
-use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Status as MetaStatus};
@@ -25,13 +24,12 @@ use kube::api::{Api, AttachParams, DynamicObject, ListParams, LogParams, PostPar
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
-use zeabur_model::table::Table;
 
 use crate::kind_schema::{self, GroupVersionKind, KindSchema};
 use crate::objects::{self, AccessRules, ResourceRef, ServedResource};
 use crate::port::{
-    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
-    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
+    Answer, Cluster, ClusterError, ClusterExt as _, ExecRequest, ExecSession, ExecStream,
+    ExitStatus, Identity, IssuedToken, ListForm, ListRequest, LogLines, LogOptions,
     NamespaceObjects, RawList, SecretSummary, ServicePort, TerminalSize, Unreadable, WriteRequest,
     Written, write_until_exit,
 };
@@ -88,73 +86,40 @@ impl From<kube::Error> for ClusterError {
 /// The outcome of listing one kind: the objects, nothing (not installed), or the refusal.
 type Listed<T> = crate::Listed<T, Unreadable>;
 
-/// A built-in namespaced kind.
-trait Namespaced:
-    kube::Resource<DynamicType = (), Scope = k8s_openapi::NamespaceResourceScope>
-    + k8s_openapi::Resource
-    + Clone
-    + DeserializeOwned
-    + std::fmt::Debug
-{
-}
-
-impl<T> Namespaced for T where
-    T: kube::Resource<DynamicType = (), Scope = k8s_openapi::NamespaceResourceScope>
-        + k8s_openapi::Resource
-        + Clone
-        + DeserializeOwned
-        + std::fmt::Debug
-{
-}
-
 /// Lists one kind; a `404` (the API is not installed) is an empty list, a refusal is recorded.
-async fn list_kind<T>(client: &kube::Client, namespace: &str) -> Result<Listed<T>, ClusterError>
+async fn list_kind<T>(cluster: &UserClient, namespace: &str) -> Result<Listed<T>, ClusterError>
 where
-    T: Namespaced,
+    T: k8s_openapi::Resource + DeserializeOwned,
 {
-    match Api::<T>::namespaced(client.clone(), namespace)
-        .list(&ListParams::default())
-        .await
-    {
-        Ok(list) => Ok(Listed::new(list.items, Vec::new())),
-        Err(error) => refusal(error, ResourceRef::of::<T>().listed_in(Some(namespace))),
-    }
+    let read = cluster.list(Some(namespace)).await;
+    listed(read, &ResourceRef::of::<T>(), namespace)
 }
 
 /// The pods, without `managedFields`: nothing reads who wrote a pod's fields, and they take more
 /// memory than the rest of it.
-async fn list_pods(client: &kube::Client, namespace: &str) -> Result<Listed<Pod>, ClusterError> {
-    let (mut pods, refused) = list_kind::<Pod>(client, namespace).await?.partial();
+async fn list_pods(cluster: &UserClient, namespace: &str) -> Result<Listed<Pod>, ClusterError> {
+    let (mut pods, refused) = list_kind::<Pod>(cluster, namespace).await?.partial();
     for pod in &mut pods {
         pod.metadata.managed_fields = None;
     }
     Ok(Listed::new(pods, refused))
 }
 
-/// [`list_kind`] by metadata alone, without `managedFields` (see [`list_pods`]).
-async fn list_kind_metadata<T>(
-    client: &kube::Client,
+/// The metadata of the ReplicaSets, without `managedFields` (see [`list_pods`]).
+async fn list_replica_sets(
+    cluster: &UserClient,
     namespace: &str,
-) -> Result<Listed<ObjectMeta>, ClusterError>
-where
-    T: Namespaced,
-{
-    match Api::<T>::namespaced(client.clone(), namespace)
-        .list_metadata(&ListParams::default())
+) -> Result<Listed<ObjectMeta>, ClusterError> {
+    let resource = ResourceRef::of::<ReplicaSet>();
+    let request = ListRequest::new(&resource, Some(namespace)).form(ListForm::Metadata);
+    let mut read = cluster
+        .list_page(&request)
         .await
-    {
-        Ok(list) => Ok(Listed::new(
-            list.items
-                .into_iter()
-                .map(|item| ObjectMeta {
-                    managed_fields: None,
-                    ..item.metadata
-                })
-                .collect(),
-            Vec::new(),
-        )),
-        Err(error) => refusal(error, ResourceRef::of::<T>().listed_in(Some(namespace))),
+        .and_then(|list| list.metadata());
+    for metadata in read.iter_mut().flatten() {
+        metadata.managed_fields = None;
     }
+    listed(read, &resource, namespace)
 }
 
 /// Lists the `HTTPRoutes`, each read through the fields Zeabur uses.
@@ -163,41 +128,30 @@ where
 /// read stays in the list with that part named in [`HttpRoute::errors`], and the rest of the list
 /// goes on.
 async fn list_routes(
-    client: &kube::Client,
-    resource: &ResourceRef,
+    cluster: &UserClient,
     namespace: &str,
 ) -> Result<Listed<HttpRoute>, ClusterError> {
-    match objects::list_raw(client, resource, Some(namespace), &ListParams::default()).await {
-        Ok(list) => Ok(Listed::new(read_routes(&list)?, Vec::new())),
-        Err(error) => match objects::absent_or_not_installed::<()>(client, resource, error).await {
-            Ok(_) => Ok(Listed::new(Vec::new(), Vec::new())),
-            Err(error) => refused(error, resource.listed_in(Some(namespace))),
-        },
+    let resource = ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute");
+    let request = ListRequest::new(&resource, Some(namespace));
+    let read = cluster.list_page(&request).await;
+    let read = read.and_then(|list| list.typed());
+    let routes = cluster.installed(&resource, read).await;
+    listed(routes.map(Option::unwrap_or_default), &resource, namespace)
+}
+
+/// `read` of `resource` in `namespace`: a `404` is an empty list, a refusal is recorded.
+fn listed<T>(
+    read: Result<Vec<T>, ClusterError>,
+    resource: &ResourceRef,
+    namespace: &str,
+) -> Result<Listed<T>, ClusterError> {
+    match read {
+        Ok(items) => Ok(Listed::new(items, Vec::new())),
+        Err(error) if error.is_not_found() => Ok(Listed::new(Vec::new(), Vec::new())),
+        Err(error) => error
+            .into_unreadable(resource.listed_in(Some(namespace)))
+            .map(|refused| Listed::new(Vec::new(), vec![refused])),
     }
-}
-
-fn read_routes(list: &RawList) -> Result<Vec<HttpRoute>, ClusterError> {
-    list.objects()?
-        .into_iter()
-        .map(|object| {
-            let value =
-                serde_json::to_value(object).map_err(|e| ClusterError::Decode(e.to_string()))?;
-            HttpRoute::from_value(value).map_err(|e| ClusterError::Decode(e.to_string()))
-        })
-        .collect()
-}
-
-fn refusal<T>(error: kube::Error, request: Denied) -> Result<Listed<T>, ClusterError> {
-    refused(ClusterError::from(error), request)
-}
-
-fn refused<T>(error: ClusterError, request: Denied) -> Result<Listed<T>, ClusterError> {
-    if error.is_not_found() {
-        return Ok(Listed::new(Vec::new(), Vec::new()));
-    }
-    error
-        .into_unreadable(request)
-        .map(|refused| Listed::new(Vec::new(), vec![refused]))
 }
 
 /// Collects listed items into `into`, refusals into `unreadable`; counts what was readable.
@@ -295,27 +249,14 @@ async fn run_with_input(
 
 /// Secrets of `namespace` without their values, through the Table rendering.
 async fn secret_summaries(
-    client: &kube::Client,
+    cluster: &UserClient,
     namespace: &str,
 ) -> Result<Listed<SecretSummary>, ClusterError> {
-    let request = http::Request::get(format!(
-        "/api/v1/namespaces/{namespace}/secrets?includeObject=Metadata"
-    ))
-    .header(
-        http::header::ACCEPT,
-        "application/json;as=Table;v=v1;g=meta.k8s.io",
-    )
-    .body(Vec::new())
-    .map_err(|e| ClusterError::Transport(e.to_string()))?;
-    match client.request_text(request).await {
-        Ok(table) => {
-            parse_secret_table(table.as_bytes()).map(|items| Listed::new(items, Vec::new()))
-        }
-        Err(error) => refusal(
-            error,
-            ResourceRef::of::<Secret>().listed_in(Some(namespace)),
-        ),
-    }
+    let resource = ResourceRef::of::<Secret>();
+    let request = ListRequest::new(&resource, Some(namespace)).form(ListForm::Table);
+    let read = cluster.list_page(&request).await;
+    let secrets = read.and_then(|list| parse_secret_table(&list.body));
+    listed(secrets, &resource, namespace)
 }
 
 /// The parts of a `meta.k8s.io/v1` Table that a Secret summary needs.
@@ -442,17 +383,17 @@ async fn log_lines(
 
 /// The five workload kinds and pods of `namespace`, concurrently, with how many could be read.
 async fn workloads(
-    client: &kube::Client,
+    cluster: &UserClient,
     namespace: &str,
 ) -> Result<(NamespaceObjects, usize), ClusterError> {
     let (deployments, stateful_sets, daemon_sets, jobs, cron_jobs, pods, replica_sets) = futures_util::try_join!(
-        list_kind::<Deployment>(client, namespace),
-        list_kind::<StatefulSet>(client, namespace),
-        list_kind::<DaemonSet>(client, namespace),
-        list_kind::<Job>(client, namespace),
-        list_kind::<CronJob>(client, namespace),
-        list_pods(client, namespace),
-        list_kind_metadata::<ReplicaSet>(client, namespace),
+        list_kind::<Deployment>(cluster, namespace),
+        list_kind::<StatefulSet>(cluster, namespace),
+        list_kind::<DaemonSet>(cluster, namespace),
+        list_kind::<Job>(cluster, namespace),
+        list_kind::<CronJob>(cluster, namespace),
+        list_pods(cluster, namespace),
+        list_replica_sets(cluster, namespace),
     )?;
     let mut objects = NamespaceObjects {
         namespace: namespace.to_owned(),
@@ -505,6 +446,19 @@ fn bounded<'a, T: Send + 'a>(
     Box::pin(within(deadline, call))
 }
 
+/// The answer to one LIST within the deadline; kube-apiserver's own error is the inner one.
+async fn send_list(
+    cluster: &UserClient,
+    request: &ListRequest<'_>,
+    params: &ListParams,
+) -> Result<Result<String, kube::Error>, ClusterError> {
+    let list = objects::list_request(request, params)?;
+    within(cluster.deadline, async {
+        Ok(cluster.kube().request_text(list).await)
+    })
+    .await
+}
+
 impl Cluster for UserClient {
     fn whoami(&self) -> Answer<'_, Identity> {
         bounded(self.deadline, async move {
@@ -520,21 +474,9 @@ impl Cluster for UserClient {
         })
     }
 
-    fn namespaces(&self) -> Answer<'_, Vec<Namespace>> {
-        bounded(self.deadline, async move {
-            Ok(Api::<Namespace>::all(self.kube().clone())
-                .list(&ListParams::default())
-                .await?
-                .items)
-        })
-    }
-
     fn namespace_objects<'a>(&'a self, namespace: &'a str) -> Answer<'a, NamespaceObjects> {
         bounded(self.deadline, async move {
             names::namespace(namespace)?;
-            let client = self.kube();
-            let http_routes =
-                ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute");
             let (
                 workloads,
                 services,
@@ -546,15 +488,15 @@ impl Cluster for UserClient {
                 budgets,
                 routes,
             ) = futures_util::try_join!(
-                workloads(client, namespace),
-                list_kind::<Service>(client, namespace),
-                list_kind::<ConfigMap>(client, namespace),
-                secret_summaries(client, namespace),
-                list_kind::<PersistentVolumeClaim>(client, namespace),
-                list_kind::<Ingress>(client, namespace),
-                list_kind::<HorizontalPodAutoscaler>(client, namespace),
-                list_kind::<PodDisruptionBudget>(client, namespace),
-                list_routes(client, &http_routes, namespace),
+                workloads(self, namespace),
+                list_kind::<Service>(self, namespace),
+                list_kind::<ConfigMap>(self, namespace),
+                secret_summaries(self, namespace),
+                list_kind::<PersistentVolumeClaim>(self, namespace),
+                list_kind::<Ingress>(self, namespace),
+                list_kind::<HorizontalPodAutoscaler>(self, namespace),
+                list_kind::<PodDisruptionBudget>(self, namespace),
+                list_routes(self, namespace),
             )?;
 
             let (mut objects, mut readable) = workloads;
@@ -574,7 +516,7 @@ impl Cluster for UserClient {
     fn namespace_workloads<'a>(&'a self, namespace: &'a str) -> Answer<'a, NamespaceObjects> {
         bounded(self.deadline, async move {
             names::namespace(namespace)?;
-            let (objects, readable) = workloads(self.kube(), namespace).await?;
+            let (objects, readable) = workloads(self, namespace).await?;
             all_refused(objects, readable)
         })
     }
@@ -810,62 +752,22 @@ impl Cluster for UserClient {
         })
     }
 
-    fn cluster_pods(&self, limit: usize) -> Answer<'_, ClusterPods> {
-        Box::pin(async move { wide::cluster_pods(self.kube(), limit, self.deadline).await })
-    }
-
-    fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>> {
+    fn list_page<'a>(&'a self, request: &'a ListRequest<'a>) -> Answer<'a, RawList> {
         Box::pin(async move {
-            if !zeabur_model::kernel::dns::is_dns_subdomain(node) {
-                return Err(ClusterError::InvalidName(format!(
-                    "{node:?} is not a node name"
-                )));
+            names::optional_namespace(request.namespace)?;
+            let mut params = request.params.clone();
+            params.label_selector = request.labels.as_ref().map(ToString::to_string);
+            let mut answer = send_list(self, request, &params).await?;
+            if let Err(kube::Error::Api(status)) = &answer
+                && status.code == 410
+                && params.continue_token.is_some()
+                && let Some(rest) = status.metadata.as_ref().and_then(|m| m.continue_.clone())
+            {
+                params.continue_token = Some(rest);
+                answer = send_list(self, request, &params).await?;
             }
-            let fields =
-                format!("spec.nodeName={node},status.phase!=Succeeded,status.phase!=Failed");
-            let (pods, _) = wide::paged(
-                self.kube(),
-                "/api/v1/pods",
-                kube::core::Request::list,
-                Some(&fields),
-                usize::MAX,
-                self.deadline,
-                |mut pod: Pod| {
-                    // As in `list_pods`.
-                    pod.metadata.managed_fields = None;
-                    pod
-                },
-            )
-            .await?;
-            Ok(pods)
+            Ok(RawList::new(request.resource, answer?.into_bytes()))
         })
-    }
-
-    fn cluster_workloads<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        limit: usize,
-    ) -> Answer<'a, Option<ClusterWorkloads>> {
-        Box::pin(async move {
-            wide::cluster_workloads(self.kube(), resource, limit, self.deadline).await
-        })
-    }
-
-    fn list_each<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        limit: usize,
-        each: &'a mut EachObject<'a>,
-    ) -> Answer<'a, Option<bool>> {
-        Box::pin(async move {
-            names::optional_namespace(namespace)?;
-            wide::list_each(self.kube(), resource, namespace, limit, self.deadline, each).await
-        })
-    }
-
-    fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents> {
-        Box::pin(async move { wide::cluster_events(self.kube(), limit, self.deadline).await })
     }
 
     fn serves<'a>(&'a self, group_version: &'a str) -> Answer<'a, Option<bool>> {
@@ -877,71 +779,6 @@ impl Cluster for UserClient {
     fn served_resources(&self) -> Answer<'_, Vec<ServedResource>> {
         bounded(self.deadline, async move {
             objects::served_resources(self.kube()).await
-        })
-    }
-
-    /// Edge: any kind the cluster serves.
-    #[expect(clippy::disallowed_types, reason = "any kind the cluster serves")]
-    fn list_objects<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Vec<DynamicObject>>> {
-        bounded(self.deadline, async move {
-            names::optional_namespace(namespace)?;
-            objects::list_objects(self.kube(), resource, namespace).await
-        })
-    }
-
-    fn list_table<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Table>> {
-        bounded(self.deadline, async move {
-            names::optional_namespace(namespace)?;
-            objects::list_table(self.kube(), resource, namespace).await
-        })
-    }
-
-    fn list_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Vec<ObjectMeta>>> {
-        Box::pin(async move {
-            names::optional_namespace(namespace)?;
-            wide::list_metadata(self.kube(), resource, namespace, self.deadline).await
-        })
-    }
-
-    fn named_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        name: &'a str,
-    ) -> Answer<'a, Vec<ObjectMeta>> {
-        bounded(self.deadline, async move {
-            names::optional_namespace(namespace)?;
-            names::name(name)?;
-            objects::selected_metadata(
-                self.kube(),
-                resource,
-                namespace,
-                &ListParams::default().fields(&format!("metadata.name={name}")),
-            )
-            .await
-        })
-    }
-
-    fn list_served_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: &'a str,
-    ) -> Answer<'a, Option<Vec<ObjectMeta>>> {
-        bounded(self.deadline, async move {
-            names::namespace(namespace)?;
-            objects::list_served_metadata(self.kube(), resource, namespace).await
         })
     }
 
@@ -961,55 +798,6 @@ impl Cluster for UserClient {
     fn review_access_of<'a>(&'a self, who: &'a Identity, request: &'a Denied) -> Answer<'a, bool> {
         bounded(self.deadline, async move {
             objects::review_access_of(self.kube(), who, request).await
-        })
-    }
-
-    fn list_raw<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, RawList> {
-        bounded(self.deadline, async move {
-            names::optional_namespace(namespace)?;
-            objects::list_raw(self.kube(), resource, namespace, &ListParams::default()).await
-        })
-    }
-
-    fn list_raw_labelled<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        key: &'a str,
-        value: &'a str,
-    ) -> Answer<'a, RawList> {
-        bounded(self.deadline, async move {
-            names::optional_namespace(namespace)?;
-            let params = ListParams::default().labels(&format!("{key}={value}"));
-            objects::list_raw(self.kube(), resource, namespace, &params).await
-        })
-    }
-
-    fn list_labelled<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        key: &'a str,
-        value: &'a str,
-    ) -> Answer<'a, Vec<ObjectMeta>> {
-        bounded(self.deadline, async move {
-            names::optional_namespace(namespace)?;
-            objects::list_labelled(self.kube(), resource, namespace, &format!("{key}={value}"))
-                .await
-        })
-    }
-
-    fn list_events<'a>(&'a self, namespace: &'a str, fields: &'a str) -> Answer<'a, Vec<Event>> {
-        bounded(self.deadline, async move {
-            names::namespace(namespace)?;
-            let events = Api::<Event>::namespaced(self.kube().clone(), namespace)
-                .list(&ListParams::default().fields(fields))
-                .await?;
-            Ok(events.items)
         })
     }
 
@@ -1115,6 +903,9 @@ fn proxy_path(service: &ServicePort, path_and_query: &str) -> Result<String, Clu
 }
 
 #[cfg(test)]
+mod lists;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1190,8 +981,6 @@ mod tests {
 
     #[tokio::test]
     async fn route_refusals_depend_on_gateway_discovery() {
-        let resource =
-            ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute");
         for installed in [false, true] {
             let server = tower::service_fn(
                 move |request: http::Request<kube::client::Body>| async move {
@@ -1221,11 +1010,12 @@ mod tests {
                     )
                 },
             );
-            let client = kube::Client::new(server, "default");
-            let (_, refused) = list_routes(&client, &resource, "shop")
-                .await
-                .unwrap()
-                .partial();
+            let client = UserClient {
+                client: kube::Client::new(server, "default"),
+                name: None,
+                deadline: crate::DEADLINE,
+            };
+            let (_, refused) = list_routes(&client, "shop").await.unwrap().partial();
             assert_eq!(
                 refused.first().map(|r| r.status.code),
                 installed.then_some(403)
@@ -1377,7 +1167,7 @@ mod tests {
              "metadata": {"name": "broken"}, "spec": {"hostnames": "a.example.test"}},
         ]});
         let list = RawList::new(&resource, serde_json::to_vec(&body).unwrap());
-        let routes = read_routes(&list).unwrap();
+        let routes = list.typed::<HttpRoute>().unwrap();
         let names: Vec<_> = routes.iter().map(|r| r.metadata.name.as_deref()).collect();
         assert_eq!(names, [Some("fine"), Some("odd"), Some("broken")]);
         let failed: Vec<_> = routes.iter().map(|r| r.errors.len()).collect();

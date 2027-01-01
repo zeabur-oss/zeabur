@@ -3,7 +3,7 @@ import { getRouteApi, Link, Navigate, useLocation } from "@tanstack/react-router
 import { useState, type ReactNode } from "react"
 
 import { unreadWhy, isStatus, type Schemas, isUnread } from "@/api/client"
-import { namespaceQuery, projectQuery } from "@/api/queries"
+import { namespaceQuery, projectQuery } from "@/api/queries/projects"
 import { membersQuery } from "@/api/members"
 import { AccessDialog, AdoptButton } from "@/components/adopt"
 import { CopyButton } from "@/components/bits"

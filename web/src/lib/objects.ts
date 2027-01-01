@@ -2,7 +2,7 @@
 // group), for the kinds the projection names and for any object the Objects page lists.
 // `addressOf` keeps a kind-to-resource table that the API should send instead (#1320).
 import type { Schemas } from "@/api/client"
-import type { ObjectAddress } from "@/api/queries"
+import type { ObjectAddress } from "@/api/queries/objects"
 
 /** The API resource of each kind the projection names. */
 const known: Record<string, Omit<ObjectAddress, "name">> = {

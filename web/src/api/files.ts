@@ -11,7 +11,7 @@ import {
 } from "@/api/file-pages"
 import { imageType, readImage } from "@/api/images"
 import * as zeabur from "@/api/zeabur"
-import { queryClient } from "@/api/queries"
+import { queryClient } from "@/api/query-client"
 import { join, nameOf } from "@/api/paths"
 
 /** Where the calls go: the pod, its container, and the debug container that reads for it. */

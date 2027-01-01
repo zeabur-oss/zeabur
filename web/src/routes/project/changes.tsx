@@ -5,7 +5,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { projectQuery, projectChangesQuery, withoutOwnedJobs } from "@/api/queries"
+import { projectQuery, projectChangesQuery, withoutOwnedJobs } from "@/api/queries/projects"
 import { useDatabases } from "@/components/databases"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"

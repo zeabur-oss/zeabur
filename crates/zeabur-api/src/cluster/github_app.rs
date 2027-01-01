@@ -360,7 +360,7 @@ fn grant_of(value: &str, uids: &BTreeMap<String, String>) -> (Vec<GitHubGrant>, 
 
 /// The UIDs of the namespaces that exist and are not being deleted, by name.
 async fn uids(cluster: &dyn Cluster) -> Result<BTreeMap<String, String>, ApiError> {
-    let namespaces = cluster.namespaces().await.map_err(|e| {
+    let namespaces = cluster.list::<Namespace>(None).await.map_err(|e| {
         read_problem(
             e,
             "the namespaces",

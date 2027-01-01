@@ -35,7 +35,7 @@ pub(crate) mod tests {
         let rs = |n: u32, image: &str| {
             from_value(json!({
                 "metadata": {"name": format!("web-{n}"), "namespace": "shop",
-                             "ownerReferences": owner("Deployment", "web"),
+                             "labels": {"app": "web"}, "ownerReferences": owner("Deployment", "web"),
                              "annotations": {"deployment.kubernetes.io/revision": n.to_string()}},
                 "spec": {"selector": {"matchLabels": {"app": "web"}},
                          "template": {"metadata": {"labels": {"app": "web", "pod-template-hash": "h"}},
@@ -130,6 +130,94 @@ pub(crate) mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    /// `shop` with a StatefulSet `db` beside the Deployment, each with two releases.
+    fn with_a_database() -> MemoryCluster {
+        let cluster = cluster();
+        let template = |image: &str| {
+            json!({"metadata": {"labels": {"app": "db"}},
+                   "spec": {"containers": [{"name": "db", "image": image}]}})
+        };
+        let db = json!({
+            "apiVersion": "apps/v1", "kind": "StatefulSet",
+            "metadata": {"name": "db", "namespace": "shop", "uid": "u", "resourceVersion": "51"},
+            "spec": {"replicas": 1, "serviceName": "db",
+                     "selector": {"matchLabels": {"app": "db"}}, "template": template("example/db:2")},
+            "status": {"replicas": 1, "updateRevision": "db-2"}
+        });
+        let revision = |n: u32| {
+            from_value(json!({
+                "metadata": {"name": format!("db-{n}"), "namespace": "shop",
+                             "labels": {"app": "db"}, "ownerReferences": owner("StatefulSet", "db")},
+                "revision": n,
+                "data": {"spec": {"template": template(&format!("example/db:{n}"))}}
+            }))
+            .unwrap()
+        };
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.stateful_sets.push(from_value(db).unwrap());
+            s.controller_revisions
+                .insert("shop".to_owned(), vec![revision(1), revision(2)]);
+        });
+        cluster
+    }
+
+    /// Every read of a workload's history asks for its own kind only.
+    #[tokio::test]
+    async fn a_workloads_history_takes_the_right_to_its_own_kind_only() {
+        for (kind, name, other) in [
+            ("Deployment", "web", "controllerrevisions.apps"),
+            ("StatefulSet", "db", "replicasets.apps"),
+        ] {
+            let cluster = with_a_database();
+            cluster.update(|s| {
+                s.forbidden_in_namespaces.insert(other.to_owned());
+            });
+            let service = format!("/api/v1/projects/shop/services/{kind}/{name}");
+            let get = async |path: &str| {
+                let (status, body) = send(&app(&cluster), "GET", path, None).await;
+                assert_eq!(status, StatusCode::OK, "{path}: {body}");
+                body
+            };
+            let releases = get(&format!("{service}/releases")).await;
+            assert_eq!(releases["items"][1]["revision"], 1, "{releases}");
+            let rollout = get(&format!("{service}/rollout")).await;
+            assert_eq!(rollout["revision"], 2, "{rollout}");
+            let timeline = get(&format!("{service}/timeline")).await;
+            let of_project = format!("/api/v1/projects/shop/timeline?workload={kind}/{name}");
+            let of_project = get(&of_project).await;
+            // The project's own read lists ReplicaSets, whichever service is asked for.
+            if kind == "Deployment" {
+                for read in [&rollout, &timeline, &of_project] {
+                    assert_eq!(read["errors"], json!([]));
+                }
+            }
+            let (_, writes) = plan_and_apply(
+                &cluster,
+                json!([{"op": "rollback", "workload": {"kind": kind, "name": name}, "revision": 1}]),
+            )
+            .await;
+            assert_eq!(writes.len(), 1, "{kind}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_history_names_the_right_it_takes() {
+        for (service, resource) in [
+            ("deployment/web", "replicasets"),
+            ("statefulset/db", "controllerrevisions"),
+        ] {
+            let cluster = with_a_database();
+            cluster.update(|s| {
+                s.forbidden_in_namespaces.insert(format!("{resource}.apps"));
+            });
+            let path = format!("/api/v1/projects/shop/services/{service}/releases");
+            let (status, body) = send(&app(&cluster), "GET", &path, None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+            assert_eq!(body["denied"]["resource"], resource, "{body}");
+        }
     }
 
     #[tokio::test]

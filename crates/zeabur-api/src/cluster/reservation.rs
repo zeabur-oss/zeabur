@@ -34,7 +34,7 @@ use zeabur_kube::k8s_openapi::Resource;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
 use zeabur_kube::k8s_openapi::api::core::v1::{
-    Node, PersistentVolume, Pod, Taint as NodeTaint, Toleration,
+    Namespace, Node, PersistentVolume, Pod, Taint as NodeTaint, Toleration,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
@@ -302,7 +302,7 @@ fn only_on(volume: &PersistentVolume, name: &str, nodes: &[Node]) -> bool {
 impl Now {
     async fn read(cluster: &dyn Cluster, name: &str) -> Result<Self, ApiError> {
         let (namespaces, pods, workloads) = futures_util::join!(
-            cluster.namespaces(),
+            cluster.list::<Namespace>(None),
             cluster.node_pods(name),
             read_workloads(cluster),
         );

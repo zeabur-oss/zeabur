@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import { aiRemovalPlanQuery, refreshAiBuilder, type AiPlan } from "@/api/ai-builder"
-import { applySetting } from "@/api/queries"
+import { applySetting } from "@/api/queries/settings"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { GroupRow } from "@/components/group"
 import { useProjectTitle } from "@/components/members/access"

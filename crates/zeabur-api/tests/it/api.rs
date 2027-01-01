@@ -298,7 +298,7 @@ mod tests {
         let (status, list) = crate::common::send(&api, "GET", path, None).await;
         assert_eq!(status, StatusCode::OK, "{list}");
         assert_eq!(list["items"][0]["displayName"], "Store");
-        assert_eq!(recorded.tally().get("namespaces"), Some(&1));
+        assert_eq!(recorded.tally().get("list namespaces *"), Some(&1));
         assert!(
             !recorded
                 .calls()

@@ -5,7 +5,7 @@ import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-quer
 import { useState } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { refreshNodes } from "@/api/queries"
+import { refreshNodes } from "@/api/queries/nodes"
 import { applyReservation, reservationPlanQuery, reservationQuery } from "@/api/reservation"
 import { PlanDiffs } from "@/components/cluster-plan"
 import { LoadingRows } from "@/components/page"

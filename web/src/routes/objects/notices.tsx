@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import type { ObjectAddress } from "@/api/queries"
+import type { ObjectAddress } from "@/api/queries/objects"
 import { useGateReason, type Gate } from "@/components/gate"
 import { Unusable } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"

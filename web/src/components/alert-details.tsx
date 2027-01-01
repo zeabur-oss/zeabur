@@ -1,7 +1,7 @@
 // What Falco saw, in full: one alert, or every alert of a pod that has no service and so no page.
 import { useQuery } from "@tanstack/react-query"
 
-import { projectAlertsQuery } from "@/api/queries"
+import { projectAlertsQuery } from "@/api/queries/alerts"
 import { Ago } from "@/components/bits"
 import { EmptyLine } from "@/components/empty-page"
 import { Behavior } from "@/components/findings"

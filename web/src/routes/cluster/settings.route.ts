@@ -5,11 +5,11 @@ import {
   clusterNameQuery,
   domainsQuery,
   metricsStoreQuery,
-  notificationsQuery,
   publicAddressesQuery,
   signInSettingQuery,
-  whoamiQuery,
-} from "@/api/queries"
+} from "@/api/queries/settings"
+import { notificationsQuery } from "@/api/queries/alerts"
+import { whoamiQuery } from "@/api/queries/session"
 import { ensure, load } from "@/routes/load"
 import { gitHubAppSearch } from "@/routes/search"
 import { route as layout } from "@/routes/cluster/layout.route"

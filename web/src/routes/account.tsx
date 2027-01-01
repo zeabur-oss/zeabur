@@ -6,7 +6,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isUnread, type Schemas } from "@/api/client"
 import { accountQuery, membersQuery } from "@/api/members"
-import { whoamiQuery } from "@/api/queries"
+import { whoamiQuery } from "@/api/queries/session"
 import { Fact, Facts, FoldedRows } from "@/components/section"
 import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"

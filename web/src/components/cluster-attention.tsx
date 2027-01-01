@@ -5,7 +5,7 @@ import type { ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, type Schemas } from "@/api/client"
-import { upgradesQuery } from "@/api/queries"
+import { upgradesQuery } from "@/api/queries/cluster"
 import { Entry } from "@/components/section"
 import { HOW, OutLink, UpgradeButton, useNewer } from "@/components/zeabur-version"
 import { useT, type Translate } from "@/i18n"

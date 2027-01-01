@@ -1,7 +1,7 @@
 // What happens after a push or an upload: whether a new build goes live.
 import { useQuery } from "@tanstack/react-query"
 
-import { capabilitiesQuery } from "@/api/queries"
+import { capabilitiesQuery } from "@/api/queries/cluster"
 import { saidSwitch, useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { ReadOnlySettings, SettingSwitch } from "@/components/setting-rows"

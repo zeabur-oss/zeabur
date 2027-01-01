@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import { reading, isStatus, type Schemas } from "@/api/client"
-import { clusterBackupsQuery } from "@/api/queries"
+import { clusterBackupsQuery } from "@/api/queries/backups"
 import { lastOf } from "@/components/backups"
 import { GroupRow } from "@/components/group"
 import { StatusDot } from "@/components/status"

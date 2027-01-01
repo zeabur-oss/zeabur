@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { capabilitiesQuery } from "@/api/queries"
+import { capabilitiesQuery } from "@/api/queries/cluster"
 import { OpenComponentButton } from "@/components/component-installs"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"

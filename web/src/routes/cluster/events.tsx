@@ -5,7 +5,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import PulseIcon from "~icons/ph/pulse"
 
 import { isStatus, isUnreachable, type Schemas, isUnread } from "@/api/client"
-import { clusterEventsQuery } from "@/api/queries"
+import { clusterEventsQuery } from "@/api/queries/events"
 import { Segmented } from "@/components/bits"
 import { EmptyLine, EmptyPage, NothingFound } from "@/components/empty-page"
 import { EventFacts, EventFrame, eventRowClass, EventRows } from "@/components/event-frame"

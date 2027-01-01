@@ -1,6 +1,6 @@
 import { createRoute, Outlet } from "@tanstack/react-router"
 
-import { clusterQuery, upgradesQuery } from "@/api/queries"
+import { clusterQuery, upgradesQuery } from "@/api/queries/cluster"
 import { ensure, load } from "@/routes/load"
 import { rootRoute } from "@/routes/root"
 

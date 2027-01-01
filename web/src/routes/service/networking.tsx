@@ -5,7 +5,7 @@ import ClockIcon from "~icons/ph/clock"
 import PlugsIcon from "~icons/ph/plugs"
 
 import type { Schemas } from "@/api/client"
-import { clusterQuery } from "@/api/queries"
+import { clusterQuery } from "@/api/queries/cluster"
 import { EmptyPage } from "@/components/empty-page"
 import { useDraft } from "@/components/plan/draft"
 import { usePlanner } from "@/components/plan/planner"

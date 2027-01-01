@@ -20,7 +20,7 @@ mod tests {
     fn replica_set(n: u32, ready: i32, image: &str) -> Value {
         json!({
             "metadata": {"name": format!("web-{n}abcd"), "namespace": "shop",
-                "uid": format!("web-{n}abcd-uid"),
+                "uid": format!("web-{n}abcd-uid"), "labels": {"app": "web"},
                 "creationTimestamp": format!("2026-10-0{n}T08:00:00Z"),
                 "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "web",
                     "uid": "u", "controller": true}],

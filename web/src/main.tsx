@@ -3,7 +3,7 @@ import { RouterProvider } from "@tanstack/react-router"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 
-import { queryClient } from "@/api/queries"
+import { queryClient } from "@/api/query-client"
 import { followInput } from "@/auth/session"
 import { I18nProvider, prepareI18n } from "@/i18n"
 import { router } from "@/router"

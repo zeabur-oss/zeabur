@@ -50,7 +50,7 @@ use crate::error::{ApiError, Problems};
 use crate::extract::{Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Person};
 use crate::pods::exec::{
-    CLOSE_IDLE, CLOSE_SIGNED_OUT, close, review_exec, send_frame, signed_out_signal,
+    CLOSE_IDLE, CLOSE_SIGNED_OUT, close, exec_right, review_exec, send_frame, signed_out_signal,
 };
 
 /// How long the server waits for the next bytes.
@@ -229,7 +229,7 @@ async fn target(
 ) -> Result<(Place, FilePath, FilePath), ApiError> {
     let mut place = Place::find(cluster, project, pod, query.container, query.via).await?;
     let what = format!("files in pod {pod}");
-    review_exec(place.cluster.as_ref(), project, pod, &what).await?;
+    review_exec(place.cluster.as_ref(), exec_right(project, pod), &what).await?;
     let path = place.path(query.path.as_deref())?;
     if path.name().is_none_or(|n| !files::valid_name(n)) {
         return Err(Problem::new(Kind::BadRequest, "`path` must name a file.").into());

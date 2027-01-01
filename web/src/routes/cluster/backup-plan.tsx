@@ -2,7 +2,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { applySetting, clusterBackupsPlanQuery, clusterBackupsQuery, refresh } from "@/api/queries"
+import { applySetting } from "@/api/queries/settings"
+import { clusterBackupsPlanQuery, clusterBackupsQuery } from "@/api/queries/backups"
+import { refresh } from "@/api/query-client"
 import { ClusterWriteLines, PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
 import { writeThing } from "@/model/cluster-backups"

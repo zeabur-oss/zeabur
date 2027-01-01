@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { buildsQuery, namespaceQuery } from "@/api/queries"
+import { buildsQuery } from "@/api/queries/deployments"
+import { namespaceQuery } from "@/api/queries/projects"
 import { saidEdit, useHold } from "@/components/plan/draft"
 import { bounded } from "@/components/plan/groups"
 import { useEdit } from "@/components/plan/use-edit"

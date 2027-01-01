@@ -3,7 +3,7 @@ import { getRouteApi, Navigate, useBlocker } from "@tanstack/react-router"
 import CubeIcon from "~icons/ph/cube"
 
 import { isUnread } from "@/api/client"
-import { placementQuery } from "@/api/queries"
+import { placementQuery } from "@/api/queries/objects"
 import { EmptyPage } from "@/components/empty-page"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"

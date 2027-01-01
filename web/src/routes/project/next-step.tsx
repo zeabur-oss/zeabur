@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import StackIcon from "~icons/ph/stack"
 
 import { reading } from "@/api/client"
-import { objectStorageQuery } from "@/api/queries"
+import { objectStorageQuery } from "@/api/queries/databases"
 import { CreateServiceButton, useAddChoices } from "@/components/add/menu"
 import { EmptyPage } from "@/components/empty-page"
 import { Problem } from "@/components/problem"

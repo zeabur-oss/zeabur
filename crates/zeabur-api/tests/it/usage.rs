@@ -397,7 +397,10 @@ mod tests {
             ])
         );
         let calls = recorded.calls();
-        assert!(!calls.iter().any(|c| c == "cluster_pods"), "{calls:?}");
+        assert!(
+            !calls.iter().any(|c| c.starts_with("list pods *")),
+            "{calls:?}"
+        );
 
         // Refused for the whole cluster, a person still sees the projects they may read.
         cluster.update(|s| {

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
-use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
+use zeabur_kube::{Cluster, ClusterExt as _, ListRequest, ResourceRef};
 use zeabur_model::GATEWAY_GROUP;
 use zeabur_model::http_route::HttpRoute;
 
@@ -31,9 +31,10 @@ pub(super) struct Entrances {
 /// Kubernetes' `view` role grants.
 pub(super) async fn entrances(cluster: &dyn Cluster, project: &str) -> Entrances {
     let http_routes = ResourceRef::new(GATEWAY_GROUP, "v1", "httproutes", "HTTPRoute");
+    let request = ListRequest::new(&http_routes, Some(project));
     let (ingresses, routes) = futures_util::join!(
         cluster.list::<Ingress>(Some(project)),
-        cluster.list_raw(&http_routes, Some(project)),
+        cluster.list_page(&request),
     );
     let routes = match routes {
         Ok(list) => list.typed::<HttpRoute>(),

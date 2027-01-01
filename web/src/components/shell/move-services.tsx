@@ -13,7 +13,7 @@ import {
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Spinner } from "@zeabur-oss/design-system/components/spinner"
-import { databasesQuery } from "@/api/queries"
+import { databasesQuery } from "@/api/queries/databases"
 import { FormField } from "@/components/form-field"
 import { useDeploy } from "@/components/plan/deploy"
 import { Problem } from "@/components/problem"

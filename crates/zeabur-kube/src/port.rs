@@ -18,17 +18,20 @@ use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet}
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
-    ConfigMap, Namespace, PersistentVolumeClaim, Pod, Secret, Service, Toleration,
+    ConfigMap, PersistentVolumeClaim, Pod, Secret, Service, Toleration,
 };
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, OwnerReference};
 #[expect(
     clippy::disallowed_types,
     reason = "the cluster port carries objects of any kind as on the wire"
 )]
 use kube::api::DynamicObject;
+use kube::api::ListParams;
+use kube::core::{Expression, Selector};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use zeabur_core::problem::{Denied, Problem, Status};
@@ -41,6 +44,7 @@ use zeabur_model::table::Table;
 
 use crate::kind_schema::{GroupVersionKind, KindSchema};
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
+use crate::wide::{RawPod, UNFINISHED, cluster_workload};
 
 /// What a [`Cluster`] call answers: a boxed future, so the port can be a trait object
 /// (`dyn Cluster`) and one router serves every implementation [boxfuture].
@@ -48,8 +52,69 @@ use crate::objects::{AccessRules, ResourceRef, ServedResource};
 /// [boxfuture]: https://docs.rs/futures-util/latest/futures_util/future/type.BoxFuture.html
 pub type Answer<'a, T> = BoxFuture<'a, Result<T, ClusterError>>;
 
-/// What [`Cluster::list_each`] gives each object of a list to, as kube-apiserver sent it.
-pub type EachObject<'a> = dyn FnMut(&RawValue) -> Result<(), ClusterError> + Send + 'a;
+/// Objects per page of a list that [`ClusterExt`] reads in pages.
+const PAGE: u32 = 500;
+
+/// The form kube-apiserver answers a list in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListForm {
+    /// Whole objects.
+    Object,
+    /// Only their metadata (`PartialObjectMetadataList`).
+    Metadata,
+    /// The columns `kubectl get` prints, each row with its object's metadata.
+    Table,
+}
+
+/// One LIST: a page of a collection ([`Cluster::list_page`]).
+#[derive(Debug, Clone)]
+pub struct ListRequest<'a> {
+    pub(crate) resource: &'a ResourceRef,
+    pub(crate) namespace: Option<&'a str>,
+    pub(crate) form: ListForm,
+    pub(crate) labels: Option<Selector>,
+    /// All but the label selector, which is in `labels`.
+    pub(crate) params: ListParams,
+}
+
+impl<'a> ListRequest<'a> {
+    /// The objects of `resource` in `namespace` (every namespace, or a cluster-scoped kind, when
+    /// `None`).
+    #[must_use]
+    pub fn new(resource: &'a ResourceRef, namespace: Option<&'a str>) -> Self {
+        Self {
+            resource,
+            namespace,
+            form: ListForm::Object,
+            labels: None,
+            params: ListParams::default(),
+        }
+    }
+
+    /// Answered in `form`.
+    #[must_use]
+    pub fn form(self, form: ListForm) -> Self {
+        Self { form, ..self }
+    }
+
+    /// Only the objects whose labels `selector` matches.
+    #[must_use]
+    pub fn labels(self, selector: impl Into<Selector>) -> Self {
+        Self {
+            labels: Some(selector.into()),
+            ..self
+        }
+    }
+
+    /// Only the objects the field selector `fields` matches.
+    #[must_use]
+    pub fn fields(self, fields: &str) -> Self {
+        Self {
+            params: self.params.fields(fields),
+            ..self
+        }
+    }
+}
 
 /// Lines of a followed log, as they arrive.
 pub type LogLines = Pin<Box<dyn Stream<Item = Result<String, ClusterError>> + Send>>;
@@ -163,9 +228,6 @@ pub trait Cluster: Send + Sync {
     /// Who the cluster says this person is.
     fn whoami(&self) -> Answer<'_, Identity>;
 
-    /// The namespaces this person may list.
-    fn namespaces(&self) -> Answer<'_, Vec<Namespace>>;
-
     /// Every object Zeabur projects in `namespace`. Kinds this person may not list are reported
     /// in [`NamespaceObjects::unreadable`]; if none can be listed, the call fails.
     fn namespace_objects<'a>(&'a self, namespace: &'a str) -> Answer<'a, NamespaceObjects>;
@@ -277,42 +339,13 @@ pub trait Cluster: Send + Sync {
         name: &'a str,
     ) -> Answer<'a, RevealedSecret>;
 
-    /// The pods of every namespace that are not finished (`status.phase` neither `Succeeded` nor
-    /// `Failed`, the selection `kubectl describe node` makes), in pages of 500, stopping after
-    /// `limit` pods. Decoded into [`ClusterPod`], only what resource sums need, so a large
-    /// cluster costs little memory.
-    fn cluster_pods(&self, limit: usize) -> Answer<'_, ClusterPods>;
-
-    /// The unfinished pods bound to the node `node`, every namespace, in one list with the field
-    /// selector `spec.nodeName` that `kubectl drain` uses. A node runs at most its allocatable
-    /// `pods`, so the list is short.
-    fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>>;
-
-    /// The objects of `resource`, a kind of workload, in every namespace, in pages of 500, stopping
-    /// after `limit`; `None` when its API is not installed. Decoded into [`ClusterWorkload`], only
-    /// what says where its pods may run, so a large cluster costs little memory.
-    fn cluster_workloads<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        limit: usize,
-    ) -> Answer<'a, Option<ClusterWorkloads>>;
-
-    /// Gives each object of `resource` in `namespace` (every namespace, or a cluster-scoped kind,
-    /// when `None`) to `each`, in pages of 500, stopping after `limit`: `true` when the limit
-    /// stopped it, `None` when its API is not installed. No object is kept, so a large cluster
-    /// costs the memory of one page. Not for Secrets, whose values it would give.
+    /// One LIST, as kube-apiserver answers it: a refusal and a kind it does not serve (`404`) are
+    /// errors. The deadline is that of one page. A page whose token has expired goes on with the
+    /// token of the `410`: the rest of the objects as they are now, so none is given twice
+    /// [k8s-list-options]. [`ClusterExt`] has the typed reads and those of every page.
     ///
-    /// [`ClusterExt::list_reduced`] decodes the objects.
-    fn list_each<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        limit: usize,
-        each: &'a mut EachObject<'a>,
-    ) -> Answer<'a, Option<bool>>;
-
-    /// Events of every namespace, in pages of 500, stopping after `limit`.
-    fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents>;
+    /// [k8s-list-options]: https://github.com/kubernetes/apimachinery/blob/master/pkg/apis/meta/v1/types.go
+    fn list_page<'a>(&'a self, request: &'a ListRequest<'a>) -> Answer<'a, RawList>;
 
     /// Whether kube-apiserver serves `group_version` (`apps/v1`, `v1`): `Some(false)` when it does
     /// not (not installed), `None` when discovery itself is refused. See [`crate::objects`].
@@ -320,66 +353,6 @@ pub trait Cluster: Send + Sync {
 
     /// Every resource the cluster serves, in its preferred version, from discovery.
     fn served_resources(&self) -> Answer<'_, Vec<ServedResource>>;
-
-    /// The objects of `resource` in `namespace` (every namespace when `None`); `None` when its
-    /// API is not installed. A Secret's values are hidden ([`crate::objects`]).
-    ///
-    /// Edge: `resource` is any kind the cluster serves.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "`resource` is any kind the cluster serves"
-    )]
-    fn list_objects<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Vec<DynamicObject>>>;
-
-    /// The objects of `resource` in `namespace` (every namespace when `None`) as kube-apiserver's
-    /// Table rendering, the columns `kubectl get` prints; `None` when its API is not installed.
-    fn list_table<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Table>>;
-
-    /// Only the metadata of the objects of `resource` in `namespace` (every namespace when
-    /// `None`), read in pages and without `managedFields`; `None` when its API is not installed.
-    fn list_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Vec<ObjectMeta>>>;
-
-    /// Only metadata of objects named `name`, `managedFields` included, across namespaces when none
-    /// is given.
-    fn named_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        name: &'a str,
-    ) -> Answer<'a, Vec<ObjectMeta>> {
-        Box::pin(async move {
-            let items = self
-                .list_objects(resource, namespace)
-                .await?
-                .ok_or_else(|| ClusterError::Decode("Resource list missing".to_owned()))?;
-            Ok(items
-                .into_iter()
-                .map(|object| object.metadata)
-                .filter(|m| m.name.as_deref() == Some(name))
-                .collect())
-        })
-    }
-
-    /// [`Cluster::list_metadata`] for a resource discovery has just named: no discovery check,
-    /// and answered from kube-apiserver's watch cache when it can be (possibly slightly behind).
-    /// See [`crate::objects`].
-    fn list_served_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: &'a str,
-    ) -> Answer<'a, Option<Vec<ObjectMeta>>>;
 
     /// What the person may do in `namespace`, from one `SelfSubjectRulesReview`; read only through
     /// [`AccessRules::read_only`]. See [`crate::objects`].
@@ -397,40 +370,6 @@ pub trait Cluster: Send + Sync {
     /// which the person needs the right to create. `who` has to name every group the
     /// authenticator would give: the review does not add them.
     fn review_access_of<'a>(&'a self, who: &'a Identity, request: &'a Denied) -> Answer<'a, bool>;
-
-    /// The objects of a built-in kind, which kube-apiserver always serves, in `namespace` (every
-    /// namespace, or a cluster-scoped kind, when `None`), as kube-apiserver sent them: no
-    /// discovery check first, and a refusal is an error. Read them typed with
-    /// [`ClusterExt::list`], or as they are with [`ClusterExt::list_kind`]; either way a Secret's
-    /// values are hidden ([`crate::objects`]).
-    fn list_raw<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, RawList>;
-
-    /// As [`Self::list_raw`], with a server-side selector for `key=value`.
-    fn list_raw_labelled<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        key: &'a str,
-        value: &'a str,
-    ) -> Answer<'a, RawList>;
-
-    /// Only the metadata of the objects of a built-in kind in `namespace` (every namespace when
-    /// `None`) that carry the label `key` with `value`: one list with a label selector, no
-    /// discovery check first, and a refusal is an error.
-    fn list_labelled<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        key: &'a str,
-        value: &'a str,
-    ) -> Answer<'a, Vec<ObjectMeta>>;
-
-    /// Events in the namespace matching a server-side field selector.
-    fn list_events<'a>(&'a self, namespace: &'a str, fields: &'a str) -> Answer<'a, Vec<Event>>;
 
     /// One object of `resource`; `None` when its API is not installed, a `404` error when the
     /// object does not exist ([`ClusterExt::find_object`] makes that `None` too). A Secret's
@@ -491,29 +430,80 @@ pub trait Cluster: Send + Sync {
 
 /// The typed reads built on [`Cluster`], for every implementation and for `dyn Cluster`.
 pub trait ClusterExt: Cluster {
-    /// The objects [`Cluster::list_each`] reads, each decoded as `T` and reduced by `keep` before
-    /// the next: `T` needs only the fields that `keep` reads.
+    /// `read`, with `None` when it failed because the API of `resource` is not installed: a `404`,
+    /// or a refusal when discovery does not name the API ([`crate::objects`]).
+    fn installed<T: Send>(
+        &self,
+        resource: &ResourceRef,
+        read: Result<T, ClusterError>,
+    ) -> impl Future<Output = Result<Option<T>, ClusterError>> + Send {
+        async move {
+            match read {
+                Err(error) if error.is_not_found() => Ok(None),
+                Err(error) if error.is_refused() => {
+                    let served = self.serves(&resource.api_version()).await?;
+                    if served == Some(false) {
+                        Ok(None)
+                    } else {
+                        Err(error)
+                    }
+                }
+                read => read.map(Some),
+            }
+        }
+    }
+
+    /// The objects `request` names, page by page until the end or until `limit`, each decoded as
+    /// `T` and reduced by `keep` before the next: `T` needs only the fields that `keep` reads, and
+    /// a large cluster costs the memory of one page.
+    fn list_pages<T: DeserializeOwned, K: Send>(
+        &self,
+        mut request: ListRequest<'_>,
+        limit: usize,
+        mut keep: impl FnMut(T) -> K + Send,
+    ) -> impl Future<Output = Result<Reduced<K>, ClusterError>> + Send {
+        async move {
+            request.params.limit = Some(PAGE);
+            let mut items = Vec::new();
+            loop {
+                let page = self.list_page(&request).await?;
+                let Page {
+                    metadata,
+                    items: objects,
+                } = page.page::<&RawValue>()?;
+                for object in objects.into_iter().flatten() {
+                    // The last page can hold more than the limit.
+                    if items.len() == limit {
+                        return Ok(Reduced {
+                            items,
+                            truncated: true,
+                        });
+                    }
+                    items.push(keep(page.decode(object)?));
+                }
+                let next = metadata.next.filter(|token| !token.is_empty());
+                if next.is_none() || items.len() == limit {
+                    let truncated = next.is_some();
+                    return Ok(Reduced { items, truncated });
+                }
+                request.params.continue_token = next;
+            }
+        }
+    }
+
+    /// [`ClusterExt::list_pages`] of `resource` in `namespace`; `None` when its API is not
+    /// installed.
     fn list_reduced<T: DeserializeOwned, K: Send>(
         &self,
         resource: &ResourceRef,
         namespace: Option<&str>,
         limit: usize,
-        mut keep: impl FnMut(T) -> K + Send,
+        keep: impl FnMut(T) -> K + Send,
     ) -> impl Future<Output = Result<Option<Reduced<K>>, ClusterError>> + Send {
         async move {
-            let mut items = Vec::new();
-            let mut each = |object: &RawValue| {
-                let object = serde_json::from_str(object.get())
-                    .map_err(|e| ClusterError::Decode(e.to_string()))?;
-                items.push(keep(object));
-                Ok(())
-            };
-            let read = self
-                .list_each(resource, namespace, limit, &mut each)
-                .await?;
-            // The last page can hold more than the limit.
-            items.truncate(limit);
-            Ok(read.map(|truncated| Reduced { items, truncated }))
+            let request = ListRequest::new(resource, namespace);
+            let read = self.list_pages(request, limit, keep).await;
+            self.installed(resource, read).await
         }
     }
 
@@ -533,8 +523,8 @@ pub trait ClusterExt: Cluster {
     }
 
     /// Every object of the built-in kind `K` in `namespace` (every namespace, or a
-    /// cluster-scoped kind, when `None`), as [`Cluster::list_raw`] reads them, decoded once from
-    /// the bytes kube-apiserver sent.
+    /// cluster-scoped kind, when `None`), decoded once from the bytes kube-apiserver sent. A
+    /// refusal is an error, and discovery is not asked.
     fn list<K>(
         &self,
         namespace: Option<&str>,
@@ -543,10 +533,31 @@ pub trait ClusterExt: Cluster {
         K: k8s_openapi::Resource + DeserializeOwned,
     {
         let resource = ResourceRef::of::<K>();
-        async move { self.list_raw(&resource, namespace).await?.typed() }
+        async move {
+            let request = ListRequest::new(&resource, namespace);
+            self.list_page(&request).await?.typed()
+        }
     }
 
-    /// The objects of a built-in kind as [`DynamicObject`]s, as [`Cluster::list_raw`] reads them.
+    /// As [`ClusterExt::list`], only the objects `selector` matches, chosen by kube-apiserver.
+    fn list_selected<K>(
+        &self,
+        namespace: Option<&str>,
+        selector: &LabelSelector,
+    ) -> impl Future<Output = Result<Vec<K>, ClusterError>> + Send
+    where
+        K: k8s_openapi::Resource + DeserializeOwned,
+    {
+        let resource = ResourceRef::of::<K>();
+        async move {
+            let selector = Selector::try_from(selector.clone())
+                .map_err(|e| ClusterError::Decode(e.to_string()))?;
+            let request = ListRequest::new(&resource, namespace).labels(selector);
+            self.list_page(&request).await?.typed()
+        }
+    }
+
+    /// The objects of a built-in kind as [`DynamicObject`]s, read as [`ClusterExt::list`] does.
     ///
     /// Edge: for a caller that reads each object alone, so one that does not read is named.
     #[expect(
@@ -558,7 +569,199 @@ pub trait ClusterExt: Cluster {
         resource: &ResourceRef,
         namespace: Option<&str>,
     ) -> impl Future<Output = Result<Vec<DynamicObject>, ClusterError>> + Send {
-        async move { self.list_raw(resource, namespace).await?.objects() }
+        async move {
+            let request = ListRequest::new(resource, namespace);
+            self.list_page(&request).await?.objects()
+        }
+    }
+
+    /// The objects of `resource` in `namespace` (every namespace when `None`); `None` when its
+    /// API is not installed. A Secret's values are hidden ([`crate::objects`]).
+    ///
+    /// Edge: `resource` is any kind the cluster serves.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "`resource` is any kind the cluster serves"
+    )]
+    fn list_objects(
+        &self,
+        resource: &ResourceRef,
+        namespace: Option<&str>,
+    ) -> impl Future<Output = Result<Option<Vec<DynamicObject>>, ClusterError>> + Send {
+        async move {
+            let read = self.list_kind(resource, namespace).await;
+            self.installed(resource, read).await
+        }
+    }
+
+    /// The objects of `resource` in `namespace` (every namespace when `None`) as kube-apiserver's
+    /// Table rendering, the columns `kubectl get` prints; `None` when its API is not installed.
+    fn list_table(
+        &self,
+        resource: &ResourceRef,
+        namespace: Option<&str>,
+    ) -> impl Future<Output = Result<Option<Table>, ClusterError>> + Send {
+        async move {
+            let request = ListRequest::new(resource, namespace).form(ListForm::Table);
+            let read = self.list_page(&request).await;
+            let read = read.and_then(|list| list.table());
+            self.installed(resource, read).await
+        }
+    }
+
+    /// Only the metadata of the objects of `resource` in `namespace` (every namespace when
+    /// `None`), read in pages and without `managedFields`; `None` when its API is not installed.
+    fn list_metadata(
+        &self,
+        resource: &ResourceRef,
+        namespace: Option<&str>,
+    ) -> impl Future<Output = Result<Option<Vec<ObjectMeta>>, ClusterError>> + Send {
+        async move {
+            let request = ListRequest::new(resource, namespace).form(ListForm::Metadata);
+            let keep = |object: OnlyMetadata| ObjectMeta {
+                managed_fields: None,
+                ..object.metadata
+            };
+            let read = self.list_pages(request, usize::MAX, keep).await;
+            self.installed(resource, read.map(|read| read.items)).await
+        }
+    }
+
+    /// Only metadata of objects named `name`, `managedFields` included, across namespaces when none
+    /// is given.
+    fn named_metadata(
+        &self,
+        resource: &ResourceRef,
+        namespace: Option<&str>,
+        name: &str,
+    ) -> impl Future<Output = Result<Vec<ObjectMeta>, ClusterError>> + Send {
+        async move {
+            crate::names::name(name)?;
+            let request = ListRequest::new(resource, namespace)
+                .form(ListForm::Metadata)
+                .fields(&format!("metadata.name={name}"));
+            self.list_page(&request).await?.metadata()
+        }
+    }
+
+    /// The metadata of the objects of a resource discovery has just named, `None` on a `404`: no
+    /// discovery check, and answered from kube-apiserver's watch cache when it can be (possibly
+    /// slightly behind). See [`crate::objects`].
+    fn list_served_metadata(
+        &self,
+        resource: &ResourceRef,
+        namespace: &str,
+    ) -> impl Future<Output = Result<Option<Vec<ObjectMeta>>, ClusterError>> + Send {
+        async move {
+            let mut request = ListRequest::new(resource, Some(namespace)).form(ListForm::Metadata);
+            request.params = request.params.match_any();
+            match self.list_page(&request).await {
+                Err(error) if error.is_not_found() => Ok(None),
+                read => read?.metadata().map(Some),
+            }
+        }
+    }
+
+    /// Only the metadata of the objects of a built-in kind in `namespace` (every namespace when
+    /// `None`) that carry the label `key` with `value`: no discovery check, and a refusal is an
+    /// error.
+    fn list_labelled(
+        &self,
+        resource: &ResourceRef,
+        namespace: Option<&str>,
+        key: &str,
+        value: &str,
+    ) -> impl Future<Output = Result<Vec<ObjectMeta>, ClusterError>> + Send {
+        async move {
+            let request = ListRequest::new(resource, namespace)
+                .form(ListForm::Metadata)
+                .labels(Expression::Equal(key.to_owned(), value.to_owned()));
+            self.list_page(&request).await?.metadata()
+        }
+    }
+
+    /// The pods of every namespace that are not finished (`status.phase` neither `Succeeded` nor
+    /// `Failed`, the selection `kubectl describe node` makes), stopping after `limit`. Decoded
+    /// into [`ClusterPod`], only what resource sums need, so a large cluster costs little memory.
+    fn cluster_pods(
+        &self,
+        limit: usize,
+    ) -> impl Future<Output = Result<ClusterPods, ClusterError>> + Send {
+        async move {
+            let pods = ResourceRef::of::<Pod>();
+            let request = ListRequest::new(&pods, None).fields(UNFINISHED);
+            let read = self
+                .list_pages(request, limit, |pod: RawPod| ClusterPod::from(pod))
+                .await?;
+            Ok(ClusterPods {
+                pods: read.items,
+                truncated: read.truncated,
+            })
+        }
+    }
+
+    /// The unfinished pods bound to the node `node`, every namespace, without `managedFields`,
+    /// with the field selector `spec.nodeName` that `kubectl drain` uses. A node runs at most its
+    /// allocatable `pods`, so the list is short.
+    fn node_pods(&self, node: &str) -> impl Future<Output = Result<Vec<Pod>, ClusterError>> + Send {
+        async move {
+            if !zeabur_model::kernel::dns::is_dns_subdomain(node) {
+                return Err(ClusterError::InvalidName(format!(
+                    "{node:?} is not a node name"
+                )));
+            }
+            let pods = ResourceRef::of::<Pod>();
+            let request =
+                ListRequest::new(&pods, None).fields(&format!("spec.nodeName={node},{UNFINISHED}"));
+            let keep = |mut pod: Pod| {
+                pod.metadata.managed_fields = None;
+                pod
+            };
+            Ok(self.list_pages(request, usize::MAX, keep).await?.items)
+        }
+    }
+
+    /// The objects of `resource`, a kind of workload, in every namespace, stopping after `limit`;
+    /// `None` when its API is not installed. Decoded into [`ClusterWorkload`], only what says
+    /// where its pods may run, so a large cluster costs little memory.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the kinds listed belong to several APIs"
+    )]
+    fn cluster_workloads(
+        &self,
+        resource: &ResourceRef,
+        limit: usize,
+    ) -> impl Future<Output = Result<Option<ClusterWorkloads>, ClusterError>> + Send {
+        async move {
+            let keep = |o: DynamicObject| cluster_workload(resource, o.metadata, &o.data);
+            let read = self.list_reduced(resource, None, limit, keep).await?;
+            Ok(read.map(|read| ClusterWorkloads {
+                workloads: read.items,
+                truncated: read.truncated,
+            }))
+        }
+    }
+
+    /// Events of every namespace, without `managedFields`, stopping after `limit`.
+    fn cluster_events(
+        &self,
+        limit: usize,
+    ) -> impl Future<Output = Result<ClusterEvents, ClusterError>> + Send {
+        async move {
+            let events = ResourceRef::of::<Event>();
+            let keep = |mut event: Event| {
+                event.metadata.managed_fields = None;
+                event
+            };
+            let read = self
+                .list_pages(ListRequest::new(&events, None), limit, keep)
+                .await?;
+            Ok(ClusterEvents {
+                events: read.items,
+                truncated: read.truncated,
+            })
+        }
     }
 
     /// [`Cluster::get_object`], with an object that does not exist as `None`.
@@ -645,7 +848,7 @@ impl<C: Cluster + ?Sized> ClusterExt for C {}
 #[derive(Debug, Clone)]
 pub struct RawList {
     secrets: bool,
-    body: Vec<u8>,
+    pub(crate) body: Vec<u8>,
 }
 
 impl RawList {
@@ -658,7 +861,7 @@ impl RawList {
         }
     }
 
-    /// The objects as [`DynamicObject`]s. A Secret's values are hidden.
+    /// The objects as [`DynamicObject`]s.
     ///
     /// Edge: the list is of any kind.
     ///
@@ -666,24 +869,7 @@ impl RawList {
     /// [`ClusterError::Decode`] when the body is not a list of objects.
     #[expect(clippy::disallowed_types, reason = "the list is of any kind")]
     pub fn objects(&self) -> Result<Vec<DynamicObject>, ClusterError> {
-        if self.secrets {
-            return crate::secrets::list(&self.body);
-        }
-        decode(&self.body)
-    }
-
-    /// The body of a LIST of `objects`, as the in-memory cluster answers.
-    ///
-    /// Edge: the objects are of any kind.
-    ///
-    /// # Errors
-    /// [`ClusterError::Decode`] when an object cannot be written out.
-    #[cfg(feature = "memory")]
-    #[expect(clippy::disallowed_types, reason = "the objects are of any kind")]
-    pub fn of(resource: &ResourceRef, objects: &[DynamicObject]) -> Result<Self, ClusterError> {
-        let body = serde_json::to_vec(&serde_json::json!({ "items": objects }))
-            .map_err(|e| ClusterError::Decode(e.to_string()))?;
-        Ok(Self::new(resource, body))
+        self.typed()
     }
 
     /// The objects as `K`.
@@ -692,28 +878,58 @@ impl RawList {
     /// [`ClusterError::Decode`] when the body is not a list of `K`.
     pub fn typed<K: DeserializeOwned>(&self) -> Result<Vec<K>, ClusterError> {
         if self.secrets {
-            return self
-                .objects()?
-                .into_iter()
-                .map(|object| {
-                    serde_json::to_value(object)
-                        .and_then(serde_json::from_value)
-                        .map_err(|e| ClusterError::Decode(e.to_string()))
-                })
-                .collect();
+            let objects = self.page::<&RawValue>()?.items.into_iter().flatten();
+            return objects.map(|object| self.decode(object)).collect();
         }
-        decode(&self.body)
+        Ok(self.page()?.items.unwrap_or_default())
+    }
+
+    /// The metadata of the objects, of a list of any form but [`ListForm::Table`].
+    pub(crate) fn metadata(&self) -> Result<Vec<ObjectMeta>, ClusterError> {
+        let objects = self.typed::<OnlyMetadata>()?;
+        Ok(objects.into_iter().map(|object| object.metadata).collect())
+    }
+
+    /// The list as a Table, when it was asked for as [`ListForm::Table`].
+    fn table(&self) -> Result<Table, ClusterError> {
+        crate::objects::parse_table(&self.body)
+    }
+
+    fn page<'a, T: Deserialize<'a>>(&'a self) -> Result<Page<T>, ClusterError> {
+        serde_json::from_slice(&self.body).map_err(|e| ClusterError::Decode(e.to_string()))
+    }
+
+    /// One object of the list, a Secret without its values.
+    fn decode<T: DeserializeOwned>(&self, object: &RawValue) -> Result<T, ClusterError> {
+        if self.secrets {
+            let secret = crate::secrets::one(object.get().as_bytes())?;
+            serde_json::to_value(secret).and_then(serde_json::from_value)
+        } else {
+            serde_json::from_str(object.get())
+        }
+        .map_err(|e| ClusterError::Decode(e.to_string()))
     }
 }
 
-fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<Vec<T>, ClusterError> {
-    #[derive(serde::Deserialize)]
-    struct Items<T> {
-        items: Option<Vec<T>>,
-    }
-    serde_json::from_slice::<Items<T>>(body)
-        .map(|list| list.items.unwrap_or_default())
-        .map_err(|e| ClusterError::Decode(e.to_string()))
+/// One page of a list.
+#[derive(Deserialize)]
+struct Page<T> {
+    #[serde(default)]
+    metadata: PageMeta,
+    /// `null` in an empty list of metadata.
+    items: Option<Vec<T>>,
+}
+
+#[derive(Deserialize, Default)]
+struct PageMeta {
+    #[serde(default, rename = "continue")]
+    next: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OnlyMetadata {
+    #[serde(default)]
+    metadata: ObjectMeta,
 }
 
 /// A port of a Service, as the service proxy names it: `namespace/name:port`, the port by number

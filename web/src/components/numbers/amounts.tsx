@@ -1,7 +1,7 @@
 // Memory and CPU of a service or a store: what its replicas use together, and that over time.
 import { useQuery } from "@tanstack/react-query"
 
-import { historyQuery, usageQuery } from "@/api/queries"
+import { historyQuery, usageQuery } from "@/api/queries/usage"
 import { StatusDot } from "@/components/status"
 import { useAsOf } from "@/components/freshness"
 import { useT } from "@/i18n"

@@ -3,7 +3,7 @@ import { useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
 import type { Schemas } from "@/api/client"
-import { upgradeQuery, zeaburQuery } from "@/api/queries"
+import { upgradeQuery, zeaburQuery } from "@/api/queries/cluster"
 import { Command } from "@/components/bits"
 import { StatusPill } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"

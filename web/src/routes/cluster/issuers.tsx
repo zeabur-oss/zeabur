@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import type { Schemas } from "@/api/client"
-import { clusterIssuersQuery } from "@/api/queries"
+import { clusterIssuersQuery } from "@/api/queries/settings"
 import { DocsLink } from "@/components/docs-link"
 import { GroupRow } from "@/components/group"
 import { FormDrawer } from "@/components/plan/plan-drawer"

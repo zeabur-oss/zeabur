@@ -2,7 +2,8 @@
 // a person can do with it, and the causes that stop several. The server concludes; this joins it.
 import type { Schemas } from "@/api/client"
 import { fails } from "@/model/backup-state"
-import { backupsOn, type Database } from "@/model/databases"
+import { backupsOn } from "@/model/database-backups"
+import { type Database } from "@/model/databases"
 import { diskName, type ListedDisk } from "@/model/project-disks"
 import { serviceTitle } from "@/model/service"
 import type { ProviderState } from "@/lib/status"

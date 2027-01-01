@@ -4,7 +4,7 @@ import { queryOptions, type QueryKey } from "@tanstack/react-query"
 
 import { type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { queryClient, reviewOnce } from "@/api/queries"
+import { queryClient, reviewOnce } from "@/api/query-client"
 
 type GitHubAppPlan = Schemas.GitHubAppPlan
 

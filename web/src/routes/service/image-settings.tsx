@@ -6,7 +6,7 @@ import TrashIcon from "~icons/ph/trash"
 
 import { inspectImage } from "@/api/zeabur"
 import type { Schemas } from "@/api/client"
-import { creatableQuery, objectQuery, type ObjectAddress } from "@/api/queries"
+import { creatableQuery, objectQuery, type ObjectAddress } from "@/api/queries/objects"
 import { useSettled } from "@/components/add/image-port"
 import { TrimmedInput } from "@/components/form-field"
 import { saidEdit, useHold, type SaidEdit } from "@/components/plan/draft"

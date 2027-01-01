@@ -1,5 +1,5 @@
 import { createRoute, lazyRouteComponent, redirect } from "@tanstack/react-router"
-import { placementQuery } from "@/api/queries"
+import { placementQuery } from "@/api/queries/objects"
 import { parseRefKey, sameRef } from "@/lib/objects"
 import { objectLink } from "@/lib/place"
 import { keyOf } from "@/model/object-map"

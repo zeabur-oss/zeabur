@@ -5,7 +5,7 @@ import { type ComponentProps, createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import type { Schemas } from "@/api/client"
-import { storageQuery } from "@/api/queries"
+import { storageQuery } from "@/api/queries/storage"
 import {
   isOtherRefused,
   keepEdits,

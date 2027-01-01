@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-import { namespaceQuery } from "@/api/queries"
+import { namespaceQuery } from "@/api/queries/projects"
 import { FormField } from "@/components/form-field"
 import { useT } from "@/i18n"
 import { profiles, type Profile } from "@/model/pod-security"

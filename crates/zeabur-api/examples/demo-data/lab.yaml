@@ -291,6 +291,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: storefront
   name: storefront-6d8f7c9b5
   namespace: lab
   uid: replicaset-storefront-6d8f7c9b5
@@ -1066,6 +1068,8 @@ metadata:
   annotations:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-38d
+  labels:
+    app: crasher
   name: crasher-5d7f6c9b44
   uid: replicaset-crasher-5d7f6c9b44
   namespace: lab
@@ -1097,6 +1101,8 @@ metadata:
   annotations:
     deployment.kubernetes.io/revision: "2"
   creationTimestamp: now-13m
+  labels:
+    app: crasher
   name: crasher-6949b848bd
   uid: replicaset-crasher-6949b848bd
   namespace: lab
@@ -1128,6 +1134,8 @@ metadata:
   annotations:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-61d
+  labels:
+    app: editor
   name: editor-5c8d9f7b6
   uid: replicaset-editor-5c8d9f7b6
   namespace: lab
@@ -1156,6 +1164,8 @@ metadata:
   annotations:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-57d
+  labels:
+    app: talker
   name: talker-7d9c6b5f4
   uid: replicaset-talker-7d9c6b5f4
   namespace: lab
@@ -1184,6 +1194,8 @@ metadata:
   annotations:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-66d
+  labels:
+    app: hello
   name: hello-5f7b8c9d6
   uid: replicaset-hello-5f7b8c9d6
   namespace: lab

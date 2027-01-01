@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { imageCommandQuery } from "@/api/queries"
+import { imageCommandQuery } from "@/api/queries/create"
 import { saidEdit, useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { StartFields } from "@/components/start-fields"

@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { nodeDrainQuery } from "@/api/queries"
+import { nodeDrainQuery } from "@/api/queries/nodes"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
 import { Entry, FoldedNames, FoldedRows } from "@/components/section"

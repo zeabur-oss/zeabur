@@ -2,7 +2,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import { objectQuery, objectsQuery, s3DestinationsQuery } from "@/api/queries"
+import { objectQuery, objectsQuery } from "@/api/queries/objects"
+import { s3DestinationsQuery } from "@/api/queries/backups"
 import * as zeabur from "@/api/zeabur"
 import type { Schemas } from "@/api/client"
 import { useBackups } from "@/components/backups"
@@ -31,9 +32,9 @@ import {
   targetProblems,
   turnOffSummary,
   type BackupTarget,
-  type Database,
   type TargetProblem,
-} from "@/model/databases"
+} from "@/model/database-backups"
+import { type Database } from "@/model/databases"
 import { fromDestination } from "@/model/s3-destinations"
 import { Button } from "@zeabur-oss/design-system/components/button"
 

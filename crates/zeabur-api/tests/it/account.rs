@@ -84,7 +84,7 @@ mod tests {
             assert!(
                 !rec.calls()
                     .iter()
-                    .any(|call| call == "namespaces" || call.starts_with("access_rules "))
+                    .any(|call| call == "list namespaces *" || call.starts_with("access_rules "))
             );
         }
     }

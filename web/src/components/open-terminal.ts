@@ -5,7 +5,7 @@ import { toast } from "sonner"
 
 import { toProblem, type Schemas } from "@/api/client"
 import { clusterToolsQuery } from "@/api/cluster-tools"
-import { sessionQuery } from "@/api/queries"
+import { sessionQuery } from "@/api/queries/session"
 import * as zeabur from "@/api/zeabur"
 import { useClusterAdmin } from "@/components/gate"
 import { failureOf } from "@/components/plan/failure"

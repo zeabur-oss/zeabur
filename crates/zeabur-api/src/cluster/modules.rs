@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use zeabur_catalog::{Component, ComponentRef};
 use zeabur_core::problem::Status;
-use zeabur_kube::{Cluster, ClusterError, DynamicObject};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject};
 use zeabur_modules::Reading;
 
 /// How long a `metrics.k8s.io` read may take. metrics-server answers in milliseconds; when

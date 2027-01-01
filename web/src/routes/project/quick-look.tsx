@@ -9,7 +9,7 @@ import XIcon from "~icons/ph/x"
 
 import { isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
-import { eventsAboutQuery } from "@/api/queries"
+import { eventsAboutQuery } from "@/api/queries/events"
 import { EventList } from "@/components/events"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"

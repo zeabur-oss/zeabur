@@ -1,7 +1,7 @@
 // The events of one object, or the few that matter on an overview, newest first, repeats folded
 // ("×14").
 import { useQuery } from "@tanstack/react-query"
-import { eventsAboutQuery } from "@/api/queries"
+import { eventsAboutQuery } from "@/api/queries/events"
 import { Ago } from "@/components/bits"
 import { StatusDot } from "@/components/status"
 import { Term } from "@zeabur-oss/design-system/components/term"

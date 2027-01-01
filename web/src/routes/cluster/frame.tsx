@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { clusterQuery, upgradesQuery } from "@/api/queries"
+import { clusterQuery, upgradesQuery } from "@/api/queries/cluster"
 import { OpenClusterKubectl } from "@/components/dock/open-in-terminal"
 import { useClusterTools } from "@/components/open-terminal"
 import { PageTabsList } from "@/components/page-tabs"

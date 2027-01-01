@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
 import { aiBuilderQuery, projectAiBuilderQuery } from "@/api/ai-builder"
-import { buildsQuery } from "@/api/queries"
+import { buildsQuery } from "@/api/queries/deployments"
 import { AiBuilderForm } from "@/components/ai-builder/form"
 import { useProjectTitle } from "@/components/members/access"
 import { useT } from "@/i18n"

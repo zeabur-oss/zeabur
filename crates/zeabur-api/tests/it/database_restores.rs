@@ -1132,14 +1132,14 @@ pub(crate) mod tests {
         assert_eq!(
             calls
                 .iter()
-                .filter(|c| c.starts_with("list_events "))
+                .filter(|c| c.starts_with("list events.events.k8s.io "))
                 .count(),
             lists,
             "{calls:?}"
         );
         if lists > 0 {
             assert!(calls.iter().any(|c| c
-                == "list_events shop regarding.kind=Job,reason=BackoffLimitExceeded,type=Warning"));
+                == "list events.events.k8s.io shop regarding.kind=Job,reason=BackoffLimitExceeded,type=Warning"));
         }
         let mut stages = json!({});
         for db in body["items"].as_array().unwrap() {

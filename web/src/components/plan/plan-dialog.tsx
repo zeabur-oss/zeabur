@@ -9,7 +9,7 @@ import WarningFillIcon from "~icons/ph/warning-fill"
 import XIcon from "~icons/ph/x"
 
 import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
-import { namespaceQuery, projectQuery } from "@/api/queries"
+import { namespaceQuery, projectQuery } from "@/api/queries/projects"
 import { LoadingRows } from "@/components/page"
 import {
   actionOf,

@@ -191,6 +191,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: api
   name: api-5f6b7
   namespace: shop
   uid: replicaset-api-5f6b7
@@ -280,6 +282,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: worker
   name: worker-84c2d
   namespace: shop
   uid: replicaset-worker-84c2d
@@ -349,6 +353,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: error-pages
   name: error-pages-5d4f7
   namespace: shop
   uid: replicaset-error-pages-5d4f7
@@ -1551,6 +1557,8 @@ metadata:
   annotations:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-12d
+  labels:
+    app: web
   name: web-6b5f9d7c8
   uid: replicaset-web-6b5f9d7c8
   namespace: shop
@@ -1608,6 +1616,8 @@ metadata:
   annotations:
     deployment.kubernetes.io/revision: "2"
   creationTimestamp: now-5d
+  labels:
+    app: web
   name: web-5d7c8b6f4
   uid: replicaset-web-5d7c8b6f4
   namespace: shop
@@ -1667,6 +1677,8 @@ metadata:
   annotations:
     deployment.kubernetes.io/revision: "3"
   creationTimestamp: now-2d
+  labels:
+    app: web
   name: web-7c9d8
   uid: replicaset-web-7c9d8
   namespace: shop

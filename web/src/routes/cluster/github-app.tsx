@@ -16,7 +16,8 @@ import {
   manifestFormQuery,
   startManifest,
 } from "@/api/github-app"
-import { clusterQuery, projectsQuery } from "@/api/queries"
+import { clusterQuery } from "@/api/queries/cluster"
+import { projectsQuery } from "@/api/queries/projects"
 import { FormField } from "@/components/form-field"
 import { GitHubAppPlanDialog } from "@/components/github-app-plan"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"

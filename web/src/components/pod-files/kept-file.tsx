@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 import { toast } from "sonner"
-import { configMapsQuery, secretKeysQuery, queryClient } from "@/api/queries"
+import { configMapsQuery, secretKeysQuery } from "@/api/queries/objects"
+import { queryClient } from "@/api/query-client"
 import type { Schemas } from "@/api/client"
 import { nameOf, join } from "@/api/paths"
 import { usePlanner } from "@/components/plan/planner"

@@ -27,10 +27,13 @@ feature).
   (`includeObject=Metadata`): name, type and key count. Only `reveal_secret` returns values; the
   generic reads below replace them (and the last-applied annotation that repeats them) before
   anything leaves this crate.
-- **Any resource, discovery first.** Besides the typed reads, the port reads any served
-  resource generically (`served_resources`, `list_objects`, `list_metadata`, `get_object`), for
-  custom resources and integrations. Each asks discovery first, so an API that is not installed is
-  reported as not installed, never as a missing permission.
+- **One list.** Every list is one `ListRequest` (resource, namespace, selectors, and the form:
+  whole objects, metadata or a Table) given to `Cluster::list_page`. The typed reads, and those
+  that go through every page, are helpers on `ClusterExt`, so a new read needs no new port method.
+- **Not installed is not forbidden.** `served_resources`, `list_objects`, `list_metadata` and
+  `get_object` read any served resource, for custom resources and integrations. A refusal asks
+  discovery, so an API that is not installed is reported as not installed, never as a missing
+  permission.
 - **Bytes in, not in the spec.** `run` execs a command with the given standard input and waits
   for its exit, so a caller can hand a container a file (the tools pod's kubeconfig) without
   writing it into any object. Ephemeral containers are written through their own subresource

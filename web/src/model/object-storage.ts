@@ -5,7 +5,7 @@
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import type { Connectable } from "@/model/connect"
-import { templateOf } from "@/model/databases"
+import { templateOf } from "@/model/database-create"
 import { fits } from "@/model/rules"
 import { asRegarding } from "@/model/service"
 import type { Ref } from "@/lib/objects"

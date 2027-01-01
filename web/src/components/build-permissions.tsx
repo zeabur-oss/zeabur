@@ -1,7 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 
 import { isStatus, type Schemas } from "@/api/client"
-import { applySetting, buildPermissionsPlanQuery, clusterGapsQuery, refresh } from "@/api/queries"
+import { applySetting } from "@/api/queries/settings"
+import { buildPermissionsPlanQuery, clusterGapsQuery } from "@/api/queries/gaps"
+import { refresh } from "@/api/query-client"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
 

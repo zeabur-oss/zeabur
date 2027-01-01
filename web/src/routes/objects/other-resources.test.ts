@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-import { placementQuery } from "@/api/queries"
+import { placementQuery } from "@/api/queries/objects"
 import { rootUnread } from "@/routes/objects/roots"
 import { OtherResources, rowCells } from "@/routes/objects/other-resources"
 

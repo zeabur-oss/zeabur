@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { namespaceQuery, projectQuery } from "@/api/queries"
+import { namespaceQuery, projectQuery } from "@/api/queries/projects"
 import { useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { FormDrawer } from "@/components/plan/plan-drawer"

@@ -2331,13 +2331,6 @@ fn scans(state: &mut State) {
             .printer_columns
             .insert(format!("{resource}.{group}"), counts.to_vec());
     }
-    let replica_set = |name: &str, owner: &str, revision: &str| {
-        from(json!({"apiVersion": "apps/v1", "kind": "ReplicaSet",
-            "metadata": {"name": name, "namespace": "shop",
-                "annotations": {"deployment.kubernetes.io/revision": revision},
-                "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
-                    "name": owner, "uid": format!("scanned-{owner}"), "controller": true}]}}))
-    };
     let report = |kind: &str, of: &str, container: &str, summary: [u32; 5], found: Value| {
         let [critical, high, medium, low, unknown] = summary;
         let list = if kind == "VulnerabilityReport" {
@@ -2357,7 +2350,7 @@ fn scans(state: &mut State) {
                     "trivy-operator.resource.kind": "ReplicaSet",
                     "trivy-operator.resource.name": of, "trivy-operator.resource.namespace": "shop"},
                 "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": of,
-                    "uid": of, "controller": true}]},
+                    "uid": format!("replicaset-{of}"), "controller": true}]},
             "report": {"updateTimestamp": "2026-10-26T03:12:00Z",
                 "registry": {"server": "ghcr.io"},
                 "artifact": {"repository": format!("example/shop-{container}"), "tag": tag},
@@ -2410,37 +2403,28 @@ fn scans(state: &mut State) {
         "category": "AWS", "severity": "CRITICAL", "title": "AWS Access Key ID",
         "match": "AWS_ACCESS_KEY_ID=********************"}]);
     state.dynamic.extend([
-        replica_set("web-scanned-1", "web", "1"),
-        replica_set("web-scanned-2", "web", "2"),
-        replica_set("api-scanned-1", "api", "1"),
         report(
             "VulnerabilityReport",
-            "web-scanned-1",
+            "web-5d7c8b6f4",
             "web",
             [9, 9, 9, 9, 0],
             json!([]),
         ),
         report(
             "VulnerabilityReport",
-            "web-scanned-2",
+            "web-7c9d8",
             "web",
             [1, 2, 1, 0, 0],
             found,
         ),
         report(
             "ExposedSecretReport",
-            "web-scanned-2",
+            "web-7c9d8",
             "web",
             [1, 0, 0, 0, 0],
             secret,
         ),
-        report(
-            "VulnerabilityReport",
-            "api-scanned-1",
-            "api",
-            [0; 5],
-            json!([]),
-        ),
+        report("VulnerabilityReport", "api-5f6b7", "api", [0; 5], json!([])),
     ]);
 }
 
@@ -6348,6 +6332,35 @@ mod tests {
         assert!(data.nodes.iter().any(|node| node.metadata.name.is_some()));
         assert!(data.events.contains_key("shop"));
         assert!(data.replica_sets.contains_key("shop"));
+    }
+
+    /// Releases are read with the selector of their Deployment.
+    #[test]
+    fn every_replica_set_has_the_labels_its_selector_asks_for() {
+        let data = Scene::parse(&DEMO_DATA, at_noon()).expect("valid demo-data");
+        let unlabelled: Vec<_> = data
+            .objects
+            .iter()
+            .flat_map(|objects| &objects.deployments)
+            .flat_map(|deployment| {
+                let namespace = deployment.metadata.namespace.as_ref().expect("a namespace");
+                let spec = deployment.spec.as_ref().expect("a spec");
+                data.replica_sets
+                    .get(namespace)
+                    .into_iter()
+                    .flatten()
+                    .filter(|set| {
+                        zeabur_graph::controller_of(&set.metadata)
+                            .is_some_and(|o| Some(&o.uid) == deployment.metadata.uid.as_ref())
+                    })
+                    .filter(|set| {
+                        let labels = set.metadata.labels.clone().unwrap_or_default();
+                        !zeabur_model::adapters::selector::matches(&spec.selector, &labels)
+                    })
+            })
+            .map(|set| (&set.metadata.namespace, &set.metadata.name))
+            .collect();
+        assert!(unlabelled.is_empty(), "{unlabelled:?}");
     }
 
     #[test]

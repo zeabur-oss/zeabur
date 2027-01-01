@@ -2,7 +2,8 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { unreadWhy, shownData, type Schemas } from "@/api/client"
-import { configMapsQuery, objectQuery, projectQuery } from "@/api/queries"
+import { configMapsQuery, objectQuery } from "@/api/queries/objects"
+import { projectQuery } from "@/api/queries/projects"
 import { addressOf } from "@/lib/objects"
 import { decodeSecretValue } from "@/lib/secret-data"
 

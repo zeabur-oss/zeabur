@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { reading, type Reading, type Schemas } from "@/api/client"
-import { databasesQuery, objectStorageQuery, projectQuery, scalingQuery } from "@/api/queries"
+import { databasesQuery, objectStorageQuery } from "@/api/queries/databases"
+import { projectQuery } from "@/api/queries/projects"
+import { scalingQuery } from "@/api/queries/usage"
 import { AdoptButton } from "@/components/adopt"
 import { GateTip, useGates } from "@/components/gate"
 import { bounded } from "@/components/plan/groups"

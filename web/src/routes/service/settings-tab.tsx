@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { lazy, Suspense } from "react"
 
 import type { Schemas } from "@/api/client"
-import { buildsQuery } from "@/api/queries"
+import { buildsQuery } from "@/api/queries/deployments"
 import { GateNote, useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { useDraft } from "@/components/plan/draft"

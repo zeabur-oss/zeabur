@@ -1,7 +1,7 @@
 // The component installs and removals this tab drives. Kept here, outside the dialog, so an
 // install goes on while the person moves between pages; the server runs nothing in the background.
 import type { Schemas } from "@/api/client"
-import { queryClient } from "@/api/queries"
+import { queryClient } from "@/api/query-client"
 import { applyComponent, planComponent } from "@/api/zeabur"
 import { store } from "@/lib/stores"
 import { keepAnswers } from "@/model/install-answers"

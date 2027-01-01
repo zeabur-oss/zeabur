@@ -4,7 +4,7 @@ import PauseCircleIcon from "~icons/ph/pause-circle"
 import PlayIcon from "~icons/ph/play"
 import PlayCircleIcon from "~icons/ph/play-circle"
 
-import { taskRunsQuery } from "@/api/queries"
+import { taskRunsQuery } from "@/api/queries/deployments"
 import { isStatus, reading, type Reading, isUnread, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import type { Act } from "@/components/act"

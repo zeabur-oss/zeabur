@@ -1,5 +1,6 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
-import { clusterQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { clusterQuery, upgradesQuery } from "@/api/queries/cluster"
+import { nodesQuery } from "@/api/queries/nodes"
 import { ensure, load } from "@/routes/load"
 import { route as layout } from "@/routes/cluster/layout.route"
 
