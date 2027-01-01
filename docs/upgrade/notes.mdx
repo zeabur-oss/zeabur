@@ -62,7 +62,7 @@ Before the replicas of a server move, Zeabur OSS no longer forecasts what happen
 
 Zeabur OSS no longer saves a deployment history for templates, so **Save deployment history** and going back to the settings of an earlier version are gone. YAML edits made when deploying a template are now kept like any later change: an upgrade keeps your value, and shows the template's next to it.
 
-Run `0008-template-edits.sh` after you upgrade Zeabur OSS. It keeps the edits made with v0.3, then deletes the old history. Until then, upgrading a template with a deployment history stops and asks for this script. If you still need the settings of an earlier version, go back to them in v0.3 before you upgrade.
+Run `bash 0008-template-edits.sh apply` after you upgrade Zeabur OSS. It keeps the edits made with v0.3, then deletes the old history. Until then, upgrading a template with a deployment history stops and asks for this script. If you still need the settings of an earlier version, go back to them in v0.3 before you upgrade.
 
 ### Restoring backups from v0.3
 
