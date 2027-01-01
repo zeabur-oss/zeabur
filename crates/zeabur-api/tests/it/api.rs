@@ -2594,6 +2594,13 @@ mod tests {
     #[tokio::test]
     async fn a_cluster_event_names_the_service_it_is_about() {
         let cluster = cluster_with_events();
+        cluster.update(|s| {
+            let events = s.events.get_mut("shop").unwrap();
+            let mut other = events.last().unwrap().clone();
+            other.metadata.name = Some("other-group".to_owned());
+            other.regarding.as_mut().unwrap().api_version = Some("example.com/v1".to_owned());
+            events.push(other);
+        });
         let services = |list: &Value| -> BTreeMap<String, Value> {
             list["items"]
                 .as_array()
@@ -2609,6 +2616,7 @@ mod tests {
         assert_eq!(all["web-5d4f-x.BackOff"], "web");
         assert_eq!(all["web.ScalingReplicaSet"], "web");
         assert_eq!(all["web-5d4f.SuccessfulCreate"], "web");
+        assert_eq!(all["other-group"], Value::Null);
         assert_eq!(all["gone.Unhealthy"], Value::Null);
         assert_eq!(all["vps-1.NodeNotReady"], Value::Null);
 

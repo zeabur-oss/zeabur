@@ -332,23 +332,23 @@ impl OwnerGraph {
             .filter(move |key| *key != root && self.root(key) == root)
     }
 
-    /// What the garbage collector deletes after `key` goes: the objects with an owner reference,
-    /// controller or not, to `key` or another object it deletes, and no owner left that the
+    /// What the garbage collector deletes after `keys` go: the objects with an owner reference,
+    /// controller or not, to one of `keys` or another object it deletes, and no owner left that the
     /// snapshot holds, owners before what they own, in key order within one level [k8s-gc]. A
     /// reference to an owner the snapshot does not hold, such as one already deleted, keeps
     /// nothing. A claim that only its StatefulSet's claim template names stays.
     ///
     /// [k8s-gc]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/
     #[must_use]
-    pub fn deleted_with<'a>(&'a self, key: &ObjectKey) -> Vec<&'a ObjectKey> {
+    pub fn deleted_with<'a>(&'a self, keys: &[ObjectKey]) -> Vec<&'a ObjectKey> {
         let mut out: Vec<&ObjectKey> = Vec::new();
         loop {
             let next: Vec<&ObjectKey> = self
                 .references
                 .iter()
                 .filter(|(child, owners)| {
-                    let goes = |owner: &ObjectKey| owner == key || out.contains(&owner);
-                    *child != key
+                    let goes = |owner: &ObjectKey| keys.contains(owner) || out.contains(&owner);
+                    !keys.contains(child)
                         && !out.contains(child)
                         && owners.iter().any(goes)
                         && owners

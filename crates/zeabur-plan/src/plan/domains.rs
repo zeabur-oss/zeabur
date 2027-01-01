@@ -5,7 +5,10 @@ use k8s_openapi::api::networking::v1::{Ingress, IngressTLS};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
 use zeabur_graph::maintenance_of;
-use zeabur_model::{HttpRouteExt, ParentKey, WorkloadRef, http_route as httproutes, tls_entry};
+use zeabur_model::{
+    GATEWAY_GROUP, HttpRouteExt, LocalObjectRef, ParentKey, WorkloadRef, http_route as httproutes,
+    tls_entry,
+};
 
 use super::{ErrorKind, PlanError, Planner, error, route_json, to_json};
 use crate::access::redirect_rule;
@@ -230,7 +233,10 @@ impl<'a> Planner<'a> {
             .ingresses
             .iter()
             .filter(|i| joins(i) && maintenance_of(i).is_none())
-            .filter(|i| !self.deletes("Ingress", i.metadata.name.as_deref().unwrap_or_default()))
+            .filter(|i| {
+                let name = i.metadata.name.as_deref().unwrap_or_default();
+                !self.deletes(&LocalObjectRef::of::<Ingress>(name))
+            })
             .find(|i| {
                 i.spec
                     .iter()
@@ -298,8 +304,11 @@ impl<'a> Planner<'a> {
         let namespace = self.input.snapshot.namespace.as_str();
         let server = self.page_server().ok();
         for route in self.input.http_routes {
-            if self.deletes("HTTPRoute", route.route_name())
-                || !route.routes_to(|name| names.contains(name))
+            if self.deletes(&LocalObjectRef::new(
+                GATEWAY_GROUP,
+                "HTTPRoute",
+                route.route_name(),
+            )) || !route.routes_to(|name| names.contains(name))
                 || redirect_rule(route).is_some()
                 || shows_maintenance(route, server.as_ref())
             {

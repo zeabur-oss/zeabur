@@ -40,7 +40,7 @@ use zeabur_builder_api::labels;
 use zeabur_graph::Workload;
 use zeabur_graph::builds::{CHOICES, PENDING_TAG, repository};
 use zeabur_model::adapters::{images, label};
-use zeabur_model::{PodSecurityLevel, StartCommand, WorkloadKind, WorkloadRef};
+use zeabur_model::{LocalObjectRef, PodSecurityLevel, StartCommand, WorkloadKind, WorkloadRef};
 
 use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds};
 use crate::change::{
@@ -1317,7 +1317,9 @@ impl<'a> Planner<'a> {
             }
             let users: Vec<WorkloadRef> = all
                 .iter()
-                .filter(|w| !is_this(w) && !self.deletes(w.kind().as_str(), w.name()))
+                .filter(|w| {
+                    !is_this(w) && !self.deletes(&LocalObjectRef::of_workload(&w.reference()))
+                })
                 .filter(|w| build.feeds(w.pod_spec()) || !made && made_for == Some(w.name()))
                 .map(|w| WorkloadRef {
                     kind: w.kind(),
