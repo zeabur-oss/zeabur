@@ -2333,7 +2333,7 @@ fn scans(state: &mut State) {
     }
     let replica_set = |name: &str, owner: &str, revision: &str| {
         from(json!({"apiVersion": "apps/v1", "kind": "ReplicaSet",
-            "metadata": {"name": name, "namespace": "shop",
+            "metadata": {"name": name, "namespace": "shop", "labels": {"app": owner},
                 "annotations": {"deployment.kubernetes.io/revision": revision},
                 "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
                     "name": owner, "uid": format!("scanned-{owner}"), "controller": true}]}}))
@@ -6348,6 +6348,38 @@ mod tests {
         assert!(data.nodes.iter().any(|node| node.metadata.name.is_some()));
         assert!(data.events.contains_key("shop"));
         assert!(data.replica_sets.contains_key("shop"));
+    }
+
+    /// Releases are read with the selector of their Deployment.
+    #[test]
+    fn every_replica_set_has_the_labels_its_selector_asks_for() {
+        let data = Scene::parse(&DEMO_DATA, at_noon()).expect("valid demo-data");
+        let unlabelled: Vec<_> = data
+            .objects
+            .iter()
+            .flat_map(|objects| &objects.deployments)
+            .flat_map(|deployment| {
+                let namespace = deployment.metadata.namespace.as_ref().expect("a namespace");
+                let spec = deployment.spec.as_ref().expect("a spec");
+                data.replica_sets
+                    .get(namespace)
+                    .into_iter()
+                    .flatten()
+                    .filter(|set| {
+                        set.metadata
+                            .owner_references
+                            .iter()
+                            .flatten()
+                            .any(|owner| Some(&owner.uid) == deployment.metadata.uid.as_ref())
+                    })
+                    .filter(|set| {
+                        let labels = set.metadata.labels.clone().unwrap_or_default();
+                        !zeabur_model::adapters::selector::matches(&spec.selector, &labels)
+                    })
+            })
+            .map(|set| (&set.metadata.namespace, &set.metadata.name))
+            .collect();
+        assert!(unlabelled.is_empty(), "{unlabelled:?}");
     }
 
     #[test]
