@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { applyStoreFence, clusterGapsQuery, refresh, storeFencePlanQuery } from "@/api/queries"
+import { applySetting, clusterGapsQuery, refresh, storeFencePlanQuery } from "@/api/queries"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
 
@@ -11,7 +11,8 @@ export function StoreFenceDialog({ name, onClose }: { name: string; onClose: () 
   const t = useT()
   const plan = useQuery(storeFencePlanQuery(name))
   const apply = useMutation({
-    mutationFn: (planned: Schemas.StoreFencePlan) => applyStoreFence(name, planned),
+    mutationFn: (planned: Schemas.StoreFencePlan) =>
+      applySetting({ type: "storeFence", name }, planned),
     onSuccess: () => {
       void refresh(clusterGapsQuery)
       onClose()

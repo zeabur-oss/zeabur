@@ -73,7 +73,7 @@ use builds::{BuildServers, Builder, Installed};
 
 /// The kinds a person can choose: the workloads of Kubernetes, and the databases of the operators
 /// whose pods take tolerations from a field of the database.
-fn kinds() -> Vec<ResourceRef> {
+pub(super) fn kinds() -> Vec<ResourceRef> {
     [
         ResourceRef::of::<Deployment>(),
         ResourceRef::of::<StatefulSet>(),
@@ -196,13 +196,6 @@ pub struct ReplacedService {
     pub workload: NodeWorkload,
     /// It stops for a short time.
     pub stops: bool,
-}
-
-/// The request of a plan, and its writes.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct ReservationApply {
-    /// The writes the plan returned.
-    pub writes: Vec<ClusterWrite>,
 }
 
 /// A service as it was read.
@@ -948,49 +941,4 @@ fn node_write(
         super::maintenance::node_target(name),
         Write::patch(node.metadata.uid.as_deref(), operations),
     ))
-}
-
-/// Why `write` is not one a reservation of the node `name` makes.
-fn out_of_scope(name: &str, write: &ClusterWrite) -> Option<&'static str> {
-    let target = &write.target;
-    if builds::is_settings(write) {
-        return None;
-    }
-    if !matches!(write.write, Write::Patch { .. }) {
-        return Some("a reservation only patches");
-    }
-    let made = (target.resource.is("", "nodes") && target.name == name)
-        || kinds()
-            .iter()
-            .any(|kind| target.resource.is(&kind.group, &kind.resource));
-    (!made).then_some("a reservation writes the node and services")
-}
-
-/// Sends the writes of a plan in order. When one fails, the ones before it stay: tolerations come
-/// before the taint and change nothing without it, and builds are sent only to a node that is
-/// ready for them.
-#[utoipa::path(post, path = "/api/v1/cluster/nodes/{node}/reservation/apply", tag = "cluster",
-    operation_id = "applyNodeReservation", request_body = ReservationApply,
-    params(("node" = String, Path, description = "The node's name")),
-    responses((status = 204, description = "The writes were made."),
-              Problems<400>,
-              Problems<403>,
-              Problems<409>))]
-pub(crate) async fn apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Path(name): Path<String>,
-    Json(apply): Json<ReservationApply>,
-) -> Result<axum::http::StatusCode, ApiError> {
-    writes::in_scope(&apply.writes, |w| out_of_scope(&name, w))?;
-    if apply.writes.iter().any(builds::is_settings) {
-        require_admin(
-            cluster.as_ref(),
-            "a node for builds",
-            "it changes Zeabur Builder.",
-        )
-        .await?;
-    }
-    writes::apply(&state, &cluster, apply.writes).await?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
 }

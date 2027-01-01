@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import { aiRemovalPlanQuery, refreshAiBuilder, type AiPlan } from "@/api/ai-builder"
-import * as zeabur from "@/api/zeabur"
+import { applySetting } from "@/api/queries"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { GroupRow } from "@/components/group"
 import { useProjectTitle } from "@/components/members/access"
@@ -20,7 +20,7 @@ export function RemoveAiBuilder({
   const t = useT()
   const plan = useQuery(aiRemovalPlanQuery)
   const apply = useMutation({
-    mutationFn: async ({ writes }: AiPlan) => await zeabur.applyAiBuilder({ writes }),
+    mutationFn: (planned: AiPlan) => applySetting({ type: "aiBuilder" }, planned),
     onSuccess: onClose,
     onError: () => void plan.refetch(),
     onSettled: refreshAiBuilder,

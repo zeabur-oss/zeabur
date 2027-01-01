@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import type { AiBuilderApply, AiBuilderSettings } from "../../src/api/zeabur.ts"
+import type { ClusterSettingApply, AiBuilderSettings } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
 import { refusePath } from "./refuse"
 
@@ -78,12 +78,13 @@ test.describe("opened from a service's source", () => {
 })
 
 test("a save that stops says what was written, and saving again finishes it", async ({ page }) => {
-  const path = "**/api/v1/cluster/ai-builder/apply"
+  const path = "**/api/v1/cluster/settings/apply"
   await page.route(path, async (route) => {
-    const { writes } = route.request().postDataJSON() as AiBuilderApply
+    const { setting, writes } = route.request().postDataJSON() as ClusterSettingApply
+    expect(setting).toEqual({ type: "aiBuilder" })
     expect(JSON.stringify(writes)).not.toContain(KEY)
     const [first, second] = writes
-    const applied = await route.fetch({ postData: { writes: [first] } })
+    const applied = await route.fetch({ postData: { setting, writes: [first] } })
     expect(applied.ok()).toBe(true)
     await route.fulfill({
       status: 403,

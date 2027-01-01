@@ -9,9 +9,9 @@
 //! Zeabur on a person's computer has no pod for the policy to admit, so it plans nothing.
 
 use axum::extract::State;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::isolation::{STORE_FENCES, StoreFence, store_policy};
+use zeabur_core::isolation::{STORE_FENCES, store_policy};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ResourceRef;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
@@ -28,15 +28,8 @@ pub struct StoreFencePlan {
     pub writes: Vec<ClusterWrite>,
 }
 
-/// The writes a plan returned.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct StoreFenceApply {
-    /// The writes.
-    pub writes: Vec<ClusterWrite>,
-}
-
-/// The fence `name` and its write, for Zeabur in `state`'s namespace.
-fn planned(state: &AppState, name: &str) -> Result<(StoreFence, ClusterWrite), ApiError> {
+/// The write of the fence `name`, for Zeabur in `state`'s namespace.
+pub(super) fn planned(state: &AppState, name: &str) -> Result<ClusterWrite, ApiError> {
     let fence = STORE_FENCES
         .into_iter()
         .find(|fence| fence.policy == name)
@@ -56,7 +49,7 @@ fn planned(state: &AppState, name: &str) -> Result<(StoreFence, ClusterWrite), A
     let body = serde_json::to_value(store_policy(&fence, namespace))
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
     let target = ResourceRef::of::<NetworkPolicy>().target(fence.namespace, fence.policy);
-    Ok((fence, ClusterWrite::create(target, body)))
+    Ok(ClusterWrite::create(target, body))
 }
 
 /// Works out the policy that admits to a store only its own components and Zeabur, for a person
@@ -72,38 +65,7 @@ pub(crate) async fn plan(
     Person(cluster): Person,
     Path(name): Path<String>,
 ) -> Result<Json<StoreFencePlan>, ApiError> {
-    let (_, write) = planned(&state, &name)?;
-    let mut writes = vec![write];
+    let mut writes = vec![planned(&state, &name)?];
     writes::review(cluster.as_ref(), &mut writes).await?;
     Ok(Json(StoreFencePlan { writes }))
-}
-
-/// Creates the policy a plan returned, as you.
-#[utoipa::path(post, path = "/api/v1/cluster/store-fences/{name}/apply", tag = "cluster",
-    operation_id = "applyStoreFence", request_body = StoreFenceApply,
-    params(("name" = String, Path, description = "The policy's name")),
-    responses((status = 204, description = "Created"),
-              Problems<400>,
-              Problems<403>,
-              Problems<404>,
-              Problems<409>))]
-pub(crate) async fn apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Path(name): Path<String>,
-    Json(apply): Json<StoreFenceApply>,
-) -> Result<axum::http::StatusCode, ApiError> {
-    let (fence, expected) = planned(&state, &name)?;
-    writes::in_scope(&apply.writes, |write| {
-        let target = &write.target;
-        if !target.resource.is("networking.k8s.io", "networkpolicies")
-            || target.namespace != fence.namespace
-            || target.name != fence.policy
-        {
-            return Some("the write targets another object");
-        }
-        (write.write != expected.write).then_some("the policy is not the one Zeabur plans")
-    })?;
-    writes::apply(&state, &cluster, apply.writes).await?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
 }

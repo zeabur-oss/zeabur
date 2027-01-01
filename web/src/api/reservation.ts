@@ -3,7 +3,7 @@
 import { queryOptions } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { refresh, reviewOnce } from "@/api/queries"
+import { applySetting, refresh, reviewOnce } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 
 export const reservationQuery = (node: string) =>
@@ -20,13 +20,13 @@ export const reservationPlanQuery = (node: string, request: Schemas.ReservationR
     ...reviewOnce,
   })
 
-export async function applyReservation(node: string, { writes }: Schemas.ReservationPlan) {
-  await zeabur.applyNodeReservation(node, { writes })
+export async function applyReservation(node: string, plan: Schemas.ReservationPlan) {
+  await applySetting({ type: "nodeReservation", node }, plan)
   void refresh(reservationQuery(node))
 }
 
 /** A change names its labels, so the form is what the person reviews. */
 export async function changeLabels(node: string, change: Schemas.NodeLabelsRequest) {
-  const { writes } = await zeabur.planNodeLabels(node, change)
-  if (writes.length > 0) await zeabur.applyNodeLabels(node, { writes })
+  const plan = await zeabur.planNodeLabels(node, change)
+  if (plan.writes.length > 0) await applySetting({ type: "nodeLabels", node }, plan)
 }

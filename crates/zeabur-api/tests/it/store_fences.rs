@@ -2,7 +2,7 @@
 //! in-memory cluster.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::Settings;
@@ -10,16 +10,16 @@ mod tests {
     use zeabur_kube::{DynamicObject, Identity};
 
     use crate::common::send;
-    use crate::support::TestApi;
+    use crate::support::{TestApi, apply_setting};
 
     const PLAN: &str = "/api/v1/cluster/store-fences/zeabur-metrics-store/plan";
-    const APPLY: &str = "/api/v1/cluster/store-fences/zeabur-metrics-store/apply";
+    const NAME: &str = "zeabur-metrics-store";
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
     }
 
-    fn cluster() -> MemoryCluster {
+    pub(crate) fn cluster() -> MemoryCluster {
         MemoryCluster::new(State {
             identity: Identity {
                 username: "alice".to_owned(),
@@ -37,7 +37,7 @@ mod tests {
         })
     }
 
-    fn in_cluster() -> Settings {
+    pub(crate) fn in_cluster() -> Settings {
         Settings {
             namespace: Some("zeabur".to_owned()),
             ..Settings::default()
@@ -90,12 +90,18 @@ mod tests {
         // Only the policy Zeabur plans is created.
         let mut changed = plan.clone();
         changed["writes"][0]["write"]["body"]["spec"]["ingress"] = json!([{}]);
-        let (status, problem) = send(&router, "POST", APPLY, Some(&changed)).await;
+        let (status, problem) = apply_setting(
+            &router,
+            json!({"type": "storeFence", "name": NAME}),
+            &changed,
+        )
+        .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
 
-        let (status, body) = send(&router, "POST", APPLY, Some(&plan)).await;
-        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let (status, body) =
+            apply_setting(&router, json!({"type": "storeFence", "name": NAME}), &plan).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         assert_eq!(writes.len(), 1);
         assert_eq!(writes[0].target.name, "zeabur-metrics-store");

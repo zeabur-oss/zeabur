@@ -49,14 +49,16 @@ const answers = (page: Page, project: string) =>
         })
         return { status: response.status, body: (await response.json()) as { writes?: unknown } }
       }
-      const carriedOut = async (path: string, as: "change" | "request", asked: unknown) => {
-        const plan = await post(`${path}/plan`, asked)
+      const carriedOut = async (path: string, asked: unknown, apply: string, reviewed: object) => {
+        const plan = await post(path, asked)
         if (plan.status !== 200) return plan.status
-        return (await post(`${path}/apply`, { [as]: asked, writes: plan.body.writes })).status
+        return (await post(apply, { ...reviewed, writes: plan.body.writes })).status
       }
       const nodes = (await (await fetch("/api/v1/cluster/nodes")).json()) as {
         items: { name: string }[]
       }
+      const invitation = { op: "invite", username: "e2e-uninvited", admin: true }
+      const node = nodes.items[0]?.name ?? ""
       return {
         "reveal a secret": (await post(`projects/${project}/secrets/talker-secret/reveal`)).status,
         "scale a service": (
@@ -66,15 +68,14 @@ const answers = (page: Page, project: string) =>
             ],
           })
         ).status,
-        "invite an admin": await carriedOut("members", "change", {
-          op: "invite",
-          username: "e2e-uninvited",
-          admin: true,
+        "invite an admin": await carriedOut("members/plan", invitation, "members/apply", {
+          change: invitation,
         }),
         "stop a node": await carriedOut(
-          `cluster/nodes/${encodeURIComponent(nodes.items[0]?.name ?? "")}/maintenance`,
-          "request",
+          `cluster/nodes/${encodeURIComponent(node)}/maintenance/plan`,
           { action: "cordon" },
+          "cluster/settings/apply",
+          { setting: { type: "nodeMaintenance", node, action: "cordon" } },
         ),
       }
     },
