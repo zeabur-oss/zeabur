@@ -4318,10 +4318,11 @@ export const zhTW: Messages = {
   "add.method.dockerfile": "Dockerfile",
   "add.method.auto": "自動偵測",
   "add.method.agent": "用 AI 寫 Dockerfile",
-  "add.methodHint.auto": "有 Dockerfile 就用它建置，沒有就由 Railpack 判斷語言並建置。",
+  "add.methodHint.auto":
+    "有 Dockerfile 就用它建置。沒有的話，Railpack 會判斷語言，建置應用程式或靜態網站。",
   "add.methodHint.found": "找到 Dockerfile，會用它建置。",
   "add.methodHint.railpack":
-    "自動判斷語言，不需要 Dockerfile。儲存庫裡有 Dockerfile 時，改選 Dockerfile。",
+    "自動判斷語言，應用程式和靜態網站都能建置，不需要 Dockerfile。儲存庫裡有 Dockerfile 時，改選 Dockerfile。",
   "add.methodHint.dockerfile": "用根目錄裡的 Dockerfile 建置。其他檔案可在「更多設定」指定。",
   "add.methodHint.agent": "AI 會讀取儲存庫的程式碼，寫出 Dockerfile，之後的建置沿用同一份。",
   "add.dockerfilePortHint": "應用程式監聽的連接埠。留空表示不接受連線，例如背景服務。",
@@ -4379,6 +4380,9 @@ export const zhTW: Messages = {
   "add.field.dockerfile": "Dockerfile",
   "add.dockerfileHint": "從根目錄算起的路徑。留空表示 Dockerfile。",
   "add.problem.dockerfile": "儲存庫裡的檔案，例如 docker/Dockerfile.prod。",
+  "add.field.outputDir": "輸出資料夾",
+  "add.outputDirHint": "靜態網站建置完成後，網頁檔案所在的資料夾，從根目錄算起。留空會自動尋找。",
+  "add.problem.outputDir": "根目錄裡的資料夾，例如 dist。",
   "add.buildVariables": "建置變數",
   "add.buildVariablesHint":
     "一行一個 KEY=value，只有建置時讀得到，例如套件庫的權杖。以機密變數傳入，不會留在映像檔裡。",
@@ -4421,7 +4425,7 @@ export const zhTW: Messages = {
   "upload.problem.archiveBomb": "壓縮檔解壓縮後超過 1 GiB。",
   "upload.directoryHint": "上傳內容中要建置的資料夾。留空表示整份上傳內容。",
   "upload.methodHint.railpack":
-    "自動判斷語言，不需要 Dockerfile。資料夾裡有 Dockerfile 時，改選 Dockerfile。",
+    "自動判斷語言，應用程式和靜態網站都能建置，不需要 Dockerfile。資料夾裡有 Dockerfile 時，改選 Dockerfile。",
   "upload.methodHint.dockerfile":
     "用資料夾最上層的 Dockerfile 建置。其他檔案可在「更多設定」指定。",
   "upload.methodHint.agent": "AI 會讀取資料夾裡的程式碼，寫出 Dockerfile，之後的建置沿用同一份。",
@@ -5889,6 +5893,7 @@ export const zhTW: Messages = {
   "buildOptions.title": "建置選項",
   "buildOptions.directory": (path) => `目錄 ${path}`,
   "buildOptions.dockerfile": (path) => `Dockerfile ${path}`,
+  "buildOptions.outputDir": "已指定輸出資料夾",
   "buildOptions.variables": (n) => `${n} 個建置變數`,
   "part.variables": "環境變數",
   "part.networking": "網路",

@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 import { Fragment, useState } from "react"
 
 import { creatableQuery } from "@/api/queries/objects"
+import * as zeabur from "@/api/zeabur"
+import { OutputDirField } from "@/components/add/built-service"
 import { FormField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
@@ -10,7 +12,16 @@ import { ReadOnlySettings, SettingButton, SettingRow, useReadOnly } from "@/comp
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { buildChoices, reasonKey, sourceContainer, type Build } from "@/model/builds"
-import { buildOptionsChange, buildOptionsOf, pathProblem } from "@/model/git-service"
+import {
+  buildOptionsChange,
+  buildOptionsOf,
+  methodOf,
+  otherVariables,
+  outputDirIn,
+  outputDirProblem,
+  outputDirSecret,
+  pathProblem,
+} from "@/model/git-service"
 import { imageOptions, envVariables, rightsOf } from "@/model/image-service"
 import type { Service } from "@/model/service"
 import { BuildSource } from "@/routes/service/build-source"
@@ -139,10 +150,12 @@ function BuildOptionsRow({
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const variables = otherVariables(build).length
   const facts = [
     t("buildOptions.directory", buildOptionsOf(build).directory || "/"),
     build.dockerfile && t("buildOptions.dockerfile", build.dockerfile),
-    build.env.length > 0 && t("buildOptions.variables", build.env.length),
+    variables < build.env.length && t("buildOptions.outputDir"),
+    variables > 0 && t("buildOptions.variables", variables),
   ].filter(Boolean) as string[]
   return (
     <SettingRow
@@ -175,6 +188,28 @@ function BuildOptionsRow({
   )
 }
 
+/** The output folder of a Railpack build. `value` is missing until its Secret is read, and stays so
+ * when the person may not read it. Only the folder is kept, never the Secret's other values. */
+function useOutputDir(project: string, build: Build) {
+  const at = outputDirSecret(build)
+  const read = useQuery({
+    queryKey: ["project", project, "outputDir", at],
+    queryFn: async () => {
+      if (!at) return ""
+      const { values } = await zeabur.revealSecret(project, at.secret, { cache: "no-store" })
+      return values[at.key]?.value ?? ""
+    },
+    enabled: !!at,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+  return {
+    value: at ? read.data : (build.outputDir ?? ""),
+    shown: methodOf(build) === "railpack" && !read.isError,
+  }
+}
+
 function BuildOptionsDrawer({
   project,
   build,
@@ -190,12 +225,23 @@ function BuildOptionsDrawer({
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
   const parsed = envVariables(added)
+  const saved = useOutputDir(project, build)
+  const [typedDir, setTypedDir] = useState<string>()
+  const outputDir = typedDir ?? outputDirIn(parsed.variables) ?? saved.value ?? ""
   const problems = {
     directory: pathProblem(options.directory),
     dockerfile: pathProblem(options.dockerfile),
+    outputDir: saved.shown ? outputDirProblem(outputDir) : undefined,
     env: parsed.bad.length > 0,
   }
-  const change = buildOptionsChange(build, { ...options, set: parsed.variables })
+  const change = buildOptionsChange(build, {
+    ...options,
+    set: parsed.variables,
+    outputDir:
+      typedDir === undefined || saved.value === undefined
+        ? undefined
+        : { was: saved.value, now: typedDir },
+  })
   const review = () => {
     setTried(true)
     if (Object.values(problems).some(Boolean) || !change) return
@@ -232,8 +278,16 @@ function BuildOptionsDrawer({
         {build.builder === "dockerfile" || build.dockerfile
           ? path("dockerfile", "Dockerfile")
           : null}
+        {saved.shown ? (
+          <OutputDirField
+            value={outputDir}
+            onChange={setTypedDir}
+            errors={shown(problems.outputDir, t("add.problem.outputDir"))}
+            disabled={saved.value === undefined}
+          />
+        ) : null}
         <BuildVariables
-          build={build}
+          variables={saved.shown ? otherVariables(build) : build.env}
           removed={options.removed}
           onRemoved={(removed) => setOptions((o) => ({ ...o, removed }))}
         />
@@ -264,11 +318,11 @@ function BuildOptionsDrawer({
 }
 
 function BuildVariables({
-  build,
+  variables,
   removed,
   onRemoved,
 }: {
-  build: Build
+  variables: Build["env"]
   removed: readonly string[]
   onRemoved: (removed: string[]) => void
 }) {
@@ -278,11 +332,11 @@ function BuildVariables({
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{t("add.buildVariables")}</h3>
-      {build.env.length === 0 ? (
+      {variables.length === 0 ? (
         <p className="type-meta text-muted-foreground">{t("buildOptions.none")}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-v2-border rounded-lg border border-v2-border">
-          {build.env.map(({ name, secretName }) => (
+          {variables.map(({ name, secretName }) => (
             <li key={name} className="flex min-w-0 items-center gap-3 px-3 py-2">
               <div className="flex min-w-0 flex-1 flex-col">
                 <span

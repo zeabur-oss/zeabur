@@ -4311,10 +4311,11 @@ export const zhCN: Messages = {
   "add.method.dockerfile": "Dockerfile",
   "add.method.auto": "自动检测",
   "add.method.agent": "用 AI 写 Dockerfile",
-  "add.methodHint.auto": "有 Dockerfile 就用它构建，没有就由 Railpack 判断语言并构建。",
+  "add.methodHint.auto":
+    "有 Dockerfile 就用它构建。没有的话，Railpack 会识别语言，构建应用或静态网站。",
   "add.methodHint.found": "找到 Dockerfile，会用它构建。",
   "add.methodHint.railpack":
-    "自动识别语言，不需要 Dockerfile。仓库里有 Dockerfile 时，改选 Dockerfile。",
+    "自动识别语言，应用和静态网站都能构建，不需要 Dockerfile。仓库里有 Dockerfile 时，改选 Dockerfile。",
   "add.methodHint.dockerfile": "用根目录里的 Dockerfile 构建。其他文件可在“更多设置”指定。",
   "add.methodHint.agent": "AI 会读取仓库的代码，写出 Dockerfile，之后的构建沿用同一份。",
   "add.dockerfilePortHint": "应用程序监听的端口。留空表示不接受连接，例如后台服务。",
@@ -4371,6 +4372,9 @@ export const zhCN: Messages = {
   "add.field.dockerfile": "Dockerfile",
   "add.dockerfileHint": "从根目录算起的路径。留空表示 Dockerfile。",
   "add.problem.dockerfile": "仓库里的文件，例如 docker/Dockerfile.prod。",
+  "add.field.outputDir": "输出文件夹",
+  "add.outputDirHint": "静态网站构建完成后，网页文件所在的文件夹，从根目录算起。留空会自动查找。",
+  "add.problem.outputDir": "根目录里的文件夹，例如 dist。",
   "add.buildVariables": "构建变量",
   "add.buildVariablesHint":
     "每行一个 KEY=value，只有构建时读得到，例如包仓库的令牌。以机密变量传入，不会留在镜像里。",
@@ -4412,7 +4416,7 @@ export const zhCN: Messages = {
   "upload.problem.archiveBomb": "压缩包解压后超过 1 GiB。",
   "upload.directoryHint": "上传内容中要构建的文件夹。留空表示整份上传内容。",
   "upload.methodHint.railpack":
-    "自动识别语言，不需要 Dockerfile。文件夹里有 Dockerfile 时，改选 Dockerfile。",
+    "自动识别语言，应用和静态网站都能构建，不需要 Dockerfile。文件夹里有 Dockerfile 时，改选 Dockerfile。",
   "upload.methodHint.dockerfile": "用文件夹最上层的 Dockerfile 构建。其他文件可在“更多设置”指定。",
   "upload.methodHint.agent": "AI 会读取文件夹里的代码，写出 Dockerfile，之后的构建沿用同一份。",
   "upload.problem.directory": "上传内容里的文件夹，例如 apps/web。",
@@ -5874,6 +5878,7 @@ export const zhCN: Messages = {
   "buildOptions.title": "构建选项",
   "buildOptions.directory": (path) => `目录 ${path}`,
   "buildOptions.dockerfile": (path) => `Dockerfile ${path}`,
+  "buildOptions.outputDir": "已指定输出文件夹",
   "buildOptions.variables": (n) => `${n} 个构建变量`,
   "part.variables": "变量",
   "part.networking": "网络",

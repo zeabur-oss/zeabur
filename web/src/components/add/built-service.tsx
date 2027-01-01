@@ -19,6 +19,8 @@ import {
   buildProfile,
   defaultPort,
   derivedMethod,
+  outputDirIn,
+  withOutputDir,
   type BuildMethod,
   type BuiltService,
   type GitService,
@@ -88,6 +90,7 @@ export function resolveBuilt<F extends BuiltForm>(
   const publicUrl = options.publicUrl && options.port && publish
   const host = choices.hosted ? form.host : suggestedHost(name, context.project, context.suffix)
   const security = choices.securitySet ? form.security : buildProfile(method, found.dockerfile)
+  const { variables: typed } = context.buildEnv
   const resolved: F = {
     ...form,
     method,
@@ -97,7 +100,11 @@ export function resolveBuilt<F extends BuiltForm>(
     host,
     variables: context.env.variables,
     dockerfile: method === "dockerfile" ? form.dockerfile : "",
-    buildVariables: context.buildEnv.variables,
+    buildVariables:
+      method === "railpack" && form.outputDir !== undefined
+        ? withOutputDir(typed, form.outputDir)
+        : typed,
+    outputDir: form.outputDir ?? outputDirIn(typed),
     security,
   }
   return {
@@ -201,6 +208,7 @@ export interface BuiltProblems {
   host: "empty" | "invalid" | undefined
   directory: unknown
   dockerfile: unknown
+  outputDir: unknown
   env: boolean
   buildEnv: boolean
   start: boolean
@@ -315,8 +323,9 @@ export function BuiltMore({
   refused = false,
 }: FieldsProps & { source: "git" | "upload"; access?: ReactNode; refused?: boolean }) {
   const t = useT()
-  const { port, directory, dockerfile, env, buildEnv, start } = problems
-  const inside = !!directory || !!dockerfile || env || buildEnv || start || refused
+  const { port, directory, dockerfile, outputDir, env, buildEnv, start } = problems
+  const paths = [directory, dockerfile, outputDir].some(Boolean)
+  const inside = paths || env || buildEnv || start || refused
   return (
     <FoldedFields refused={check.tried && (inside || (!!port && !built.portUnknown))}>
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -335,7 +344,11 @@ export function BuiltMore({
       <MoreFields
         project={built.project}
         source={source}
-        form={{ ...built.form, method: built.method }}
+        form={{
+          ...built.form,
+          method: built.method,
+          outputDir: built.resolved.outputDir ?? "",
+        }}
         set={built.set}
         onDockerfile={built.typeDockerfile}
         security={built.security}
@@ -353,7 +366,7 @@ export function BuiltMore({
   )
 }
 
-type BuildFields = Pick<GitService, "directory" | "dockerfile" | "method">
+type BuildFields = Pick<GitService, "directory" | "dockerfile" | "outputDir" | "method">
 
 /** The fields behind "More settings": where and how to build, variables and security. */
 function MoreFields({
@@ -384,7 +397,7 @@ function MoreFields({
   onEnv: (env: string) => void
   buildEnv: string
   onBuildEnv: (env: string) => void
-  problems: Pick<BuiltProblems, "directory" | "dockerfile" | "env" | "buildEnv">
+  problems: Pick<BuiltProblems, "directory" | "dockerfile" | "outputDir" | "env" | "buildEnv">
   bad: { env: number[]; buildEnv: number[] }
   shown: (problem: unknown, text: () => string) => string[]
 }) {
@@ -398,7 +411,15 @@ function MoreFields({
         onDockerfile={onDockerfile}
         problems={problems}
         shown={shown}
-      />
+      >
+        {form.method === "railpack" ? (
+          <OutputDirField
+            value={form.outputDir ?? ""}
+            onChange={(outputDir) => set({ outputDir })}
+            errors={shown(problems.outputDir, () => t("add.problem.outputDir"))}
+          />
+        ) : null}
+      </PathFields>
       <FormField
         label={t("add.variables")}
         hint={t("add.variablesHint")}
@@ -492,6 +513,35 @@ export function BuiltPublic({ built, problems, check }: FieldsProps) {
   )
 }
 
+/** The folder Railpack serves as a static website. */
+export function OutputDirField({
+  value,
+  onChange,
+  errors,
+  disabled,
+}: {
+  value: string
+  onChange: (outputDir: string) => void
+  errors: string[]
+  disabled?: boolean
+}) {
+  const t = useT()
+  return (
+    <FormField label={t("add.field.outputDir")} hint={t("add.outputDirHint")} errors={errors}>
+      <Input
+        size="sm"
+        mono
+        value={value}
+        placeholder="dist"
+        autoComplete="off"
+        spellCheck={false}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </FormField>
+  )
+}
+
 /** The folder to build and, for a Dockerfile build, where its Dockerfile is. */
 export function PathFields({
   source = "git",
@@ -500,6 +550,7 @@ export function PathFields({
   onDockerfile,
   problems,
   shown,
+  children,
 }: {
   /** What the directory is inside: the repository or the uploaded folder. */
   source?: "git" | "upload"
@@ -508,6 +559,7 @@ export function PathFields({
   onDockerfile: (dockerfile: string) => void
   problems: Pick<BuiltProblems, "directory" | "dockerfile">
   shown: (problem: unknown, text: () => string) => string[]
+  children?: ReactNode
 }) {
   const t = useT()
   return (
@@ -548,6 +600,7 @@ export function PathFields({
           />
         </FormField>
       ) : null}
+      {children}
     </div>
   )
 }
