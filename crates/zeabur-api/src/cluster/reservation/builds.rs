@@ -197,7 +197,7 @@ pub(super) async fn settings_write(
 /// Whether `write` is one that [`settings_write`] makes.
 pub(super) fn is_settings(write: &ClusterWrite) -> bool {
     let target = &write.target;
-    target.is("helm.cattle.io", "helmchartconfigs")
+    target.resource.is("helm.cattle.io", "helmchartconfigs")
         && target.namespace == CHART_NAMESPACE
         && target.name == RELEASE
         && matches!(

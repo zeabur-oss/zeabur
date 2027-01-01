@@ -4,6 +4,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::kernel::object::api_group;
 use crate::provenance::Provenance;
 use crate::readiness::{Condition, Readiness};
 use crate::source::ObjectReference;
@@ -185,6 +186,20 @@ impl WorkloadKind {
             Self::Job => "job",
             Self::StatefulSet => "statefulset",
         }
+    }
+
+    /// The kind `kind` of `group`; `None` for one Zeabur does not project.
+    #[must_use]
+    pub fn of(group: &str, kind: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|k| k.as_str() == kind && api_group(k.api_version()) == group)
+    }
+
+    /// The kind of `owner`, at any version.
+    #[must_use]
+    pub fn of_owner(owner: &OwnerReference) -> Option<Self> {
+        Self::of(api_group(&owner.api_version), &owner.kind)
     }
 
     /// The kind named `text` in any case (`deployment`, `Deployment`, `DEPLOYMENT`).

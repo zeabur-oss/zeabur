@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
-use zeabur_model::id::ObjectKey;
+use zeabur_model::kernel::object::{ObjectTarget, api_group};
 use zeabur_model::{
     GapRule, ImagePolicy, PodSecurityLevel, ProjectIcon, StartCommand, TaskConcurrency,
     TransportProtocol, UpdateWindow, WorkloadRef,
@@ -1685,23 +1685,25 @@ pub struct Target {
 }
 
 impl Target {
-    pub(crate) fn object_key<'a>(&'a self, project: &'a str) -> ObjectKey<'a> {
+    /// The object as a request to `project` addresses it.
+    #[must_use]
+    pub fn in_project(&self, project: &str) -> ObjectTarget {
         let namespace = if self.namespaced() { project } else { "" };
-        ObjectKey::new(&self.api_version, &self.plural, namespace, &self.name)
+        zeabur_model::kernel::object::ResourceRef::at(&self.api_version, &self.plural, &self.kind)
+            .target(namespace, &self.name)
     }
 
     /// The resource the object is of.
     #[must_use]
     pub fn resource(&self) -> ResourceRef {
-        let (group, version) = self
-            .api_version
-            .rsplit_once('/')
-            .unwrap_or(("", &self.api_version));
-        ResourceRef {
-            group: group.to_owned(),
-            version: version.to_owned(),
-            resource: self.plural.clone(),
-        }
+        self.in_project("").resource.into()
+    }
+
+    /// Whether `other` is the same object of the project, at any version.
+    pub(crate) fn is_object(&self, other: &Self) -> bool {
+        self.plural == other.plural
+            && self.name == other.name
+            && api_group(&self.api_version) == api_group(&other.api_version)
     }
 
     /// The object `name` of the k8s-openapi type `K`.
@@ -1726,6 +1728,17 @@ impl Target {
     #[must_use]
     pub fn namespaced(&self) -> bool {
         !(self.api_version == "v1" && self.plural == "namespaces")
+    }
+}
+
+impl From<ObjectTarget> for Target {
+    fn from(target: ObjectTarget) -> Self {
+        Self {
+            api_version: target.resource.api_version(),
+            kind: target.resource.kind,
+            plural: target.resource.resource,
+            name: target.name,
+        }
     }
 }
 

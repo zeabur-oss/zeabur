@@ -20,7 +20,7 @@ use zeabur_identity_api::invitation::{Invitation, InvitationSpec};
 use zeabur_identity_api::user::{AccountType, User, UserSpec};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::{Cluster, ObjectTarget, Preconditions, WriteBody, WriteRequest};
+use zeabur_kube::{Cluster, Preconditions, WriteBody, WriteRequest};
 use zeabur_plan::json::{add, test};
 
 use super::directory::{IdentityKind, Named, Read, read, read_error, request};
@@ -82,10 +82,6 @@ pub(crate) fn refuse(detail: &str, fix: &str, key: &str) -> ApiError {
     ApiError::from(problem)
 }
 
-pub(crate) fn target(kind: IdentityKind, namespace: &str, name: &str) -> ObjectTarget {
-    kind.resource().target(namespace, name)
-}
-
 async fn send(
     cluster: &dyn Cluster,
     kind: IdentityKind,
@@ -103,7 +99,7 @@ async fn send(
         | WriteBody::EphemeralContainers(_) => "patch",
     };
     let write = WriteRequest {
-        target: target(kind, namespace, name),
+        target: kind.resource().target(namespace, name),
         body,
         dry_run: false,
     };

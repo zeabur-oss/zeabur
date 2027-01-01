@@ -9,12 +9,11 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::cluster::ai_builder::{AiBuilderRequest, LABEL};
-    use zeabur_api::writes::WriteTarget;
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Secret;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::recording::Recording;
-    use zeabur_kube::{ResourceRef, ServedResource};
+    use zeabur_kube::{ObjectTarget, ResourceRef, ServedResource};
 
     use crate::common::{app, send};
 
@@ -196,7 +195,7 @@ mod tests {
         );
         assert!(
             cluster
-                .inspect(|s| s.writes.iter().all(|w| w.target.kind != "Secret"))
+                .inspect(|s| s.writes.iter().all(|w| w.target.resource.kind != "Secret"))
                 .unwrap()
         );
     }
@@ -427,11 +426,10 @@ mod tests {
                 let builder = get(&api, PATH).await.get("agent").cloned();
                 let (_, planned) = plan(&api, &body).await;
                 let target = |i: usize| planned.pointer(&format!("/writes/{i}/target")).unwrap();
-                let refused: WriteTarget = serde_json::from_value(target(stop).clone()).unwrap();
+                let refused: ObjectTarget = serde_json::from_value(target(stop).clone()).unwrap();
                 cluster.update(|s| {
                     let refusal = Status::new(403, "Forbidden", format!("no {}", body["key"]));
-                    s.target_admission_refusals
-                        .insert(refused.object(), refusal);
+                    s.target_admission_refusals.insert(refused, refusal);
                 });
                 let (status, problem) = apply(&api, &planned).await;
                 assert_eq!(status, StatusCode::FORBIDDEN);
@@ -851,7 +849,13 @@ mod tests {
         assert_eq!(planned.get("projects").unwrap(), &json!([]));
         assert_eq!(get(api, PATH).await.pointer("/agent/model").unwrap(), "b");
         cluster
-            .inspect(|s| assert!(s.writes.iter().all(|w| w.target.kind == "ClusterBuilder")))
+            .inspect(|s| {
+                assert!(
+                    s.writes
+                        .iter()
+                        .all(|w| w.target.resource.kind == "ClusterBuilder")
+                );
+            })
             .unwrap();
     }
 

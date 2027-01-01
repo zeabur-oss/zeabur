@@ -1,0 +1,15 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nightly-1
+  namespace: demo
+  uid: j-nightly
+  resourceVersion: "50"
+  ownerReferences:
+    - {apiVersion: example.com/v1, kind: CronJob, name: nightly, uid: c-nightly, controller: true}
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - {name: app, image: "example/app:1"}

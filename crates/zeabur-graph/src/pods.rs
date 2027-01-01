@@ -11,14 +11,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use k8s_openapi::api::apps::v1::{Deployment, ReplicaSet};
+use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{ContainerState, ContainerStateTerminated, ContainerStatus, Pod};
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::{
     ContainerStatusSummary, ContainerTermination, ContainerWaiting, Health, ObjectReference,
     PodCause, PodSummary, WorkloadKind,
 };
 
+use crate::ownership::{OwnerGraph, controller_of};
 use crate::snapshot::{Snapshot, name_of};
 use crate::workload::Workload;
 
@@ -40,7 +44,7 @@ pub fn replaced_pods(snapshot: &Snapshot) -> BTreeSet<&str> {
         .replica_sets
         .iter()
         .filter_map(|rs| {
-            let owner = controller(rs).filter(|o| o.kind == "Deployment")?;
+            let owner = controller_of(rs).filter(|o| owned_by::<Deployment>(o))?;
             let current = deployments.get(owner.uid.as_str())?;
             (revision(rs)? != *current).then_some(rs.uid.as_deref()?)
         })
@@ -49,8 +53,8 @@ pub fn replaced_pods(snapshot: &Snapshot) -> BTreeSet<&str> {
         .pods
         .iter()
         .filter_map(|pod| {
-            let owner = controller(&pod.metadata)?;
-            (owner.kind == "ReplicaSet" && replaced.contains(owner.uid.as_str()))
+            let owner = controller_of(&pod.metadata)?;
+            (owned_by::<ReplicaSet>(owner) && replaced.contains(owner.uid.as_str()))
                 .then_some(pod.metadata.name.as_deref()?)
         })
         .collect()
@@ -90,8 +94,8 @@ impl<'a> WorkloadPods<'a> {
                 Chain::Workload(kind, uid) => Some((kind, uid)),
                 Chain::Other | Chain::Unread => None,
             };
-            let job = controller(&pod.metadata)
-                .filter(|owner| owner.kind == "Job")
+            let job = controller_of(&pod.metadata)
+                .filter(|owner| owned_by::<Job>(owner))
                 .map(|owner| (WorkloadKind::Job, owner.uid.as_str()))
                 .filter(|job| holder != Some(*job));
             for workload in holder.into_iter().chain(job) {
@@ -111,14 +115,6 @@ impl<'a> WorkloadPods<'a> {
             .and_then(|uid| self.0.get(&(workload.kind(), uid)))
             .map_or(&[], Vec::as_slice)
     }
-}
-
-/// The controller `ownerReference` of `meta`.
-pub(crate) fn controller(meta: &ObjectMeta) -> Option<&OwnerReference> {
-    meta.owner_references
-        .iter()
-        .flatten()
-        .find(|owner| owner.controller == Some(true))
 }
 
 /// Where the controller `ownerReference` chain of a pod leads ([`Controllers::chain`]).
@@ -152,29 +148,30 @@ impl<'a> Controllers<'a> {
 
     /// Where the controller chain of the pod of `meta` leads.
     pub(crate) fn chain(&self, meta: &'a ObjectMeta) -> Chain<'a> {
-        let Some(owner) = controller(meta) else {
+        let Some(owner) = controller_of(meta) else {
             return Chain::Other;
         };
         let uid = owner.uid.as_str();
-        match owner.kind.as_str() {
-            "ReplicaSet" => {
-                let Some(set) = self.replica_sets.get(uid) else {
-                    return Chain::Unread;
-                };
-                controller(set)
-                    .filter(|o| o.kind == "Deployment")
-                    .map_or(Chain::Other, |deployment| {
-                        Chain::Workload(WorkloadKind::Deployment, deployment.uid.as_str())
-                    })
+        if owned_by::<ReplicaSet>(owner) {
+            let Some(set) = self.replica_sets.get(uid) else {
+                return Chain::Unread;
+            };
+            return controller_of(set)
+                .filter(|o| owned_by::<Deployment>(o))
+                .map_or(Chain::Other, |deployment| {
+                    Chain::Workload(WorkloadKind::Deployment, deployment.uid.as_str())
+                });
+        }
+        match WorkloadKind::of_owner(owner) {
+            Some(kind @ (WorkloadKind::StatefulSet | WorkloadKind::DaemonSet)) => {
+                Chain::Workload(kind, uid)
             }
-            "StatefulSet" => Chain::Workload(WorkloadKind::StatefulSet, uid),
-            "DaemonSet" => Chain::Workload(WorkloadKind::DaemonSet, uid),
-            "Job" => {
+            Some(WorkloadKind::Job) => {
                 let Some(job) = self.jobs.get(uid) else {
                     return Chain::Unread;
                 };
-                controller(job)
-                    .filter(|o| o.kind == "CronJob")
+                controller_of(job)
+                    .filter(|o| owned_by::<CronJob>(o))
                     .map_or(Chain::Workload(WorkloadKind::Job, uid), |cron_job| {
                         Chain::Workload(WorkloadKind::CronJob, cron_job.uid.as_str())
                     })
@@ -187,8 +184,8 @@ impl<'a> Controllers<'a> {
 /// Whether `workload` is the controller of the pod of `meta` itself, with nothing between them, as
 /// a StatefulSet or DaemonSet is.
 pub(crate) fn controls(workload: Workload<'_>, meta: &ObjectMeta) -> bool {
-    controller(meta).is_some_and(|owner| {
-        owner.kind == workload.kind().as_str()
+    controller_of(meta).is_some_and(|owner| {
+        WorkloadKind::of_owner(owner) == Some(workload.kind())
             && Some(owner.uid.as_str()) == workload.meta().uid.as_deref()
     })
 }
@@ -257,12 +254,9 @@ pub fn summary(namespace: &str, pod: &Pod, now: Option<Timestamp>) -> PodSummary
             .collect(),
         origin: ObjectReference::object("Pod", name),
     };
-    let task = pod
-        .metadata
-        .owner_references
+    let task = OwnerGraph::references(&pod.metadata)
         .iter()
-        .flatten()
-        .any(|owner| owner.kind == "Job");
+        .any(owned_by::<Job>);
     summary.cause = PodCause::of(summary.reason.as_deref(), task);
     summary.health = crate::health::pod_health(&summary, now);
     summary
@@ -607,6 +601,21 @@ mod tests {
                 ("web-5d8f-a".to_owned(), Controller::Unresolved),
                 ("debug".to_owned(), Controller::NoWorkload),
             ]
+        );
+    }
+
+    #[test]
+    fn a_pod_of_a_job_of_another_group_is_no_run_of_a_kubernetes_job() {
+        let mut owners = owner("Job", "train", "train-uid");
+        owners[0]["apiVersion"] = json!("batch.volcano.sh/v1alpha1");
+        let job = json!({"apiVersion": "batch/v1", "kind": "Job",
+            "metadata": {"name": "train", "uid": "train-uid"},
+            "spec": {"template": {"spec": {"containers": [{"name": "app", "image": "app:1"}],
+                "restartPolicy": "Never"}}}});
+        let snapshot = snapshot(vec![job, pod("train-0", &owners, false)]);
+        assert_eq!(
+            pod_names(&snapshot, WorkloadKind::Job, "train"),
+            Vec::<String>::new()
         );
     }
 }

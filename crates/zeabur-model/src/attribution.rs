@@ -3,8 +3,10 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::Resource;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
 use serde::{Deserialize, Serialize};
 
+use crate::kernel::object::api_group;
 use crate::workload::WorkloadKind;
 
 /// How many workloads reference a resource, which decides where a client shows it.
@@ -76,6 +78,28 @@ impl LocalObjectRef {
     #[must_use]
     pub fn of<K: Resource>(name: &str) -> Self {
         Self::new(K::GROUP, K::KIND, name)
+    }
+
+    /// The object `owner` names.
+    #[must_use]
+    pub fn of_owner(owner: &OwnerReference) -> Self {
+        Self::new(api_group(&owner.api_version), &owner.kind, &owner.name)
+    }
+
+    /// The object of `workload`.
+    #[must_use]
+    pub fn of_workload(workload: &WorkloadRef) -> Self {
+        let WorkloadRef { kind, name } = workload;
+        Self::new(api_group(kind.api_version()), kind.as_str(), name)
+    }
+
+    /// The workload it is; `None` for an object of any other kind.
+    #[must_use]
+    pub fn workload(&self) -> Option<WorkloadRef> {
+        Some(WorkloadRef {
+            kind: WorkloadKind::of(&self.group, &self.kind)?,
+            name: self.name.clone(),
+        })
     }
 }
 

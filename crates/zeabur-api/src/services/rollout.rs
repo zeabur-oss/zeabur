@@ -28,8 +28,9 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::{Snapshot, Workload};
-use zeabur_kube::k8s_openapi::api::apps::v1::DeploymentCondition;
+use zeabur_kube::k8s_openapi::api::apps::v1::{DeploymentCondition, ReplicaSet};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::{
     Diagnosis, DiagnosisKind, Message, ObjectReference, WorkloadKind, WorkloadRef, id,
 };
@@ -203,7 +204,7 @@ fn pods_of_release(kind: WorkloadKind, release: &Release, pods: &[Pod]) -> Vec<S
         .filter(|pod| match kind {
             WorkloadKind::Deployment => zeabur_graph::OwnerGraph::references(&pod.metadata)
                 .iter()
-                .any(|o| o.kind == "ReplicaSet" && o.name == release.name),
+                .any(|o| owned_by::<ReplicaSet>(o) && o.name == release.name),
             WorkloadKind::StatefulSet
             | WorkloadKind::DaemonSet
             | WorkloadKind::Job

@@ -138,6 +138,7 @@ use zeabur_builder_api::build_run::{BuildRun, Phase, Reason, RunSource, Upload};
 use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_core::problem::{Problem, Status};
 use zeabur_http::{Answered, Unanswered};
+use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
@@ -147,6 +148,7 @@ use zeabur_kube::memory::{MemoryCluster, MemoryFiles, PrinterColumn, ProxyTextAn
 use zeabur_kube::{
     Cluster, DynamicObject, Identity, NamespaceObjects, SecretSummary, ServedResource,
 };
+use zeabur_model::kernel::object::{owned_by, owned_by_kind};
 use zeabur_modules::alertmanager as am;
 use zeabur_registry::{Answer, Get, Transport};
 use zeabur_test_support::scene::Scene;
@@ -3408,7 +3410,7 @@ fn demo_pods(objects: &BTreeMap<String, NamespaceObjects>) -> Vec<DemoPod> {
                     .unwrap_or_default(),
                 stateful: zeabur_graph::OwnerGraph::references(&pod.metadata)
                     .iter()
-                    .any(|o| o.kind == "StatefulSet"),
+                    .any(owned_by::<StatefulSet>),
                 ready: pod.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Running")
                     && !statuses.is_empty()
                     && statuses.iter().all(|c| c.ready),
@@ -4071,7 +4073,7 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
         for pod in &mut objects.pods {
             let owner = zeabur_graph::OwnerGraph::references(&pod.metadata)
                 .iter()
-                .find(|o| o.kind == "StatefulSet")
+                .find(|o| owned_by::<StatefulSet>(o))
                 .map(|o| o.name.clone());
             let (Some(owner), Some(name), Some(spec)) =
                 (owner, pod.metadata.name.clone(), pod.spec.as_mut())
@@ -4101,7 +4103,7 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
         for claim in &objects.persistent_volume_claims {
             let database = zeabur_graph::OwnerGraph::references(&claim.metadata)
                 .iter()
-                .any(|o| o.kind == "Cluster");
+                .any(|o| owned_by_kind(o, "postgresql.cnpg.io", "Cluster"));
             let size = claim
                 .spec
                 .as_ref()

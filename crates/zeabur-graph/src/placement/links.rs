@@ -13,10 +13,11 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector;
 )]
 use serde_json::Value;
 use zeabur_catalog_format::placement::{NameField, Parent, RefField, Selects};
-use zeabur_model::adapters::{api_group, selector};
+use zeabur_model::adapters::selector;
 use zeabur_model::http_route::{GATEWAY_GROUP, HttpRouteExt as _};
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::placement::RelationTarget;
-use zeabur_model::{LocalObjectRef, RelationKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{LocalObjectRef, RelationKind};
 
 use super::objects::{HTTP_ROUTE, Node, Objects, is, local};
 use super::{Input, declared_kind};
@@ -137,7 +138,7 @@ impl Links<'_, '_> {
     fn templates_and_pods(&mut self, input: &Input<'_>) {
         let evidence = evidence(input.snapshot);
         let relations = evidence.relations().iter().map(|r| Use {
-            holder: workload_object(&r.workload),
+            holder: LocalObjectRef::of_workload(&r.workload),
             object: &r.object,
             kind: r.kind,
             path: r.origin.field_path.as_ref(),
@@ -376,14 +377,6 @@ fn selected(
         })
         .map(|(name, _)| name.clone())
         .collect()
-}
-
-fn workload_object(workload: &WorkloadRef) -> LocalObjectRef {
-    let group = match workload.kind {
-        WorkloadKind::CronJob | WorkloadKind::Job => "batch",
-        WorkloadKind::DaemonSet | WorkloadKind::Deployment | WorkloadKind::StatefulSet => "apps",
-    };
-    LocalObjectRef::new(group, workload.kind.as_str(), &workload.name)
 }
 
 /// The value at a dot-delimited field `path` of `object`.

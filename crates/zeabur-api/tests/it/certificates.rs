@@ -86,7 +86,7 @@ mod tests {
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         let secret = writes
             .iter()
-            .find(|w| w.target.kind == "Secret")
+            .find(|w| w.target.resource.kind == "Secret")
             .and_then(|w| {
                 if let WriteBody::Create(body) = &w.body {
                     Some(body.clone())

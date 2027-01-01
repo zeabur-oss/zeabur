@@ -8,7 +8,8 @@ use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt as _, ObjectTarget, ServicePort, WriteBody, WriteRequest,
+    Cluster, ClusterError, ClusterExt as _, ObjectTarget, ResourceRef, ServicePort, WriteBody,
+    WriteRequest,
 };
 use zeabur_model::{AccessReview, ObjectReference};
 use zeabur_plan::json::{add, remove, test};
@@ -38,13 +39,7 @@ pub(crate) struct Store {
 }
 
 fn config_map(namespace: &str, name: &str) -> ObjectTarget {
-    ObjectTarget {
-        api_version: "v1".to_owned(),
-        kind: "ConfigMap".to_owned(),
-        plural: "configmaps".to_owned(),
-        namespace: namespace.to_owned(),
-        name: name.to_owned(),
-    }
+    ResourceRef::of::<ConfigMap>().target(namespace, name)
 }
 
 /// The settings ConfigMap as one person reads it.

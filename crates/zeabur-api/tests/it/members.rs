@@ -250,7 +250,7 @@ pub(crate) mod tests {
                     | WriteBody::ApplyAs { .. }
                     | WriteBody::EphemeralContainers(_) => "patch",
                 };
-                format!("{verb} {}/{}", w.target.kind, w.target.name)
+                format!("{verb} {}/{}", w.target.resource.kind, w.target.name)
             })
             .collect()
     }

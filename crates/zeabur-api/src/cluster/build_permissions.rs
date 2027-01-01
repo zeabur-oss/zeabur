@@ -16,7 +16,7 @@ use crate::error::{ApiError, Problems, list_of, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::members::plan::plain;
-use crate::writes::{self, ClusterWrite, WriteTarget};
+use crate::writes::{self, ClusterWrite};
 
 /// One RoleBinding creation per project that needs one.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -78,7 +78,7 @@ async fn projects(cluster: &dyn Cluster) -> Result<BTreeSet<String>, ApiError> {
 
 /// The write that lets `controller` build in `project`.
 fn grant(controller: &Controller, project: &str) -> ClusterWrite {
-    let target = WriteTarget::of(&ResourceRef::of::<RoleBinding>(), project, BINDING);
+    let target = ResourceRef::of::<RoleBinding>().target(project, BINDING);
     ClusterWrite::create(target, plain(controller.binding(project)))
 }
 

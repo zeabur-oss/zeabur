@@ -33,13 +33,7 @@ fn target(
     plural: &str,
     name: &str,
 ) -> ObjectTarget {
-    ObjectTarget {
-        api_version: api_version.to_owned(),
-        kind: kind.to_owned(),
-        plural: plural.to_owned(),
-        namespace: namespace.to_owned(),
-        name: name.to_owned(),
-    }
+    ResourceRef::at(api_version, plural, kind).target(namespace, name)
 }
 
 fn config_map(namespace: &str, name: &str) -> ObjectTarget {
@@ -99,7 +93,7 @@ async fn read(
     target: &ObjectTarget,
 ) -> Result<Option<Value>, ClusterError> {
     let found = cluster
-        .find_object(&target.resource(), target.namespace(), &target.name)
+        .find_object(&target.resource, target.namespace(), &target.name)
         .await?;
     Ok(found.map(|object| serde_json::to_value(object).expect("JSON")))
 }
@@ -108,7 +102,7 @@ async fn stored(cluster: &impl Cluster, target: &ObjectTarget) -> Value {
     read(cluster, target)
         .await
         .expect("read")
-        .unwrap_or_else(|| panic!("{} {} is stored", target.kind, target.name))
+        .unwrap_or_else(|| panic!("{} {} is stored", target.resource.kind, target.name))
 }
 
 fn text(object: &Value, pointer: &str) -> String {

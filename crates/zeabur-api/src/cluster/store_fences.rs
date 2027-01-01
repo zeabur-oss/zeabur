@@ -19,7 +19,7 @@ use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::writes::{self, ClusterWrite, WriteTarget};
+use crate::writes::{self, ClusterWrite};
 
 /// What fencing a store writes: the policy's creation.
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -55,11 +55,7 @@ fn planned(state: &AppState, name: &str) -> Result<(StoreFence, ClusterWrite), A
     };
     let body = serde_json::to_value(store_policy(&fence, namespace))
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
-    let target = WriteTarget::of(
-        &ResourceRef::of::<NetworkPolicy>(),
-        fence.namespace,
-        fence.policy,
-    );
+    let target = ResourceRef::of::<NetworkPolicy>().target(fence.namespace, fence.policy);
     Ok((fence, ClusterWrite::create(target, body)))
 }
 
@@ -100,7 +96,7 @@ pub(crate) async fn apply(
     let (fence, expected) = planned(&state, &name)?;
     writes::in_scope(&apply.writes, |write| {
         let target = &write.target;
-        if !target.is("networking.k8s.io", "networkpolicies")
+        if !target.resource.is("networking.k8s.io", "networkpolicies")
             || target.namespace != fence.namespace
             || target.name != fence.policy
         {

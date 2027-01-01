@@ -14,6 +14,7 @@ use k8s_openapi::api::core::v1::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::node_match::HOSTNAME;
 use zeabur_model::tolerations::{self, restricts, tolerated, toleration_lists};
 use zeabur_model::{Message, WorkloadKind, WorkloadRef};
@@ -232,7 +233,7 @@ fn parts(api_version: &str, kind: &str, object: &Value) -> Vec<Part> {
 /// Whether a person can choose the nodes of a `kind`.
 #[must_use]
 pub fn places(api_version: &str, kind: &str) -> bool {
-    let group = api_version.rsplit_once('/').map_or("", |(group, _)| group);
+    let group = api_group(api_version);
     matches!(
         (group, kind),
         ("apps", "Deployment" | "StatefulSet")

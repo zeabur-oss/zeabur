@@ -104,8 +104,9 @@ use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
 use zeabur_kube::{ClusterError, ClusterExt as _, ClusterPod, DynamicObject, PodWorkload};
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::readiness::{self, Condition, GenericStatus};
-use zeabur_model::{Health, ObjectReference, ResourceList};
+use zeabur_model::{Health, LocalObjectRef, ObjectReference, ResourceList, WorkloadRef};
 use zeabur_modules::Reading;
 use zeabur_plan::reservation::{is_for_builds, own_taint, reserves};
 
@@ -836,30 +837,24 @@ fn service_of(event: &Event, workloads: &Workloads) -> Option<ObjectReference> {
         .or(event.metadata.namespace.as_deref())?;
     let name = regarding.name.as_deref()?;
     let owned = |kind| {
-        let workload = workloads.get(&(namespace.to_owned(), kind, name.to_owned()))?;
-        Some((workload.kind.as_str(), workload.name.as_str()))
+        let key = (namespace.to_owned(), kind, name.to_owned());
+        workloads.get(&key)?.object.workload()
     };
-    let (kind, name) = match regarding.kind.as_deref()? {
-        "Pod" => owned("Pod")?,
-        "ReplicaSet" => owned("ReplicaSet")?,
-        kind => (kind, name),
+    let workload = match regarding.kind.as_deref()? {
+        "Pod" => owned("Pod"),
+        "ReplicaSet" => owned("ReplicaSet"),
+        kind => {
+            let group = api_group(regarding.api_version.as_deref()?);
+            LocalObjectRef::new(group, kind, name).workload()
+        }
     };
-    workload_reference(kind, namespace, name)
+    Some(workload_reference(namespace, &workload?))
 }
 
-/// The workload as a service with a page of its own; `None` for any other kind.
-fn workload_reference(kind: &str, namespace: &str, name: &str) -> Option<ObjectReference> {
-    let api_version = match kind {
-        "Deployment" | "StatefulSet" | "DaemonSet" => "apps/v1",
-        "Job" | "CronJob" => "batch/v1",
-        _ => return None,
-    };
-    Some(ObjectReference::complete(
-        api_version,
-        kind,
-        Some(namespace),
-        name,
-    ))
+/// The workload as a service with a page of its own.
+fn workload_reference(namespace: &str, workload: &WorkloadRef) -> ObjectReference {
+    let WorkloadRef { kind, name } = workload;
+    ObjectReference::complete(kind.api_version(), kind.as_str(), Some(namespace), name)
 }
 
 /// The read of `GET /cluster/events` that decides whether the page opens.

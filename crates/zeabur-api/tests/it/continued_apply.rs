@@ -50,7 +50,7 @@ mod tests {
 
     /// `kind/name` of each object written, in order.
     fn written(cluster: &MemoryCluster) -> Vec<String> {
-        let name = |t: &ObjectTarget| format!("{}/{}", t.kind, t.name);
+        let name = |t: &ObjectTarget| format!("{}/{}", t.resource.kind, t.name);
         cluster
             .inspect(|s| s.writes.iter().map(|w| name(&w.target)).collect())
             .unwrap()
@@ -170,8 +170,8 @@ mod tests {
             let target = &request.target;
             assert_eq!(
                 reviewed["target"],
-                json!({"apiVersion": target.api_version, "kind": target.kind,
-                    "plural": target.plural, "name": target.name}),
+                json!({"apiVersion": target.resource.api_version(), "kind": target.resource.kind,
+                    "plural": target.resource.resource, "name": target.name}),
                 "{what}"
             );
             let write: Write = serde_json::from_value(reviewed["write"].clone()).unwrap();
@@ -192,7 +192,7 @@ mod tests {
                 });
                 let named = named.unwrap();
                 let found = cluster
-                    .find_object(&named.resource(), named.namespace(), &named.name)
+                    .find_object(&named.resource, named.namespace(), &named.name)
                     .await
                     .unwrap()
                     .unwrap();

@@ -21,7 +21,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
 use utoipa::{IntoParams, ToSchema};
-use zeabur_kube::Cluster;
+use zeabur_kube::k8s_openapi::api::core::v1::Pod;
+use zeabur_kube::{Cluster, ResourceRef};
 use zeabur_plan::terminal::ToolsScope;
 use zeabur_plan::{Plan, Warning, Write};
 
@@ -33,7 +34,7 @@ use crate::handlers::{AppState, Credential, Person};
 use crate::pods::exec::Terminal;
 use crate::projects::writes::terminal::{Planner, list_pods, local_mode, tools_plan};
 use crate::tools::{CLUSTER_ADMIN, Scope, ToolsStatus};
-use crate::writes::{ClusterWrite, WriteTarget};
+use crate::writes::ClusterWrite;
 
 const WHAT: &str = "a kubectl terminal for the cluster";
 
@@ -84,13 +85,7 @@ impl Computed {
         let Some(Write::Create { body, .. }) = self.plan.objects.first().map(|o| &o.write) else {
             return Vec::new();
         };
-        let target = WriteTarget {
-            api_version: "v1".to_owned(),
-            kind: "Pod".to_owned(),
-            plural: "pods".to_owned(),
-            namespace: self.namespace.clone(),
-            name: self.pod.clone(),
-        };
+        let target = ResourceRef::of::<Pod>().target(&self.namespace, &self.pod);
         vec![ClusterWrite::create(target, body.clone())]
     }
 }

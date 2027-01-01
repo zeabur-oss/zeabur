@@ -229,7 +229,10 @@ stringData:
             apply(&app, &creates(&[DEPLOYMENT, SERVICE, SECRET]), &planned).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        let names: Vec<&str> = writes.iter().map(|w| w.target.kind.as_str()).collect();
+        let names: Vec<&str> = writes
+            .iter()
+            .map(|w| w.target.resource.kind.as_str())
+            .collect();
         assert_eq!(names, ["Secret", "Service", "Deployment"]);
         let WriteBody::Create(secret) = &writes[0].body else {
             panic!("a creation is a POST");
@@ -377,7 +380,10 @@ stringData:
         let (status, applied) = apply(&app, &request, &planned).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        let kinds: Vec<&str> = writes.iter().map(|w| w.target.kind.as_str()).collect();
+        let kinds: Vec<&str> = writes
+            .iter()
+            .map(|w| w.target.resource.kind.as_str())
+            .collect();
         assert_eq!(
             kinds,
             ["PersistentVolumeClaim", "Deployment", "Service", "Ingress"]

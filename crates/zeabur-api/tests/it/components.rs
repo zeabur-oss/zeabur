@@ -907,9 +907,9 @@ mod tests {
             ["cert-manager waiting", "issuers pending"]
         );
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        let written: Vec<&str> = writes.iter().map(|w| w.target.kind.as_str()).collect();
-        assert_eq!(written, ["Namespace", "HelmChart"]);
         assert!(writes.iter().all(|w| matches!(w.body, WriteBody::Apply(_))));
+        let written = writes.iter().map(|w| w.target.resource.kind.as_str());
+        assert_eq!(written.collect::<Vec<_>>(), ["Namespace", "HelmChart"]);
         assert_eq!(cluster.inspect(|s| s.dry_runs), Some(2));
         let chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
         let answered = &applied["written"][1];
@@ -1613,7 +1613,7 @@ mod tests {
                     field_manager,
                     object,
                 } => {
-                    assert_eq!(write.target.kind, "HelmChartConfig");
+                    assert_eq!(write.target.resource.kind, "HelmChartConfig");
                     assert_eq!(*field_manager, "zeabur-settings");
                     assert_eq!(object.pointer("/spec/values"), Some(&layer));
                 }
@@ -1646,7 +1646,7 @@ mod tests {
             writes
                 .iter()
                 .skip(before)
-                .all(|w| w.target.kind != "HelmChartConfig"),
+                .all(|w| w.target.resource.kind != "HelmChartConfig"),
             "{writes:?}"
         );
         let config = dynamic(&cluster, "HelmChartConfig", "velero").unwrap();
@@ -1934,7 +1934,7 @@ mod tests {
         let chart_write = writes
             .iter()
             .skip(before)
-            .find(|w| w.target.kind == "HelmChart")
+            .find(|w| w.target.resource.kind == "HelmChart")
             .expect("the chart is written");
         assert!(
             matches!(
@@ -2176,7 +2176,7 @@ mod tests {
                     .iter()
                     .filter(|w| {
                         matches!(w.body, WriteBody::Delete(_))
-                            && w.target.kind == "HelmChart"
+                            && w.target.resource.kind == "HelmChart"
                             && w.target.name == "cert-manager"
                     })
                     .count()
@@ -2223,7 +2223,7 @@ mod tests {
             let (status, error) = call(&app, "apply", "install", &catalog_version()).await;
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
             let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-            assert_eq!(writes.first().unwrap().target.kind, "Namespace");
+            assert_eq!(writes.first().unwrap().target.resource.kind, "Namespace");
             assert_eq!(error["applied"][0]["kind"], "Namespace", "{error}");
             assert_eq!(error["applied"][0]["name"], writes[0].target.name);
             assert!(error["applied"][0]["uid"].is_string());
@@ -2304,7 +2304,12 @@ mod tests {
     /// The kinds written so far, in order.
     fn written_kinds(cluster: &MemoryCluster) -> Vec<String> {
         cluster
-            .inspect(|s| s.writes.iter().map(|w| w.target.kind.clone()).collect())
+            .inspect(|s| {
+                s.writes
+                    .iter()
+                    .map(|w| w.target.resource.kind.clone())
+                    .collect()
+            })
             .unwrap()
     }
 

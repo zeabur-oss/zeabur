@@ -253,13 +253,9 @@ async fn read(
     project: &str,
     target: &zeabur_plan::Target,
 ) -> Result<Value, ApiError> {
-    let (group, version) = target
-        .api_version
-        .rsplit_once('/')
-        .unwrap_or(("", target.api_version.as_str()));
-    let resource = zeabur_kube::ResourceRef::new(group, version, &target.plural, &target.kind);
+    let resource = target.in_project(project).resource;
     let what = format!("{} {}", target.kind, target.name);
-    let read = || get_read(group, &target.plural, Some(project), &target.name);
+    let read = || get_read(&resource.group, &target.plural, Some(project), &target.name);
     let found = cluster
         .get_object(&resource, Some(project), &target.name)
         .await

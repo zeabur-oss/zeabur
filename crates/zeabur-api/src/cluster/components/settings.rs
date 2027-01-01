@@ -54,9 +54,7 @@ fn holder(world: &World, component: &str, release: &str) -> Result<Option<Object
                     .unwrap_or_else(|| inline.namespace.clone())
             });
             Ok(Some(ObjectTarget {
-                api_version: types.api_version,
-                kind: types.kind,
-                plural: resource.resource.clone(),
+                resource: ResourceRef::at(&types.api_version, &resource.resource, &types.kind),
                 namespace: namespace.unwrap_or_default(),
                 name,
             }))
@@ -90,7 +88,7 @@ pub(super) fn plan_error(
             };
             if id == component
                 && let Ok(Some(at)) = holder(world, id, release)
-                && *object == format!("{} {}", at.kind, at.name)
+                && *object == format!("{} {}", at.resource.kind, at.name)
                 && let Some(found) = reads.get(&at)
                 && !same_settings(expected.0.as_ref(), found.as_ref())
             {
@@ -152,9 +150,9 @@ fn reviewed_settings(step: Option<&ReviewedStep>, at: Option<&ObjectTarget>) -> 
     let (Some(step), Some(at)) = (step, at) else {
         return false;
     };
-    step.writes
-        .iter()
-        .any(|w| w.kind == at.kind && w.name == at.name && w.namespace.as_deref() == at.namespace())
+    step.writes.iter().any(|w| {
+        w.kind == at.resource.kind && w.name == at.name && w.namespace.as_deref() == at.namespace()
+    })
 }
 
 fn carries_settings(write: &Write) -> bool {

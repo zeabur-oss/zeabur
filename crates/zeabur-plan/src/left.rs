@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use zeabur_graph::{Controller, controller_of};
-use zeabur_model::status::group_of;
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::{HttpRouteExt as _, LocalObjectRef, RelationKind};
 
 use crate::change::{Target, Write};
@@ -123,7 +123,8 @@ impl Planner<'_> {
     /// Whether a workload or a pod that stays uses `target`. A workload of a deleted object goes
     /// too, once the garbage collector reaches it. So does a pod of a workload the apply changed.
     fn has_other_users(&self, target: &Target, done: &[(&Target, &Write)]) -> bool {
-        let object = LocalObjectRef::new(group_of(&target.api_version), &target.kind, &target.name);
+        let object =
+            LocalObjectRef::new(api_group(&target.api_version), &target.kind, &target.name);
         let mut workloads: BTreeSet<_> = self
             .evidence
             .relations_to(&object)
