@@ -289,7 +289,7 @@ pub struct DomainCheck {
 }
 
 /// A DNS record a domain should have, for the name the page shows it with.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct DnsRecord {
     /// The record type, such as `A`, `AAAA` or `CNAME`.
