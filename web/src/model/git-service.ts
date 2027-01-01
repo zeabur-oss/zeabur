@@ -37,6 +37,9 @@ export interface GitService extends Pick<
   dockerfile: string
   /** Passed to the build as BuildKit secrets, from the Secret `<name>-build-env`. */
   buildVariables: { name: string; value: string }[]
+  /** For `railpack`, the folder a static website is served from, relative to `directory`. Left out
+   * until the person types one; `buildVariables` can hold it. */
+  outputDir?: string
   access: Access
   /** For `token`. */
   username: string
@@ -136,6 +139,41 @@ export function pathProblem(path: string): "long" | "invalid" | undefined {
   return textProblem(cleanPath(path), rules["BuildOptionsChange.contextDir"])
 }
 
+/** Railpack's variables for the folder it serves as a static website: for a project with a
+ * `package.json`, and for one without. Each is read by one kind only, so both are set. */
+const OUTPUT_DIR = ["RAILPACK_SPA_OUTPUT_DIR", "RAILPACK_STATIC_FILE_ROOT"]
+
+const isOutputDir = ({ name }: { name: string }) => OUTPUT_DIR.includes(name)
+
+/** The output folder that build variables hold. */
+export const outputDirIn = (variables: readonly Schemas.NameValue[]) =>
+  OUTPUT_DIR.map((name) => variables.findLast((v) => v.name === name)?.value).find(Boolean)
+
+/** An output folder as Railpack takes it. `.` is the root directory itself; empty is not set. */
+const cleanOutputDir = (dir: string) => (/^\.\/*$/.test(dir.trim()) ? "." : cleanPath(dir))
+
+/** The build variables with `dir` as the output folder; empty removes it, and without `dir` they
+ * stay as they are. */
+export function withOutputDir(
+  variables: Schemas.NameValue[],
+  dir: string | undefined,
+): Schemas.NameValue[] {
+  if (dir === undefined) return variables
+  const value = cleanOutputDir(dir)
+  return [
+    ...variables.filter((v) => !isOutputDir(v)),
+    ...(value ? OUTPUT_DIR.map((name) => ({ name, value })) : []),
+  ]
+}
+
+/** What is wrong with the output folder typed in its field: a path as the other ones, whose folders
+ * may also start with a dot, such as `.vitepress/dist`. One set by hand as a build variable is not
+ * checked. */
+export function outputDirProblem(typed: string | undefined) {
+  const path = cleanOutputDir(typed ?? "")
+  return path === "." ? undefined : pathProblem(path.replace(/(^|\/)\.(?=[^./])/g, "$1"))
+}
+
 /** What is wrong with the fields every service built by Zeabur Builder has. */
 export function builtProblems(
   form: BuiltService,
@@ -151,6 +189,7 @@ export function builtProblems(
     host: form.publicUrl ? hostProblem(form.host) : undefined,
     directory: pathProblem(form.directory),
     dockerfile: pathProblem(form.dockerfile),
+    outputDir: form.method === "railpack" ? outputDirProblem(form.outputDir) : undefined,
     env: badEnv,
     buildEnv: badBuildEnv,
     start: startInvalid(form.start),
@@ -183,6 +222,7 @@ export type BuiltService = Pick<
   | "start"
   | "method"
   | "buildVariables"
+  | "outputDir"
   | "directory"
   | "dockerfile"
 >
@@ -340,6 +380,8 @@ export const gitSourceChange = (
 export interface BuildOptions {
   directory: string
   dockerfile: string
+  /** The output folder the Build has and the one typed; without `now` it stays. */
+  outputDir?: { was?: string; now?: string }
   /** Variables to remove, by name. */
   removed: string[]
   /** Variables to add, or whose values to replace. */
@@ -353,12 +395,30 @@ export const buildOptionsOf = (build: Build): BuildOptions => ({
   set: [],
 })
 
+/** The build variables apart from the output folder, which has its own field. */
+export const otherVariables = (build: Build) =>
+  methodOf(build) === "railpack" ? build.env.filter((v) => !isOutputDir(v)) : build.env
+
+/** Where the Secret with the output folder of `build` is, when the Build does not hold it itself. */
+export function outputDirSecret(build: Build): { secret: string; key: string } | undefined {
+  if (build.outputDir || methodOf(build) !== "railpack") return undefined
+  const found = OUTPUT_DIR.map((name) => build.env.find((v) => v.name === name)).find(Boolean)
+  return found?.secretName && found.key ? { secret: found.secretName, key: found.key } : undefined
+}
+
 /** The change that gives `build` the options of the form; none when it has them already. */
 export function buildOptionsChange(
   build: Build,
-  { directory, dockerfile, removed, set }: BuildOptions,
+  { directory, dockerfile, outputDir, ...typed }: BuildOptions,
 ): Extract<Change, { op: "buildOptions" }> | undefined {
   const paths = { contextDir: cleanPath(directory), dockerfile: cleanPath(dockerfile) }
+  let { removed, set } = typed
+  if (outputDir?.now !== undefined) {
+    const same = cleanOutputDir(outputDir.now) === cleanOutputDir(outputDir.was ?? "")
+    const had = same ? [] : build.env.filter(isOutputDir).map((v) => v.name)
+    removed = [...removed.filter((name) => !OUTPUT_DIR.includes(name)), ...had]
+    set = withOutputDir(set, same ? "" : outputDir.now)
+  }
   const env: Schemas.EnvEditSecretValueFrom[] = [
     ...removed
       .filter((name) => !set.some((v) => v.name === name))

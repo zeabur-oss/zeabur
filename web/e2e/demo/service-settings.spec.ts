@@ -5,6 +5,7 @@ import { parse } from "yaml"
 import type { Schemas } from "../../src/api/client"
 import { change, claims, refuse } from "../api"
 import { comeBack, expect, test } from "../fixtures"
+import { refusePath } from "./refuse"
 
 async function open(page: Page, service = "web") {
   await page.goto(`/projects/shop/services/Deployment/${service}?tab=settings`)
@@ -616,6 +617,70 @@ test("a manual deployment keeps its repository visible in Settings and above bot
       await action.evaluate((node) => node.getBoundingClientRect().top),
     ).toBeGreaterThanOrEqual(bottom)
   }
+})
+
+test("the output folder is set, shown again and removed in the build options", async ({ page }) => {
+  await page.goto("/projects/blog/services/Deployment/docs?tab=settings")
+  const edit = page.getByRole("button", { name: "Edit Build options" })
+  const drawer = page.getByRole("dialog")
+  const folder = drawer.getByRole("textbox", { name: "Output folder" })
+  const review = drawer.getByRole("button", { name: "Review changes" })
+  const apply = async () => {
+    await review.click()
+    await expect(drawer).toContainText("RAILPACK_SPA_OUTPUT_DIR")
+    await expect(drawer).toContainText("RAILPACK_STATIC_FILE_ROOT")
+    await drawer.getByRole("button", { name: "Save build options" }).click()
+    await expect(drawer).toBeHidden()
+  }
+  await edit.click()
+  await expect(folder).toHaveValue("")
+  await folder.fill("../dist")
+  await review.click()
+  await expect(drawer).toContainText("A folder in the root directory, like dist.")
+  await folder.fill("docs/.vitepress/dist")
+  await apply()
+
+  const build = page.locator("#build")
+  await expect(build).toContainText("Output folder set")
+  await edit.click()
+  await expect(folder).toHaveValue("docs/.vitepress/dist")
+  await expect(drawer.getByRole("listitem")).toHaveText([/NPM_TOKEN/])
+  await folder.fill("")
+  await apply()
+  await expect(build).not.toContainText("Output folder set")
+})
+
+test("an output folder set by hand does not stop another build option", async ({ page }) => {
+  await change(page, "getProjectBuilds", ["blog"], (body) => ({
+    ...body,
+    builds: body.builds.map((build) => ({ ...build, outputDir: "/app/my site" })),
+  }))
+  await page.goto("/projects/blog/services/Deployment/docs?tab=settings")
+  await page.getByRole("button", { name: "Edit Build options" }).click()
+  const drawer = page.getByRole("dialog")
+  await expect(drawer.getByRole("textbox", { name: "Output folder" })).toHaveValue("/app/my site")
+  await drawer.getByLabel("Add or replace").fill("SENTRY_TOKEN=s3cret")
+  await drawer.getByRole("button", { name: "Review changes" }).click()
+  await expect(drawer.getByRole("button", { name: "Save build options" })).toBeVisible()
+})
+
+test("without the right to read secrets, the build options list the folder's variable", async ({
+  page,
+}) => {
+  const name = "RAILPACK_SPA_OUTPUT_DIR"
+  await change(page, "getProjectBuilds", ["blog"], (body) => ({
+    ...body,
+    builds: body.builds.map((build) => ({
+      ...build,
+      env: [...build.env, { name, secretName: "docs-build-env", key: name }],
+    })),
+  }))
+  await refusePath(page, "projects/blog/secrets/docs-build-env/reveal")
+  await page.goto("/projects/blog/services/Deployment/docs?tab=settings")
+  await page.getByRole("button", { name: "Edit Build options" }).click()
+  const drawer = page.getByRole("dialog")
+  await expect(drawer.getByRole("listitem")).toHaveText([/NPM_TOKEN/, /RAILPACK_SPA_OUTPUT_DIR/])
+  await expect(drawer.getByRole("textbox", { name: "Output folder" })).toHaveCount(0)
 })
 
 test("build options plan the paths and variables with one request", async ({ page }) => {

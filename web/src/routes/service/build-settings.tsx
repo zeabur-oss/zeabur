@@ -2,15 +2,27 @@ import { useQuery } from "@tanstack/react-query"
 import { Fragment, useState } from "react"
 
 import { creatableQuery } from "@/api/queries/objects"
+import * as zeabur from "@/api/zeabur"
+import { OutputDirField } from "@/components/add/built-service"
 import { FormField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanner, usePlanStep } from "@/components/plan/planner"
 import { ReadOnlySettings, SettingButton, SettingRow, useReadOnly } from "@/components/setting-rows"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { buildChoices, reasonKey, sourceContainer, type Build } from "@/model/builds"
-import { buildOptionsChange, buildOptionsOf, pathProblem } from "@/model/git-service"
+import {
+  buildOptionsChange,
+  buildOptionsOf,
+  methodOf,
+  otherVariables,
+  outputDirIn,
+  outputDirProblem,
+  outputDirSecret,
+  pathProblem,
+  type BuildOptions,
+} from "@/model/git-service"
 import { imageOptions, envVariables, rightsOf } from "@/model/image-service"
 import type { Service } from "@/model/service"
 import { BuildSource } from "@/routes/service/build-source"
@@ -127,6 +139,16 @@ function StopBuilding({ project, service }: { project: string; service: Service 
   )
 }
 
+function optionFacts(t: Translate, build: Build) {
+  const variables = otherVariables(build).length
+  return [
+    t("buildOptions.directory", build.contextDir || "/"),
+    build.dockerfile && t("buildOptions.dockerfile", build.dockerfile),
+    variables < build.env.length && t("buildOptions.outputDir"),
+    variables > 0 && t("buildOptions.variables", variables),
+  ].filter(Boolean)
+}
+
 /** Where the Build looks in the source, and the variables only it reads. */
 function BuildOptionsRow({
   project,
@@ -139,18 +161,13 @@ function BuildOptionsRow({
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const facts = [
-    t("buildOptions.directory", buildOptionsOf(build).directory || "/"),
-    build.dockerfile && t("buildOptions.dockerfile", build.dockerfile),
-    build.env.length > 0 && t("buildOptions.variables", build.env.length),
-  ].filter(Boolean) as string[]
   return (
     <SettingRow
       label={t("buildOptions.title")}
       container={name}
       hint={
         <>
-          {facts.join(t("common.sep"))}
+          {optionFacts(t, build).join(t("common.sep"))}
           {build.problem ? (
             <span className="line-clamp-3 wrap-anywhere text-fail-strong">
               {build.problem.reason === "ModelKeyMissing" ||
@@ -175,6 +192,40 @@ function BuildOptionsRow({
   )
 }
 
+/** The output folder that the Build has; `undefined` until its Secret is read. Only the folder is
+ * kept, never the Secret's other values. */
+function useSavedOutputDir(project: string, build: Build) {
+  const at = outputDirSecret(build)
+  const read = useQuery({
+    queryKey: ["project", project, "outputDir", at],
+    queryFn: async () => {
+      if (!at) return ""
+      const { values } = await zeabur.revealSecret(project, at.secret, { cache: "no-store" })
+      return values[at.key]?.value ?? ""
+    },
+    enabled: !!at,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+  return { value: at ? read.data : (build.outputDir ?? ""), unread: read.isError }
+}
+
+/** The output folder field of a Railpack build. Without the right to read its Secret there is no
+ * field, and the variables list it. */
+function useOutputDir(project: string, build: Build, added: BuildOptions["set"]) {
+  const { value: was, unread } = useSavedOutputDir(project, build)
+  const [typed, onChange] = useState<string>()
+  const value = typed ?? outputDirIn(added) ?? was ?? ""
+  const shown = methodOf(build) === "railpack" && !unread
+  return {
+    field: shown ? { value, onChange, disabled: was === undefined } : undefined,
+    variables: shown ? otherVariables(build) : build.env,
+    problem: shown ? outputDirProblem(typed) : undefined,
+    change: { was, now: typed },
+  }
+}
+
 function BuildOptionsDrawer({
   project,
   build,
@@ -190,12 +241,18 @@ function BuildOptionsDrawer({
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
   const parsed = envVariables(added)
+  const outputDir = useOutputDir(project, build, parsed.variables)
   const problems = {
     directory: pathProblem(options.directory),
     dockerfile: pathProblem(options.dockerfile),
+    outputDir: outputDir.problem,
     env: parsed.bad.length > 0,
   }
-  const change = buildOptionsChange(build, { ...options, set: parsed.variables })
+  const change = buildOptionsChange(build, {
+    ...options,
+    set: parsed.variables,
+    outputDir: outputDir.change,
+  })
   const review = () => {
     setTried(true)
     if (Object.values(problems).some(Boolean) || !change) return
@@ -232,8 +289,14 @@ function BuildOptionsDrawer({
         {build.builder === "dockerfile" || build.dockerfile
           ? path("dockerfile", "Dockerfile")
           : null}
+        {outputDir.field ? (
+          <OutputDirField
+            {...outputDir.field}
+            errors={shown(problems.outputDir, t("add.problem.outputDir"))}
+          />
+        ) : null}
         <BuildVariables
-          build={build}
+          variables={outputDir.variables}
           removed={options.removed}
           onRemoved={(removed) => setOptions((o) => ({ ...o, removed }))}
         />
@@ -264,11 +327,11 @@ function BuildOptionsDrawer({
 }
 
 function BuildVariables({
-  build,
+  variables,
   removed,
   onRemoved,
 }: {
-  build: Build
+  variables: Build["env"]
   removed: readonly string[]
   onRemoved: (removed: string[]) => void
 }) {
@@ -278,11 +341,11 @@ function BuildVariables({
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{t("add.buildVariables")}</h3>
-      {build.env.length === 0 ? (
+      {variables.length === 0 ? (
         <p className="type-meta text-muted-foreground">{t("buildOptions.none")}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-v2-border rounded-lg border border-v2-border">
-          {build.env.map(({ name, secretName }) => (
+          {variables.map(({ name, secretName }) => (
             <li key={name} className="flex min-w-0 items-center gap-3 px-3 py-2">
               <div className="flex min-w-0 flex-1 flex-col">
                 <span

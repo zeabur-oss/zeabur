@@ -1,4 +1,4 @@
-# zeabur-oss/builder ce792e531c390c42a94b826a39d5801a2cea4f66 deploy/chart/crds/crds.yaml, copied by scripts/builder-crds.sh
+# zeabur-oss/builder d265e2c4ec56b403b5aab5937b93e9a708b231d1 deploy/chart/crds/crds.yaml, copied by scripts/builder-crds.sh
 ---
 {
   "apiVersion": "apiextensions.k8s.io/v1",
@@ -1055,7 +1055,7 @@
                     "type": "integer"
                   },
                   "plan": {
-                    "description": "The plan of the newest successful run with a planner. A new run reuses it while the\n`Build` names the builder that made it, unless its `cachePolicy` is `Ignore`.",
+                    "description": "The plan of the newest successful run whose `agent` planner ran. A new run reuses it while\nthe `Build` names the builder that made it, unless its `cachePolicy` is `Ignore`.",
                     "nullable": true,
                     "properties": {
                       "builder": {
@@ -1202,6 +1202,12 @@
           {
             "jsonPath": ".status.conditions[?(@.type==\"Ready\")].status",
             "name": "Ready",
+            "priority": 1,
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.node",
+            "name": "Node",
             "priority": 1,
             "type": "string"
           },
@@ -1503,6 +1509,12 @@
                     "nullable": true,
                     "type": "string"
                   },
+                  "node": {
+                    "description": "The node of that Pod, which runs the build.",
+                    "maxLength": 253,
+                    "nullable": true,
+                    "type": "string"
+                  },
                   "notifiedAt": {
                     "description": "When the `Build`'s notify targets were sent this run's image, whatever they answered.\nSet once; a run with it is not sent again.",
                     "format": "date-time",
@@ -1636,7 +1648,7 @@
                     "type": "object"
                   },
                   "planDigest": {
-                    "description": "The plan artifact in `image` the run built with: the one its planner wrote, or the saved\none it restored (`planSource`).",
+                    "description": "The plan artifact in `image` the run built with: the one its `agent` planner wrote, or the\nsaved one it restored (`planSource`).",
                     "maxLength": 71,
                     "nullable": true,
                     "pattern": "^sha256:[0-9a-f]{64}$",

@@ -4753,10 +4753,10 @@ export const en = {
   "add.method.auto": "Automatic",
   "add.method.agent": "Write a Dockerfile with AI",
   "add.methodHint.auto":
-    "Uses the Dockerfile if there is one. Otherwise Railpack detects the language and builds it.",
+    "Uses the Dockerfile if there is one. Otherwise Railpack detects the language and builds your app or static website.",
   "add.methodHint.found": "Found a Dockerfile, so the build uses it.",
   "add.methodHint.railpack":
-    "Detects the language and builds without a Dockerfile. Pick Dockerfile if the repository has one.",
+    "Detects the language and builds apps and static websites without a Dockerfile. Pick Dockerfile if the repository has one.",
   "add.methodHint.dockerfile":
     "Builds the Dockerfile in the root directory. Name another file under More settings.",
   "add.methodHint.agent":
@@ -4824,6 +4824,10 @@ export const en = {
   "add.field.dockerfile": "Dockerfile",
   "add.dockerfileHint": "Relative to the root directory. Empty: Dockerfile.",
   "add.problem.dockerfile": "A file in the repository, like docker/Dockerfile.prod.",
+  "add.field.outputDir": "Output folder",
+  "add.outputDirHint":
+    "For a static website: the folder with the finished files, inside the root directory. Empty: found automatically.",
+  "add.problem.outputDir": "A folder in the root directory, like dist.",
   "add.buildVariables": "Build variables",
   "add.buildVariablesHint":
     "KEY=value lines that only the build reads, such as a registry token. They are passed as secrets and aren't kept in the image.",
@@ -4870,7 +4874,7 @@ export const en = {
   "upload.problem.archiveBomb": "The archive holds more than 1 GiB once unpacked.",
   "upload.directoryHint": "The folder to build inside the upload. Empty: the whole upload.",
   "upload.methodHint.railpack":
-    "Detects the language and builds without a Dockerfile. Pick Dockerfile if the folder has one.",
+    "Detects the language and builds apps and static websites without a Dockerfile. Pick Dockerfile if the folder has one.",
   "upload.methodHint.dockerfile":
     "Builds the Dockerfile in the folder's top level. Name another file under More settings.",
   "upload.methodHint.agent":
@@ -6493,6 +6497,7 @@ export const en = {
   "buildOptions.title": "Build options",
   "buildOptions.directory": (path: string) => `Folder ${path}`,
   "buildOptions.dockerfile": (path: string) => `Dockerfile ${path}`,
+  "buildOptions.outputDir": "Output folder set",
   "buildOptions.variables": (n: number) => `${plural(n, "build variable", "build variables")}`,
   "part.variables": "Variables",
   "part.networking": "Networking",

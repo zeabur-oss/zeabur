@@ -45,6 +45,8 @@ The size limit is 256 MiB compressed and 1 GiB uncompressed. If you exceed eithe
 
 Zeabur OSS uses the Dockerfile at the top level of the folder, or Railpack when there is none. To choose yourself, use **Build with** under **More settings**: **Railpack** detects the language, and **Dockerfile** uses the folder's Dockerfile. **Write a Dockerfile with AI** has AI read the folder's code and write one; see [Write a Dockerfile with AI](./git.mdx#write-a-dockerfile-with-ai). To build a subfolder, enter its path, such as `apps/web`, in **Root directory** under **More settings**.
 
+A folder with only an `index.html`, or a project that builds a static website, such as one with Vite, needs nothing more. If Railpack doesn't find the finished files, enter their folder in **Output folder** under **More settings**. A folder that `.gitignore` excludes, often `dist`, isn't uploaded, so the build has to create it. See [Deploy a static website](./git.mdx#deploy-a-static-website).
+
 </Step>
 <Step>
 

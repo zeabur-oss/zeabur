@@ -178,6 +178,27 @@ test("a repository Zeabur can't look into asks how to build it", async ({ page }
   await expect(main(page).getByRole("radio", { name: /^Deploy key/ })).toBeVisible()
 })
 
+test.describe(() => {
+  test.use({ demoEnv: { ZEABUR_DEMO_KEEL: "1" } })
+  test("the output folder of a static website is kept for the build options", async ({ page }) => {
+    await page.goto(`${create}/git`)
+    await field(page, "Repository").fill("https://gitlab.com/acme/handbook")
+    await field(page, "Name").fill("handbook")
+    await main(page).getByRole("button", { name: "More settings" }).click()
+    await field(page, "Output folder").fill("site/../public")
+    await deploy(page)
+    await expect(main(page)).toContainText("A folder in the root directory, like dist.")
+    await field(page, "Output folder").fill("./site/public/")
+    await deploy(page)
+    await expect(page).toHaveURL(/\/services\/Deployment\/handbook/)
+
+    await page.getByRole("tab", { name: "Settings" }).click()
+    await page.getByRole("button", { name: "Edit Build options" }).click()
+    const drawer = page.getByRole("dialog")
+    await expect(drawer.getByRole("textbox", { name: "Output folder" })).toHaveValue("site/public")
+  })
+})
+
 test("an image is deployed with one click, and only what is missing is asked", async ({ page }) => {
   await page.goto(`${create}/image`)
   await deploy(page)

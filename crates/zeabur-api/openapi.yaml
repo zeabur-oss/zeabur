@@ -34356,6 +34356,13 @@ components:
         name:
           type: string
           description: Its name.
+        outputDir:
+          type:
+          - string
+          - "null"
+          description: |-
+            The folder Railpack serves as a static website, when `env` holds it as a literal value; a
+            value in a Secret is left out.
         problem:
           oneOf:
           - $ref: "#/components/schemas/ZeaburBuilderProblem"

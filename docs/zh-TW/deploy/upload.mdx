@@ -45,6 +45,8 @@ description: 把電腦上的資料夾或 .zip 檔交給 Zeabur Builder 建置。
 
 資料夾最上層有 Dockerfile 時就用它建置，沒有就用 Railpack。要自己選的話，到**更多設定**的**建置方式**：**Railpack** 會判斷語言，**Dockerfile** 使用資料夾裡的 Dockerfile。**用 AI 寫 Dockerfile** 會讓 AI 讀取資料夾裡的程式碼，寫出一份，見[用 AI 寫 Dockerfile](./git.mdx#用-ai-寫-dockerfile)。要建置資料夾裡的某個子資料夾，在**更多設定**的**根目錄**填入子資料夾路徑，例如 `apps/web`。
 
+只有 `index.html` 的資料夾，或用 Vite 之類的工具產生靜態網站的專案，不用再設定。Railpack 找不到網頁檔案時，在**更多設定**的**輸出資料夾**填入它們所在的資料夾。`.gitignore` 排除的資料夾不會上傳，`dist` 就常被排除，所以要由建置產生。見[部署靜態網站](./git.mdx#部署靜態網站)。
+
 </Step>
 <Step>
 

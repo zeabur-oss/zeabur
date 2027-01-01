@@ -18,6 +18,9 @@ import {
   buildOptionsOf,
   newGitService,
   newGitSource,
+  otherVariables,
+  outputDirProblem,
+  outputDirSecret,
   pathProblem,
   repositoryProblems,
   urlProblem,
@@ -108,6 +111,82 @@ describe("a Build's options", () => {
         { op: "set", name: "A", value: "new" },
       ],
     })
+  })
+})
+
+describe("the output folder of a static website", () => {
+  const spa = "RAILPACK_SPA_OUTPUT_DIR"
+  const root = "RAILPACK_STATIC_FILE_ROOT"
+  const inSecret = (name: string) => ({ name, secretName: "site-build-env", key: name })
+  const change = (build: Build, options: Partial<Parameters<typeof buildOptionsChange>[1]>) =>
+    buildOptionsChange(build, { ...buildOptionsOf(build), ...options })?.env
+
+  test("is a path as the root directory, and may be in a folder that starts with a dot", () => {
+    for (const path of ["", "dist", "./apps/web/dist/", ".vitepress/dist", "docs/.vitepress/dist"])
+      expect(outputDirProblem(path), path).toBeUndefined()
+    for (const path of ["../dist", "dist/..", "a/./b", "my site", "a//b"])
+      expect(outputDirProblem(path), path).toBe("invalid")
+  })
+
+  test("is set for a project with a package.json and for one without", () => {
+    expect(change(buildOf(), { outputDir: { was: "", now: "./out/" } })).toEqual([
+      { op: "set", name: spa, value: "out" },
+      { op: "set", name: root, value: "out" },
+    ])
+  })
+
+  test("can be the root directory itself", () => {
+    for (const now of [".", "./"]) {
+      expect(outputDirProblem(now), now).toBeUndefined()
+      expect(change(buildOf(), { outputDir: { was: "", now } }), now).toEqual([
+        { op: "set", name: spa, value: "." },
+        { op: "set", name: root, value: "." },
+      ])
+      expect(change(buildOf({ outputDir: "." }), { outputDir: { was: ".", now } })).toBeUndefined()
+    }
+  })
+
+  test("emptied, its variables go and the others stay", () => {
+    const build = buildOf({ env: [inSecret("NPM_TOKEN"), inSecret(root)] })
+    expect(change(build, { outputDir: { was: "out", now: " " } })).toEqual([
+      { op: "remove", name: root },
+    ])
+  })
+
+  test("the folder the Build has makes no change", () => {
+    const build = buildOf({ outputDir: "out", env: [{ name: spa }] })
+    expect(
+      buildOptionsChange(build, {
+        ...buildOptionsOf(build),
+        outputDir: { was: "out", now: "out/" },
+      }),
+    ).toBeUndefined()
+  })
+
+  test("the field wins over the same variable typed by hand", () => {
+    const set = [
+      { name: spa, value: "typed" },
+      { name: "A", value: "1" },
+    ]
+    expect(change(buildOf(), { set, outputDir: { was: "", now: "out" } })).toEqual([
+      { op: "set", name: "A", value: "1" },
+      { op: "set", name: spa, value: "out" },
+      { op: "set", name: root, value: "out" },
+    ])
+  })
+
+  test("is read from a Secret only when the Build does not hold it, and only for Railpack", () => {
+    const env = [inSecret("NPM_TOKEN"), inSecret(root)]
+    expect(outputDirSecret(buildOf({ env }))).toEqual({ secret: "site-build-env", key: root })
+    expect(outputDirSecret(buildOf({ env, outputDir: "out" }))).toBeUndefined()
+    expect(outputDirSecret(buildOf({ env, builder: "dockerfile" }))).toBeUndefined()
+    expect(outputDirSecret(buildOf({ env: [inSecret("NPM_TOKEN")] }))).toBeUndefined()
+  })
+
+  test("has its own field, so Railpack's build variables leave it out", () => {
+    const env = [inSecret("NPM_TOKEN"), inSecret(spa)]
+    expect(otherVariables(buildOf({ env })).map((v) => v.name)).toEqual(["NPM_TOKEN"])
+    expect(otherVariables(buildOf({ env, builder: "dockerfile" }))).toEqual(env)
   })
 })
 

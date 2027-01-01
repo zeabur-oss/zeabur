@@ -45,7 +45,7 @@ GitHub Actions 可以替你构建镜像，不必升级服务器或另外买编�
 
 GitHub 上的公开仓库，Zeabur 开源版会自行决定如何构建：有 Dockerfile 就用 Dockerfile，没有就用 Railpack。要更改时，在**更多设置**的**构建方式**中选择。其他仓库 Zeabur 开源版看不到内容，表单会直接请你选择：
 
-- **Railpack**：由构建器识别应用使用的语言。
+- **Railpack**：由构建器识别应用使用的语言，也能构建[静态网站](#部署静态网站)。
 - **Dockerfile**：使用仓库中的 Dockerfile。
 - **用 AI 写 Dockerfile**：AI 会读取仓库的代码，写出 Dockerfile。哪些项目可以使用由管理员决定，见[用 AI 写 Dockerfile](#用-ai-写-dockerfile)。
 
@@ -136,6 +136,34 @@ Zeabur Builder 每分钟检查一次分支。有新提交时，Builder 会构建
 要立即构建一次，在**部署记录**中点击**重新构建**，检查变更后应用。Zeabur Builder 会使用分支的最新提交。如果想先确认构建结果再上线，关闭**新构建完成后自动部署**，检查后应用。构建成功后点击**部署最新镜像**，检查并应用镜像变更。
 
 要修改构建文件夹、Dockerfile 或构建变量，在服务的**设置** → **来源与版本**下，点击**构建选项**所在行的**编辑**。在侧边面板修改后检查并应用，下次构建时生效。
+
+## 部署静态网站
+
+静态网站不用写 Dockerfile。Railpack 会构建网页，并用 Caddy 作为网站服务器，安全性选**严格**也能运行。下面这些项目不用额外设置：
+
+| 项目 | 网站提供的文件 |
+| --- | --- |
+| 没有 `package.json`，有 `public` 文件夹 | `public` |
+| 没有 `package.json` 和 `public` 文件夹，根目录有 `index.html` | 整个根目录，`.git` 和 `.env` 开头的文件除外 |
+| Vite、Astro、Create React App、Angular | `build` 脚本生成的文件夹 |
+| 设置了 `output: 'export'` 的 Next.js | `build` 脚本生成的文件夹 |
+| 设置了 `ssr: false` 的 React Router | `build` 脚本生成的文件夹 |
+
+其他项目请在**更多设置**的**输出文件夹**中填写网页文件所在的文件夹，例如 `dist`，路径从根目录算起。`package.json` 里有自己写的 `start` 脚本时也要填，否则 Railpack 会改为运行那个脚本。项目有 `build` 脚本时，会先运行它。
+
+服务已经创建时，打开**设置** → **来源与版本**，点击**构建选项**所在行的**编辑**。修改**输出文件夹**并应用，下一次构建就会使用新的文件夹。想立即构建，就到**部署记录**点击**重新构建**。清空后，Railpack 会重新自动查找文件夹。
+
+### 网址不存在时
+
+没有 `package.json` 的网站会返回 404，有 `404.html` 就显示它。有 `package.json` 的网站会返回 `index.html`，单页应用的路由因此能正常使用。
+
+要自己决定，就在根目录添加一个名为 `Staticfile` 的文件：
+
+```yaml
+index_fallback: true
+```
+
+`true` 会返回 `index.html`，`false` 会返回 404。有 `package.json` 的网站返回 404 时是空白页，不会显示你的 `404.html`。
 
 ## 用 AI 写 Dockerfile
 
@@ -299,6 +327,16 @@ spec:
 - `web-build-env` 和 Build 的 `spec.env` 仅在有构建变量时需要。
 - Deployment 先使用不存在的 `:pending` tag，首次构建完成后由 Keel 替换。`keel.sh/policy: force` 对应**新构建完成后自动部署**。
 - 使用 Dockerfile 构建时，将 `builderRef` 改为 `dockerfile`，按需在 `spec.source` 中添加 `contextDir` 和 `dockerfile`。`ref` 留空时，表单会写入 `HEAD`，跟踪默认分支。
+- **输出文件夹**是两个值相同的构建变量：有 `package.json` 的项目读取 `RAILPACK_SPA_OUTPUT_DIR`，没有的读取 `RAILPACK_STATIC_FILE_ROOT`。表单把值保存在 `web-build-env` 中。自己写 YAML 时，可以直接写在 Build 里：
+
+  ```yaml
+  spec:
+    env:
+      - name: RAILPACK_SPA_OUTPUT_DIR
+        value: dist
+      - name: RAILPACK_STATIC_FILE_ROOT
+        value: dist
+  ```
 
 改用部署密钥时，自行生成密钥，将公钥添加到仓库，再将私钥和 `known_hosts` 放入 `kubernetes.io/ssh-auth` 机密变量。将 Build 的 `url` 改为 SSH 地址，例如 `git@github.com:acme/web.git`：
 

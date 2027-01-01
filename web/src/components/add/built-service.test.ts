@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { resolveBuilt, type Choices, type FoundFiles } from "@/components/add/built-service"
-import { builtProblems, newGitService, type GitService } from "@/model/git-service"
+import { builtProblems, newGitService, outputDirIn, type GitService } from "@/model/git-service"
 import { envVariables } from "@/model/image-service"
 
 const untouched: Choices = {
@@ -20,11 +20,13 @@ const resolve = ({
   choices = {},
   found = { dockerfile: false },
   suffix,
+  buildEnv = "",
 }: {
   form?: Partial<GitService>
   choices?: Partial<Choices>
   found?: FoundFiles
   suffix?: string
+  buildEnv?: string
 } = {}) =>
   resolveBuilt(
     { ...newGitService(), ...form },
@@ -36,7 +38,7 @@ const resolve = ({
       options,
       suffix,
       env: envVariables(""),
-      buildEnv: envVariables(""),
+      buildEnv: envVariables(buildEnv),
     },
   )
 
@@ -92,6 +94,45 @@ describe("how Zeabur builds what it found", () => {
       form: { method: "dockerfile", dockerfile: "docker/Dockerfile.prod" },
     })
     expect(built).toMatchObject({ port: "", portUnknown: true })
+  })
+})
+
+describe("the output folder of a static website", () => {
+  const names = (env: { name: string; value: string }[]) => env.map((v) => `${v.name}=${v.value}`)
+  const rules = { taken: [], badEnv: false, badBuildEnv: false }
+  const byHand = "NPM_TOKEN=t\nRAILPACK_SPA_OUTPUT_DIR=build"
+
+  test("typed by hand as a build variable, it shows in the field and is sent as typed", () => {
+    const { resolved } = resolve({ buildEnv: byHand })
+    expect(outputDirIn(resolved.buildVariables)).toBe("build")
+    expect(names(resolved.buildVariables)).toEqual(byHand.split("\n"))
+  })
+
+  test("typed by hand as a build variable, it never stops the service", () => {
+    const buildEnv = "RAILPACK_SPA_OUTPUT_DIR=/app/my site"
+    const { resolved } = resolve({ buildEnv })
+    expect(builtProblems(resolved, rules).outputDir).toBeUndefined()
+    expect(names(resolved.buildVariables)).toEqual([buildEnv])
+  })
+
+  test("the field replaces the variable typed by hand, and emptied removes it", () => {
+    const typed = resolve({ buildEnv: byHand, form: { outputDir: "./out/" } }).resolved
+    expect(names(typed.buildVariables)).toEqual([
+      "NPM_TOKEN=t",
+      "RAILPACK_SPA_OUTPUT_DIR=out",
+      "RAILPACK_STATIC_FILE_ROOT=out",
+    ])
+    const emptied = resolve({ buildEnv: byHand, form: { outputDir: "" } }).resolved
+    expect(names(emptied.buildVariables)).toEqual(["NPM_TOKEN=t"])
+  })
+
+  test("goes to Railpack only", () => {
+    const form = { outputDir: "../out" }
+    const railpack = resolve({ form }).resolved
+    expect(builtProblems(railpack, rules).outputDir).toBe("invalid")
+    const dockerfile = resolve({ form, found: { dockerfile: true } }).resolved
+    expect(builtProblems(dockerfile, rules).outputDir).toBeUndefined()
+    expect(dockerfile.buildVariables).toEqual([])
   })
 })
 

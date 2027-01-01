@@ -104,6 +104,9 @@ pub struct ZeaburBuilderBuild {
     pub context_dir: Option<String>,
     /// The Dockerfile, relative to the context; none for `Dockerfile`.
     pub dockerfile: Option<String>,
+    /// The folder Railpack serves as a static website, when `env` holds it as a literal value; a
+    /// value in a Secret is left out.
+    pub output_dir: Option<String>,
     /// The build variables, by name. A literal value is left out.
     pub env: Vec<ZeaburBuilderEnv>,
     /// The `ClusterBuilder`.
@@ -135,6 +138,17 @@ pub struct ZeaburBuilderEnv {
     pub secret_name: Option<String>,
     /// The key in that Secret.
     pub key: Option<String>,
+}
+
+/// Railpack's variables for the folder to serve: for a project with a `package.json`, and for one
+/// without.
+const OUTPUT_DIR: [&str; 2] = ["RAILPACK_SPA_OUTPUT_DIR", "RAILPACK_STATIC_FILE_ROOT"];
+
+fn output_dir(build: &Build) -> Option<String> {
+    OUTPUT_DIR.iter().find_map(|name| {
+        let variable = build.spec.env.iter().find(|e| e.name == *name)?;
+        filled(variable.value.as_ref())
+    })
 }
 
 fn env(build: &Build) -> Vec<ZeaburBuilderEnv> {
@@ -563,6 +577,7 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
         archive_digest: folder,
         context_dir: text(source.context_dir.as_deref()),
         dockerfile: text(source.dockerfile.as_deref()),
+        output_dir: output_dir(build),
         env: env(build),
         builder: filled(Some(&spec.builder_ref)),
         suspended: spec.suspend,
@@ -737,6 +752,31 @@ mod tests {
                 .unwrap()
                 .contains("production")
         );
+    }
+
+    #[test]
+    fn the_output_folder_is_shown_from_either_variable_but_not_from_a_secret() {
+        let read = |env: serde_json::Value| {
+            let build = object(serde_json::json!({
+                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
+                "metadata": {"name": "web", "namespace": "demo"},
+                "spec": {"builderRef": "railpack", "source": {"type": "archive"}, "env": env}
+            }));
+            builds(&[build], None).remove(0).output_dir
+        };
+        let literal = |name: &str| serde_json::json!([{"name": name, "value": "dist"}]);
+        assert_eq!(
+            read(literal("RAILPACK_SPA_OUTPUT_DIR")).as_deref(),
+            Some("dist")
+        );
+        assert_eq!(
+            read(literal("RAILPACK_STATIC_FILE_ROOT")).as_deref(),
+            Some("dist")
+        );
+        assert_eq!(read(literal("NODE_ENV")), None);
+        let secret = serde_json::json!([{"name": "RAILPACK_SPA_OUTPUT_DIR", "valueFrom":
+            {"secretKeyRef": {"name": "web-build-env", "key": "RAILPACK_SPA_OUTPUT_DIR"}}}]);
+        assert_eq!(read(secret), None);
     }
 
     #[test]
