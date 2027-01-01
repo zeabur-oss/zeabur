@@ -207,7 +207,10 @@ test("static websites build from a folder and answer over HTTP", async ({ page, 
       await drawer.getByRole("button", { name: "Review changes" }).click()
       await drawer.getByRole("button", { name: "Save build options" }).click()
       await expect(drawer).toBeHidden({ timeout: 30_000 })
-      const rebuilt = await planAndApply(developer, project, [{ op: "rebuild", build: name }])
+      // An ordinary build reuses the plan that Railpack made for the last one, with its folder.
+      const rebuilt = await planAndApply(developer, project, [
+        { op: "rebuild", build: name, cachePolicy: "Ignore" },
+      ])
       expect(rebuilt.status, JSON.stringify(rebuilt.body)).toBe(200)
       await expect
         .poll(async () => (await get(name)).text, { timeout: 900_000, intervals: [5_000] })

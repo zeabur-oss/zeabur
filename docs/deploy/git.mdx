@@ -135,7 +135,7 @@ Each container has its own source. Saving your choice doesn't restart the servic
 
 To start a build now, select **Build again** in **Deployments**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**, then review and apply. After the build succeeds, select **Deploy latest image**, then review and apply the image change.
 
-To change the build folder, Dockerfile, output folder, or build variables, select **Edit** on the **Build options** row under **Settings** → **Source and version**. Review and apply the changes from the drawer. Changes take effect on the next build.
+To change the build folder, Dockerfile, or build variables, select **Edit** on the **Build options** row under **Settings** → **Source and version**. Review and apply the changes from the drawer. Changes take effect on the next build.
 
 ## Deploy a static website
 
@@ -151,7 +151,7 @@ A static website needs no Dockerfile. Railpack builds the pages and serves them 
 
 For any other project, enter the folder with the finished files, such as `dist`, in **Output folder** under **More settings**. The path starts from the root directory. Do the same when `package.json` has a `start` script of its own: without an output folder, Railpack runs that script instead. If there is a `build` script, it runs first.
 
-For a service that already exists, go to **Settings** → **Source and version** and select **Edit** on the **Build options** row. Change **Output folder**, apply it, then select **Build again** in **Deployments**. Clear the field to let Railpack find the folder again.
+For a service that already exists, go to **Settings** → **Source and version** and select **Edit** on the **Build options** row. Change **Output folder** and apply it. Then open **More build actions** beside **Build again** in **Deployments** and select **Build again without the cache**, because an ordinary build keeps the folder of the last successful one. Clear the field to let Railpack find the folder again.
 
 ### Paths that don't exist
 
