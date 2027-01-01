@@ -167,7 +167,7 @@ index_fallback: true
 
 ## Write a Dockerfile with AI
 
-Choose **Write a Dockerfile with AI** for a repository that has no Dockerfile and that Railpack can't build. The first build sends the repository's code to the model provider, which writes a Dockerfile, and then builds it. Zeabur Builder saves that Dockerfile, and later builds reuse it without the model. When the repository has a Dockerfile of its own, the build uses that one and sends nothing.
+Choose **Write a Dockerfile with AI** for a repository that has no Dockerfile and that Railpack can't build. The first build sends the repository's code to the model provider, which writes a Dockerfile, and then builds it. Zeabur Builder saves that Dockerfile, and later builds reuse it without the model. When the repository has a Dockerfile of its own, the build uses that one and sends nothing. If you add or edit a Dockerfile later, the next build uses it. After you change **Root directory**, AI reads the new folder and writes another Dockerfile, unless that folder has one.
 
 ### Let a project use AI
 

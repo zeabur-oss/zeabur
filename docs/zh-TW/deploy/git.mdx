@@ -167,7 +167,7 @@ index_fallback: true
 
 ## 用 AI 寫 Dockerfile
 
-儲存庫沒有 Dockerfile、Railpack 也建置不了時，選**用 AI 寫 Dockerfile**。第一次建置會把儲存庫的程式碼傳給模型服務商，寫出 Dockerfile 再用它建置。Zeabur Builder 會儲存這份 Dockerfile，之後的建置直接沿用，不再使用模型。儲存庫本身有 Dockerfile 時，建置會直接用它，不會傳出程式碼。
+儲存庫沒有 Dockerfile、Railpack 也建置不了時，選**用 AI 寫 Dockerfile**。第一次建置會把儲存庫的程式碼傳給模型服務商，寫出 Dockerfile 再用它建置。Zeabur Builder 會儲存這份 Dockerfile，之後的建置直接沿用，不再使用模型。儲存庫本身有 Dockerfile 時，建置會直接用它，不會傳出程式碼。之後才新增或修改 Dockerfile，下一次建置也會生效。改了**根目錄**後，如果新的資料夾沒有 Dockerfile，AI 會讀取裡面的程式碼，重新寫一份。
 
 ### 讓專案使用 AI
 
