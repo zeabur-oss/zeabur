@@ -65,7 +65,7 @@ export function kubeNotes(t: Translate, objects: readonly Warned[], enforced?: L
   return [...groups.values()].map(({ level, about, raw }): KubeNote => {
     const labelled = about.length > 1 ? about.map((o, i) => `${o.kind}/${o.name}: ${raw[i]}`) : raw
     if (!level) {
-      const names = about.map((o) => `${kindName(t, o.kind)} ${o.name}`)
+      const names = [...new Set(about.map((o) => `${kindName(t, o.kind)} ${o.name}`))]
       return {
         text: t("plan.kubeWarning", bounded(t, names).text),
         health: "warn",
@@ -73,7 +73,7 @@ export function kubeNotes(t: Translate, objects: readonly Warned[], enforced?: L
         open: true,
       }
     }
-    const names = about.map((o) => o.name)
+    const names = [...new Set(about.map((o) => o.name))]
     const before = about.every((o) => o.sameSecurity)
     const refused = enforced !== undefined && order.indexOf(enforced) >= order.indexOf(level)
     return {

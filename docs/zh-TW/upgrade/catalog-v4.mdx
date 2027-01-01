@@ -3,31 +3,27 @@ title: 為 v0.4.0 調整元件和自己架設的 Catalog
 description: 用 kubectl 和 helm，把 Velero 的存放位置移出設定、選擇哪些專案能用 SeaweedFS，並更改自己架設的 Zeabur Catalog 網址。
 ---
 
-Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。有四種情況可能要自己動手調整。每一節都從檢查開始，看你的叢集需不需要調整。請在升級 Zeabur 開源版之前先檢查：
+Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。這一頁是[升級](notes.mdx)時只有部分叢集要做的步驟：
 
-| 情況 | 什麼時候做 |
+| 哪些叢集要做 | 什麼時候做 |
 | --- | --- |
-| [Velero](#velero) 的存放位置寫在元件設定裡 | 升級 Zeabur 開源版之後、更新 Velero 之前 |
-| [SeaweedFS](#seaweedfs) 只能在自己的 Namespace 裡使用 | 想讓專案使用它時才需要 |
-| [Zeabur Builder](#zeabur-builder) 開啟了 AI 建置器，或改過建置快取的大小或儲存類別 | 更新 Zeabur Builder 的時候 |
-| [自己架設 Zeabur Catalog](#自己架設的-catalog) | 和升級 Zeabur 開源版一起做 |
+| 裝了 [Velero](#velero) | [執行升級腳本](notes.mdx#執行升級腳本)和更新元件的時候 |
+| [SeaweedFS](#seaweedfs) 目前只能在自己的 Namespace 裡使用，想讓專案也能用 | 升級之後隨時可以做 |
+| [Zeabur Builder](#zeabur-builder) 開啟了 AI 建置器，或改過建置快取 | 更新 Zeabur Builder 的時候 |
+| 使用[自己架設的 Zeabur Catalog](#自己架設的-catalog) | 和升級 Zeabur 開源版一起做 |
 
-你需要 `kubectl`、`helm` 和叢集管理員的權限，並在 `bash` 或 `zsh` 裡執行。Velero 和 AI 建置器還會用到[升級腳本](notes.mdx#執行升級腳本)。不想用介面更新 Velero 或 SeaweedFS 的話，還需要一台連得到公開 Zeabur Catalog 的電腦，以及和 Zeabur 開源版同一版的 `zeaburctl`。
-
-同一節的指令請在同一個終端機裡依序執行，因為後面的指令會用到前面定義的內容。每一步的檢查都符合，才繼續下一步。這些指令都不會印出金鑰。
-
-這些步驟適用於由 Zeabur 開源版安裝的元件。如果元件是用 Flux、Argo CD 或你自己的 `helm install` 安裝的，請在那裡修改同樣的值。
+指令需要 `kubectl`、`helm` 和叢集管理員的權限，並在 `bash` 或 `zsh` 裡執行。如果元件是用 Flux、Argo CD 或你自己的 `helm install` 安裝的，請在那裡修改同樣的值。
 
 ## Velero
 
-Catalog v4 的 Velero 不再從元件設定讀取 S3 金鑰。如果存放位置還在設定裡就更新，備份會停止，所以 Zeabur 開源版 v0.4.0 會擋下這次更新。有一支腳本會把存放位置移到**叢集** → **備份**管理的地方。儲存貯體裡的備份不會變動。
+Catalog v4 的 Velero 不再從元件設定讀取 S3 金鑰。腳本把存放位置移到**叢集** → **備份**之前，Zeabur 開源版 v0.4.0 會擋下 Velero 的更新。儲存貯體裡的備份不會變動。
 
 <Steps>
 <Step>
 
 ### 移動存放位置
 
-把 Zeabur 開源版升級到 v0.4.0 之後，執行：
+[執行全部升級腳本的指令](notes.mdx#執行升級腳本)已經包含這一步。只想執行這一支的話：
 
 ```sh
 bash v0.4/0003-velero-location.sh apply
@@ -41,7 +37,7 @@ bash v0.4/0003-velero-location.sh apply
 
 腳本停下來時，訊息會寫出原因：
 
-- **`update Velero once first`**：較早的 v0.3 把設定存在別的地方。趁 Zeabur 開源版還在 v0.3.15，到**叢集** → **元件**更新一次 Velero，再執行腳本。如果 Zeabur 開源版更舊，請先升級到 v0.3.15。
+- **`update Velero once first`**：較早的 v0.3 把設定存在別的地方。升級到 v0.4.0 之前，請先[在 v0.3.15 更新一次 Velero](notes.mdx#升級之前)。
 - **`the location comes from outside the settings` 或 `isn't the one that Helm installed`**：存放位置是用其他方式設定的，例如手寫的 `valuesContent`。請問當初設定的人。
 - **`velero-backup-key isn't the key that the backups need`**：請停下來，先找到正確的金鑰，再做其他更改。
 - **`Velero can't use the bucket`**：出現 `AccessDenied`、`InvalidAccessKeyId` 或 `SignatureDoesNotMatch` 時，金鑰不對，或是沒有使用這個儲存貯體的權限；出現 `x509` 時，CA 憑證不對；出現 `NoSuchBucket` 時，和 `velero-before/location.yaml` 裡的儲存貯體比對。到**叢集** → **備份**改好，再執行一次腳本。
@@ -88,197 +84,46 @@ bash v0.4/0003-velero-location.sh apply
 
 ### 更新 Velero
 
-在**叢集** → **元件**打開 Velero，按**更新到 …**。如果 Velero 已經是最新版本，按鈕會是**套用變更**。不想用介面的話，改用 `zeaburctl`：
+到**叢集** → **元件**打開 Velero，按**更新到 …**。如果 Velero 已經是最新版，按鈕會是**套用變更**。不想用介面的話，[用 `zeaburctl` 重新匯出 Velero](../cluster/components.mdx#用-zeaburctl-安裝)。
 
-```sh
-zeaburctl components export velero > velero.yaml
-kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/component=velero -f velero.yaml
-```
+接著到**叢集** → **備份**按**立即備份**。
 
-`kubectl apply` 只會印出一行 `helmchart.helm.cattle.io/velero serverside-applied`。
-
-接著等更新完成：
-
-```sh
-validated() { kubectl -n velero get backupstoragelocation default -o jsonpath='{.status.lastValidationTime}'; }
-recheck() { was=$(validated); for i in $(seq 40); do [ "$(validated)" != "$was" ] && break; sleep 5; done
-  kubectl -n velero get backupstoragelocation default -o jsonpath='{.status.phase} {.status.lastValidationTime} {.status.message}{"\n"}'; }
-for i in $(seq 60); do sleep 5; [ "$(helm get all velero -n velero --template '{{.Release.Config.credentials.useSecret}} {{.Release.Info.Status}}')" = 'false deployed' ] && break; done
-helm status velero -n velero | grep '^STATUS'
-kubectl -n velero rollout status deployment/velero --timeout=180s
-recheck
-helm get all velero -n velero --template 'useSecret={{.Release.Config.credentials.useSecret}}{{"\n"}}'
-```
-
-**檢查**：狀態是 `deployed`，副本更新成功，`recheck` 顯示 `Available`，而且時間比之前晚，最後一行是 `useSecret=false`。
-
-- **最後一行是 `useSecret=true`**：更新沒有執行。先確認 `kubectl apply` 有印出那一行。
-- **`kubectl apply` 回報衝突**：這個欄位是其他工具設定的。先查出是哪個工具，再決定怎麼改。
-- **狀態一直是 `failed`**：用 `kubectl -n kube-system logs job/helm-install-velero --tail=30` 看原因。
-
-</Step>
-<Step>
-
-### 做一次備份，並讀取舊的備份
-
-把 `project` 換成最舊的一份已完成備份（`Completed`）裡有的專案。這些指令會重新備份這個專案，並把最舊備份裡的 ConfigMap 還原到新的 Namespace `check-v4`。如果已經有同名的 Namespace，請在後面每個指令裡換成別的名稱。因為只還原 ConfigMap，不會多啟動一份服務，也不會動到網域。
-
-```sh
-project=my-project
-old=$(kubectl -n velero get backups.velero.io --sort-by=.metadata.creationTimestamp -o jsonpath='{range .items[?(@.status.phase=="Completed")]}{.metadata.name}{"\n"}{end}' | head -1)
-kubectl create -f - <<EOF
-apiVersion: velero.io/v1
-kind: Backup
-metadata: {name: after-v4, namespace: velero}
-spec: {includedNamespaces: [$project], storageLocation: default, ttl: 720h0m0s}
----
-apiVersion: velero.io/v1
-kind: Restore
-metadata: {name: check-v4, namespace: velero}
-spec:
-  backupName: $old
-  includedNamespaces: [$project]
-  includedResources: [configmaps]
-  namespaceMapping: {$project: check-v4}
-EOF
-kubectl -n velero wait backups.velero.io/after-v4 --for=jsonpath='{.status.phase}'=Completed --timeout=300s
-kubectl -n velero wait restores.velero.io/check-v4 --for=jsonpath='{.status.phase}'=Completed --timeout=300s
-kubectl -n check-v4 get configmaps
-```
-
-**檢查**：兩個 `wait` 指令都以 `condition met` 結束，並列出專案的 ConfigMap。
-
-如果其中一個等到逾時，查看狀態和原因：
-
-```sh
-kubectl -n velero get backups.velero.io/after-v4 restores.velero.io/check-v4 -o yaml
-kubectl -n velero logs deployment/velero --tail=50
-```
-
-如果只有舊的備份無法讀取，先把 `velero-backup-key` 和你保存的那一份比對，再做其他處理。
-
-要還原整個專案，見[從備份還原](../cluster/backups.mdx#從備份還原)。
+**檢查**：新的備份順利完成，舊的備份也還在清單裡。
 
 </Step>
 <Step>
 
 ### 刪除不再使用的內容
 
-先確認 Velero 已經不再使用舊的 Secret：
+先確認 Velero 和存放位置都沒有用到舊的 Secret：
 
 ```sh
 { kubectl -n velero get deployment velero -o yaml; kubectl -n velero get backupstoragelocations.velero.io -o yaml; } |
   grep -cE 'velero-credentials|velero-ca'
 ```
 
-**檢查**：印出 `0`。如果是其他數字，請保留 Secret。可能是更新還沒完成，要回到[更新 Velero](#更新-velero)；也可能是別的存放位置還在用。
-
-再刪除還原出來的內容和兩個舊的 Secret：
+印出 `0` 就可以刪除。如果是其他數字，表示還有東西在用，請先留著。
 
 ```sh
-kubectl delete namespace check-v4
-kubectl -n velero delete restores.velero.io check-v4
 kubectl -n velero delete secret velero-credentials velero-ca
-recheck
 ```
 
-**檢查**：`recheck` 還是顯示 `Available`，而且時間比之前晚。
-
-把 `velero-before/secrets.yaml` 存到叢集以外安全的地方，再刪除 `velero-before` 資料夾。`after-v4` 這份備份會在 30 天後到期。
+把 `velero-before/secrets.yaml` 存到叢集以外的安全地方，再刪除 `velero-before` 資料夾。
 
 </Step>
 </Steps>
 
 ## SeaweedFS
 
-以前要回答兩個問題，Catalog v4 只問一個：哪些專案能用 SeaweedFS。清單留空，就是所有專案。
+如果 `rbac.clusterWide` 是關閉的，`watchNamespaces` 也沒有選擇專案，SeaweedFS 就只能在自己的 Namespace 裡使用。更新不會改變這一點，更新後的表單只會列出 `seaweedfs-operator` 這個專案。
 
-如果現在關閉了 `rbac.clusterWide`，又沒有在 `watchNamespaces` 選任何專案，SeaweedFS 只能在自己的 Namespace 裡使用。更新不會改變這一點，更新後表單上只會選取 `seaweedfs-operator`。如果你要的就是這樣，照平常的方式更新 SeaweedFS。想讓專案使用它，可以在更新後到表單裡選，或照下面的步驟做。
-
-<Steps>
-<Step>
-
-### 看 SeaweedFS 需不需要調整
-
-第二個指令會列出已經在用 SeaweedFS 的專案，下一步要把這些專案都放進清單。
+想讓專案也能使用，到**叢集** → **元件**更新 SeaweedFS，再到表單選擇專案。已經在用 SeaweedFS 的專案也要一起選，用這個指令查看：
 
 ```sh
-helm get all seaweedfs-operator -n seaweedfs-operator --template 'clusterWide={{.Release.Config.rbac.clusterWide}} projects={{.Release.Config.watchNamespaces}}{{"\n"}}'
 kubectl get seaweeds.seaweed.seaweedfs.com -A
 ```
 
-如果第一行是 `clusterWide=false`，而且 `projects=` 後面是 `<no value>`、`<nil>` 或 `[]`，SeaweedFS 就只能在自己的 Namespace 裡使用。
-
-</Step>
-<Step>
-
-### 選擇專案
-
-把 `projects` 設成下面其中一種：
-
-- **部分專案**：列出專案，例如 `'["shop","blog"]'`。每個 Namespace 都必須已經存在。
-- **和現在一樣，只有自己的 Namespace**：`'["seaweedfs-operator"]'`。
-- **所有專案**：`'[]'`，並把指令裡的值改成 `"clusterWide":true`。這樣 SeaweedFS Operator 就能讀取叢集裡所有的 Secret。
-
-```sh
-projects='["my-project"]'
-was=$(helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}}')
-kubectl -n kube-system patch helmchartconfig seaweedfs-operator --type=merge --field-manager=zeabur-settings \
-  -p '{"spec":{"failurePolicy":"retry","values":{"rbac":{"clusterWide":false},"watchNamespaces":'"$projects"'}}}'
-```
-
-叢集接著會用新的設定執行 Helm。加上 `failurePolicy: retry`，執行失敗時會保留 Operator；沒有這一項，清單裡只要有一個名稱寫錯，Operator 就會被解除安裝。
-
-</Step>
-<Step>
-
-### 檢查專案
-
-```sh
-for i in $(seq 60); do sleep 5; case $(helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}} {{.Release.Info.Status}}') in "$was "*) ;; *deployed) break ;; esac; done
-kubectl -n seaweedfs-operator rollout status deployment/seaweedfs-operator --timeout=180s
-helm status seaweedfs-operator -n seaweedfs-operator | grep '^STATUS'
-kubectl -n seaweedfs-operator get deployment seaweedfs-operator -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}'
-kubectl get rolebindings -A | grep seaweedfs-operator
-```
-
-**檢查**：狀態是 `deployed`，`--watch-namespaces` 列出你選的專案，每個專案也都有一個 RoleBinding。如果選的是所有專案，就不會有 `--watch-namespaces`，各專案裡也不會有 RoleBinding。
-
-如果參數沒有改變，用 `kubectl -n kube-system logs job/helm-install-seaweedfs-operator --tail=30` 看原因，通常是有 Namespace 不存在。改好清單後，再做一次[選擇專案](#選擇專案)。
-
-</Step>
-<Step>
-
-### 更新 SeaweedFS
-
-打開**叢集** → **元件**更新 SeaweedFS，你選的專案會保留下來。不想用介面的話，改用 `zeaburctl`：
-
-```sh
-was=$(helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}}')
-zeaburctl components export seaweedfs-operator > seaweedfs.yaml
-kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml
-```
-
-`kubectl apply` 只會印出一行 `helmchart.helm.cattle.io/seaweedfs-operator serverside-applied`。接著等更新完成：
-
-```sh
-want=$(kubectl create --dry-run=client -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml -o jsonpath='{.spec.version}')
-release() { helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}} {{.Release.Chart.Metadata.Version}} {{.Release.Info.Status}}'; }
-for i in $(seq 60); do sleep 5; case $(release) in "$was "*) ;; *" $want deployed") break ;; esac; done
-kubectl -n seaweedfs-operator rollout status deployment/seaweedfs-operator --timeout=180s
-echo "before: $was; wanted chart: $want; now: $(release)"
-kubectl -n seaweedfs-operator get deployment seaweedfs-operator -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}'
-kubectl get rolebindings -A | grep seaweedfs-operator
-```
-
-**檢查**：`now` 顯示目標的 chart 版本和 `deployed`，`--watch-namespaces` 列出你選的專案，每個專案也都有一個 RoleBinding。如果選的是所有專案，就不會有 `--watch-namespaces`，各專案裡也不會有 RoleBinding。
-
-- **`now` 開頭的數字和 `before` 一樣**：什麼都沒有變。如果 chart 已經是目標版本，就不需要更新。不是的話，先確認 `kubectl apply` 有印出那一行，再用 `kubectl -n kube-system logs job/helm-install-seaweedfs-operator --tail=30` 看原因。
-- **狀態是 `failed`**：用同一個指令看原因。更新前的 SeaweedFS Operator 會繼續執行。
-- **`kubectl apply` 回報衝突**：這個欄位是其他工具設定的。先查出是哪個工具，再決定怎麼改。
-
-</Step>
-</Steps>
+清單留空代表所有專案，這時 SeaweedFS Operator 可以讀取叢集裡的每一個 Secret。
 
 ## Zeabur Builder
 
@@ -286,7 +131,7 @@ kubectl get rolebindings -A | grep seaweedfs-operator
 
 ### 保留 AI 建置器
 
-只有用 `agent.enabled` 開啟了 AI 建置器才需要做。從 Zeabur Builder 0.4 開始，AI 建置器改由你自己建立和修改。直接更新的話，Helm 會刪掉現有的 AI 建置器，所以更新之前請先執行這支腳本：
+只有用 `agent.enabled` 開啟了 AI 建置器才需要做。從 Zeabur Builder 0.4 開始，AI 建置器改由你自己建立和修改。直接更新的話，Helm 會刪掉現有的 AI 建置器，所以更新之前請先[執行升級腳本](notes.mdx#執行升級腳本)。只想執行 AI 建置器這一支的話：
 
 ```sh
 bash v0.4/0004-ai-builder.sh apply

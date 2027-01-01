@@ -98,6 +98,15 @@ describe("a Pod Security warning", () => {
   })
 })
 
+test("a service with two warnings is named once", () => {
+  const baseline =
+    'would violate PodSecurity "restricted:latest": allowPrivilegeEscalation != false'
+  const warned = [object("brochure", [restricted, baseline], { before: null })]
+  expect(kubeNotes(english, warned)[0]?.text).toBe(
+    "brochure falls short of the Strict security standard.",
+  )
+})
+
 test("any other warning keeps Kubernetes's words in view", () => {
   const target = { apiVersion: "v1", kind: "ConfigMap", name: "shop", plural: "configmaps" }
   const said = [object("shop", [deprecated], { target })]

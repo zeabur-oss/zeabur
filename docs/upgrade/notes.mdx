@@ -9,19 +9,49 @@ If you're skipping versions, start at the version you run now and read every sec
 
 ## v0.3 → v0.4.0
 
-Before upgrading, add private hosts and ports absent from startup settings to [`allowedPrivateHosts`](../install/existing-cluster.mdx#allow-private-hosts-for-the-panel) or `ZEABUR_ALLOWED_PRIVATE_HOSTS`. Include private S3 endpoints in Velero download URLs, registries and their sign-in and layer hosts, API overrides in GitHub App Secrets, and catalog download hosts. Otherwise the panel can no longer read from them. Velero can still make backups. Skip hosts already set for builds, metrics, logs, the catalog and the GitHub API at startup.
+Some clusters need a change [before the upgrade](#before-the-upgrade). Then upgrade in three steps:
 
-Zeabur OSS v0.4.0 reads Zeabur Catalog v4. [Prepare your components and your own Catalog for v0.4.0](catalog-v4.mdx) shows how to check whether your cluster needs a manual step, and when to do it.
+1. Upgrade Zeabur OSS with Helm, or [with Argo CD or Flux](steps.mdx#upgrade-with-argo-cd):
+
+   ```sh
+   helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+     --version 0.4.0 \
+     --namespace zeabur --reset-then-reuse-values
+   kubectl -n zeabur rollout status deployment/zeabur
+   ```
+
+2. [Run the upgrade scripts](#run-the-upgrade-scripts) with one command.
+3. Open **Cluster** → **Components**, and update [Zeabur Builder](#update-zeabur-builder) and [Velero](catalog-v4.mdx#velero).
+
+If the cluster has neither Zeabur Builder nor Velero, no template was deployed with **Save deployment history** and no port was opened before v0.3.14, you need only the first step.
+
+### Before the upgrade
+
+| Your cluster | What to do |
+| --- | --- |
+| Administrators can sign in with **Security keys only** | [Download the scripts](#run-the-upgrade-scripts), then run `bash v0.4/0001-admin-sign-in.sh apply`. It keeps the sign-in setting for administrators |
+| The panel reads from a private host that isn't in its startup settings, such as a registry or the S3 storage of your backups | Add its host and port to [`allowedPrivateHosts`](../install/existing-cluster.mdx#allow-private-hosts-for-the-panel) or `ZEABUR_ALLOWED_PRIVATE_HOSTS` |
+| `proxy.*` is set in your Helm values | Add `--set proxy=null` to the upgrade command. If `proxy.logs.url` pointed to your own VictoriaLogs, set `logsStore.service` in the form `namespace/name:port` |
+| It reads your own copy of Zeabur Catalog | [Put the new files in place and change the address](catalog-v4.mdx#your-own-catalog) in the upgrade command |
+| Velero was last changed in **Components** with v0.3.5 or earlier | Upgrade Zeabur OSS to v0.3.15, and update Velero once in **Cluster** → **Components** |
+| You need a template's settings from an earlier version | Restore them in v0.3 |
 
 ### Run the upgrade scripts
 
-Eight small scripts find what v0.3 left in your cluster. You need `bash`, `kubectl`, `helm` and `jq` with cluster administrator rights. Download the scripts and run them all before you upgrade. Without `apply` they change nothing, and each one tells you whether there is something to do:
+The scripts need `bash`, `kubectl`, `helm`, `jq` and cluster administrator rights. Download them:
 
 ```sh
 curl -fsSL https://github.com/zeabur-oss/zeabur/archive/refs/tags/v0.4.0.tar.gz |
   tar -xz --strip-components=3 zeabur-0.4.0/scripts/upgrade/v0.4
-for script in v0.4/0*.sh; do bash "$script"; done
 ```
+
+After you upgrade Zeabur OSS and before you update the components, run them all:
+
+```sh
+for script in v0.4/0*.sh; do bash "$script" apply; done
+```
+
+Each script asks before it changes something, or says `nothing to do`. If one stops, correct what it names and run the command again. To see what the scripts would change, leave out `apply`.
 
 On a server you set up with [Zeatend](../install/one-command.mdx), first open a root shell. On K3s:
 
@@ -37,18 +67,14 @@ sudo -i
 export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/bin"
 ```
 
-If a script has something to change, run it again with `apply`, for example `bash v0.4/0001-admin-sign-in.sh apply`. It asks before it changes anything. You can run each script on its own and as often as you want: it goes on where it stopped.
-
-| Script | What it does | When |
-| --- | --- | --- |
-| `0001-admin-sign-in.sh` | Keeps **Security keys only** for administrators, which has a new name in the settings | Before the upgrade |
-| `0002-old-public-ports.sh` | Brings back **Close** for ports opened before v0.3.14 | Any time |
-| `0003-velero-location.sh` | [Moves Velero's storage location](catalog-v4.mdx#velero) out of its settings | After you upgrade Zeabur OSS, before you update Velero |
-| `0004-ai-builder.sh` | [Keeps the AI builder](catalog-v4.mdx#keep-the-ai-builder) | Before you update Zeabur Builder |
-| `0005-proxy-values.sh` | Lists `proxy.*` in your Helm values. Remove them. If `proxy.logs.url` pointed to your own VictoriaLogs, set `logsStore.service` in the form `namespace/name:port` | Together with the upgrade |
-| `0006-github-projects.sh` | Lists the GitHub accounts whose [projects you save once more](#save-the-projects-of-each-github-account-once) | After the upgrade |
-| `0007-old-certificates.sh` | Lists the Secrets of your own certificates that no domain uses any more, with the command that deletes each one | Any time |
-| `0008-template-edits.sh` | [Keeps the YAML edits](#template-deployment-history) people made when deploying a template | After you upgrade Zeabur OSS, before you upgrade a template |
+| Script | What it does |
+| --- | --- |
+| `0001-admin-sign-in.sh` | Keeps the sign-in setting for administrators. Run it [before the upgrade](#before-the-upgrade) |
+| `0002-old-public-ports.sh` | Brings back **Close** for ports opened before v0.3.14 |
+| `0003-velero-location.sh` | [Moves Velero's storage location](catalog-v4.mdx#velero) out of its settings |
+| `0004-ai-builder.sh` | [Keeps the AI builder](catalog-v4.mdx#keep-the-ai-builder) when you update Zeabur Builder |
+| `0006-github-projects.sh` | Lists the GitHub accounts whose [projects you save once more](#save-the-projects-of-each-github-account-once) |
+| `0008-template-edits.sh` | [Keeps the YAML edits](#template-deployment-history) people made when deploying a template |
 
 ### What changed
 
@@ -62,7 +88,7 @@ Before the replicas of a server move, Zeabur OSS no longer forecasts what happen
 
 Zeabur OSS no longer saves a deployment history for templates, so **Save deployment history** and going back to the settings of an earlier version are gone. YAML edits made when deploying a template are now kept like any later change: an upgrade keeps your value, and shows the template's next to it.
 
-Run `bash v0.4/0008-template-edits.sh apply` after you upgrade Zeabur OSS. It keeps the edits made with v0.3, then deletes the old history. Until then, upgrading a template with a deployment history stops and asks for this script. If you still need the settings of an earlier version, go back to them in v0.3 before you upgrade.
+`0008-template-edits.sh` keeps the edits made with v0.3, then deletes the old history. Until you [run the scripts](#run-the-upgrade-scripts), upgrading a template with a deployment history stops and asks for this one.
 
 ### Restoring backups from v0.3
 
@@ -83,7 +109,7 @@ Only for a cluster with Zeabur Builder. Update it to 0.5.0 right after you upgra
 
 2. If you set `--buildkitd-pending-grace` in `extraArgs`, remove it. Zeabur Builder no longer starts with it.
 3. Wait until no build is running. A build that runs during the update finishes without an image, and you have to build it again.
-4. Upgrade Zeabur OSS, then update Zeabur Builder. If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
+4. Update Zeabur Builder. If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
 
 Update scripts that start a build with the `builder.zeabur.com/rebuild` annotation or read a Build's `status.latestImage`: see [Do the same with kubectl](../deploy/git.mdx#do-the-same-with-kubectl). [Zeabur Builder's changelog](https://github.com/zeabur-oss/builder/blob/main/CHANGELOG.md) lists every renamed field.
 

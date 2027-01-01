@@ -499,6 +499,31 @@ pub(crate) mod tests {
         let object = &planned["objects"][0];
         assert_eq!(object["target"]["kind"], "BuildRun");
         assert_eq!(object["after"]["spec"]["buildRef"], "web");
+
+        // Zeabur Builder 0.3 requires a field that Zeabur no longer sends.
+        let mut refusal = zeabur_core::problem::Status::new(422, "Invalid", "BuildRun is invalid");
+        refusal.details = Some(Box::new(zeabur_core::problem::StatusDetails {
+            kind: "BuildRun".to_owned(),
+            causes: vec![zeabur_core::problem::StatusCause {
+                field: "spec.revision".to_owned(),
+                reason: "FieldValueRequired".to_owned(),
+                message: "Required value".to_owned(),
+            }],
+            ..zeabur_core::problem::StatusDetails::default()
+        }));
+        cluster.update(|s| {
+            s.create_refusals.insert("BuildRun".to_owned(), refusal);
+        });
+        let (status, problem) = post(
+            app,
+            "/api/v1/projects/shop/plan",
+            &json!({"changes": [{"op": "rebuild", "build": "web"}]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["summary"]["key"], "problem.summary.olderBuilder");
+        assert_eq!(problem["fixKey"]["key"], "problem.invalid.fix.olderBuilder");
+        assert_eq!(problem["fields"][0]["field"], "spec.revision");
     }
 
     #[tokio::test]

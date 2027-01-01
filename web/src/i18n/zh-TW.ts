@@ -324,6 +324,7 @@ export const zhTW: Messages = {
   "cluster.attSkew.fix": "讓 kubelet 和控制平面使用相同的次版本。",
   "cluster.attComponents": (n) => `${n} 個元件比已測試的版本舊`,
   "cluster.attComponent.why": "仍可執行，但 Zeabur 開源版測試時使用的是較新版本。",
+  "cluster.attBuilder.why": "更新 Zeabur Builder 之前，「重新建置」和上傳資料夾可能無法使用。",
   "cluster.attComponent.fix": "到「元件」升級。",
   "cluster.versionOf": (version, tested) => `${version}，已測試 ${tested}`,
   "cluster.showMembers": (n) => `顯示全部 ${n} 個`,
@@ -5574,6 +5575,8 @@ export const zhTW: Messages = {
     `向叢集管理員要求 ${p.rule} 的權限，例如建立授予這項權限的 ClusterRole，以及綁定到你的 ClusterRoleBinding。`,
   "sentence.problem.forbidden.fix.sendGrant": () =>
     "把下面的設定交給管理員。這份設定只授予這項權限，而且只在這個專案有效。",
+  "sentence.problem.invalid.fix.olderBuilder": () =>
+    "先到「叢集」→「元件」更新 Zeabur Builder，或請管理員更新，再試一次。",
   "sentence.problem.conflict.fix.olderCrd": () =>
     "請到當初安裝的地方升級這個 CRD，再檢查一次變更。",
   "sentence.problem.conflict.fix.storedVersionDropped": () =>
@@ -5681,6 +5684,7 @@ export const zhTW: Messages = {
     "Velero 的備份存放位置還在用舊的設定，直接更新會讓備份停止。請先照步驟搬移存放位置，再更新。",
   "sentence.problem.summary.builderAgent": () =>
     "從這個版本起，AI 建置器改由你自己管理，直接更新會失敗，或把它刪掉。請先照步驟保留它，再更新。",
+  "sentence.problem.summary.olderBuilder": () => "Zeabur Builder 版本太舊，無法開始建置。",
   "sentence.problem.summary.backupKey": () => "這份備份是用另一把金鑰加密的",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。填這個大小或更大的值。`,
