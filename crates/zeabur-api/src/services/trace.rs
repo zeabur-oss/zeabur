@@ -7,15 +7,13 @@
 //! diagnosis, with a plan where Zeabur can write the fix: a Service whose `targetPort` names no
 //! port of the containers, when they declare exactly one of its protocol, is pointed at it.
 
-use std::collections::BTreeMap;
-
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_gaps::{
-    Certificate, Certificates, Challenge, Component, IngressClassFact, Resolved, TargetPort,
-    TraceInput, same_protocol, target_port,
+    Certificate, Certificates, Challenge, Component, IngressClassFact, TargetPort, TraceInput,
+    same_protocol, target_port,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_kube::{Cluster, ResourceRef};
@@ -193,7 +191,6 @@ pub(crate) fn input<'a>(
     read: &'a ProjectRead,
     entrances: &'a Entrances,
     issued: &'a Issued,
-    resolved: &'a BTreeMap<String, Resolved>,
 ) -> TraceInput<'a> {
     let readable = |resource: &str| {
         !read
@@ -216,7 +213,6 @@ pub(crate) fn input<'a>(
         components: entrances.components.as_deref(),
         certificates,
         challenges,
-        resolved,
         public_records: &entrances.records,
         services_readable: readable("services"),
         secrets_readable: readable("secrets"),
@@ -245,14 +241,10 @@ pub(crate) async fn of_service(
         components: all_components.then_some(components),
         records: public.records,
     };
-    let unresolved = BTreeMap::new();
-    let names =
-        zeabur_gaps::names_to_resolve(&input(read, &entrances, &issued, &unresolved), service);
-    // Zeabur uses the displayed ingress records to decide whether to collect
-    // CNAME evidence. The trace compares each route with its own records.
-    let ingress_records = zeabur_gaps::ingress_records(&read.snapshot, &entrances.records);
-    let resolved = crate::resolve::all(state.resolver.as_ref(), names, &ingress_records).await;
-    let traces = zeabur_gaps::trace(&input(read, &entrances, &issued, &resolved), service);
+    let input = input(read, &entrances, &issued);
+    let ways = zeabur_gaps::trace(&input, service);
+    let resolved = crate::resolve::ways(state.resolver.as_ref(), [&ways]).await;
+    let traces = ways.conclude(service, &resolved);
     let of_domains = |d: &Diagnosis| {
         let mut domains = traces.iter().filter(|t| t.kind == AddressKind::Domain);
         domains.any(|t| t.problem.as_ref() == Some(d))
@@ -274,7 +266,7 @@ pub(crate) async fn of_service(
         routes,
         diagnoses,
         errors: unreadable,
-        ingress_records,
+        ingress_records: zeabur_gaps::ingress_records(&read.snapshot, &entrances.records),
     })
 }
 

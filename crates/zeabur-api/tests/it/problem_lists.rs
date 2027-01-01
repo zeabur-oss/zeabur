@@ -5,6 +5,7 @@
 mod tests {
     use std::collections::BTreeMap;
     use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
 
     use axum::Router;
     use axum::http::StatusCode;
@@ -176,6 +177,52 @@ mod tests {
         let whole = list(&cluster, "cluster").await;
         assert_eq!(whole["items"], project["items"]);
         assert!(whole.get("unchecked").is_none(), "{whole}");
+    }
+
+    /// A project like `shop`, with its own domain.
+    fn add_blog(cluster: &MemoryCluster) {
+        cluster.update(|s| {
+            let of_blog = |value: Value| -> Value {
+                let text = value.to_string().replace("shop", "blog");
+                serde_json::from_str(&text).unwrap()
+            };
+            let shop = &s.objects["shop"];
+            let blog = NamespaceObjects {
+                namespace: "blog".to_owned(),
+                deployments: from(of_blog(json!(shop.deployments))),
+                pods: from(of_blog(json!(shop.pods))),
+                services: from(of_blog(json!(shop.services))),
+                ingresses: from(of_blog(json!(shop.ingresses))),
+                ..NamespaceObjects::default()
+            };
+            s.objects.insert("blog".to_owned(), blog);
+            let sets = s.replica_sets["shop"].clone();
+            s.replica_sets.insert("blog".to_owned(), sets);
+            s.namespaces.push(from(json!({"metadata": {"name": "blog",
+                "labels": {"zeabur.com/project": "true"}}})));
+        });
+    }
+
+    #[tokio::test]
+    async fn the_cluster_adds_up_what_a_cause_reaches_in_each_project() {
+        let cluster = cluster();
+        add_blog(&cluster);
+        let whole = list(&cluster, "cluster").await;
+        assert_eq!(
+            ids(&whole)[..2],
+            ["problems/component/ingress", "problems/nodeSilent"]
+        );
+        let controller = &whole["items"][0];
+        assert_eq!(
+            controller["domains"],
+            json!(["blog.example.test", "shop.example.test"])
+        );
+        assert_eq!(controller["diagnosis"]["why"]["params"]["services"], "2");
+        for cause in 0..2 {
+            let services = whole["items"][cause]["services"].as_array().unwrap();
+            let projects: Vec<_> = services.iter().map(|s| &s["project"]).collect();
+            assert_eq!(projects, ["blog", "shop"]);
+        }
     }
 
     #[tokio::test]
@@ -394,6 +441,39 @@ mod tests {
                 "{of}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_name_that_projects_share_is_looked_up_once() {
+        #[derive(Clone, Default)]
+        struct Asked(Arc<Mutex<Vec<String>>>);
+
+        impl Resolve for Asked {
+            fn resolve<'a>(
+                &'a self,
+                name: &'a str,
+            ) -> Pin<Box<dyn Future<Output = Resolved> + Send + 'a>> {
+                self.0.lock().unwrap().push(name.to_owned());
+                Box::pin(async { Resolved::Unknown })
+            }
+        }
+
+        let cluster = healthy();
+        cluster.update(|s| {
+            let ingress = &mut s.objects.get_mut("shop").unwrap().ingresses[0];
+            ingress.status = from(json!({"loadBalancer":
+                {"ingress": [{"hostname": "lb.example.net"}]}}));
+        });
+        add_blog(&cluster);
+        let asked = Asked::default();
+        let app = TestApi::new(&cluster).with_resolver(asked.clone()).router();
+        list_of(&app, "cluster").await;
+        let mut asked = asked.0.lock().unwrap().clone();
+        asked.sort();
+        assert_eq!(
+            asked,
+            ["blog.example.test", "lb.example.net", "shop.example.test"]
+        );
     }
 
     #[tokio::test]
