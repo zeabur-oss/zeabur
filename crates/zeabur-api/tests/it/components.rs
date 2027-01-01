@@ -128,7 +128,7 @@ mod tests {
             let url = url.as_str().unwrap().replace("{version}", version);
             let file = url.rsplit('/').next().unwrap();
             let (group, plural) = file.trim_end_matches(".yaml").split_once('_').unwrap();
-            let text = crd(&format!("{plural}.{group}"));
+            let text = crd(&format!("{plural}.{group}")) + "spec:\n  scope: Namespaced\n";
             (url, text)
         }));
         files
@@ -2559,6 +2559,62 @@ mod tests {
         assert_eq!(problem["summary"]["params"]["crd"], HTTP_ROUTE_CRD);
         assert_eq!(problem["summary"]["params"]["found"], "v1.0.0");
         assert_eq!(problem["summary"]["params"]["needed"], "v1.7.0");
+    }
+
+    /// Given a chart Zeabur installed and a CRD that Helm made from the chart's `crds/`, when the
+    /// component is updated, then the CRD is written without a take-over. A field that `kubectl`
+    /// owns still needs one.
+    #[tokio::test]
+    async fn an_update_writes_the_crds_that_helm_made_for_our_chart() {
+        let name = "ingressroutes.traefik.io";
+        for (manager, state, conflicts) in [("helm", "pending", 0), ("kubectl", "failed", 1)] {
+            let cluster = cluster();
+            put(
+                &cluster,
+                json!({
+                    "apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+                    "metadata": {"name": "traefik", "namespace": "kube-system", "uid": "1",
+                                 "resourceVersion": "1",
+                                 "labels": {(MANAGED_BY): MANAGED_BY_ZEABUR, (COMPONENT): "traefik"}},
+                    "spec": {"chart": "traefik"},
+                }),
+            );
+            let owned = |manager: &str, field: &str| {
+                json!({"manager": manager, "operation": "Apply",
+                       "apiVersion": "apiextensions.k8s.io/v1", "fieldsType": "FieldsV1",
+                       "fieldsV1": {"f:spec": {(field): {}}}})
+            };
+            put(
+                &cluster,
+                json!({
+                    "apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+                    "metadata": {"name": name, "uid": "1", "resourceVersion": "1",
+                                 "managedFields": [owned("helm", "f:group"), owned(manager, "f:scope")]},
+                    "spec": {"group": "traefik.io", "scope": "Cluster"},
+                }),
+            );
+            let app = app(&cluster, false);
+            let (status, plan) = call_for(&app, "traefik", "plan", "install", "").await;
+            assert_eq!(status, StatusCode::OK, "{plan}");
+            let step = plan["steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["release"] == "traefik-crds")
+                .unwrap();
+            let write = step["writes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|w| w["name"] == name)
+                .unwrap();
+            let found = write["conflicts"].as_array().map_or(0, Vec::len);
+            assert_eq!(
+                (&step["state"], found),
+                (&json!(state), conflicts),
+                "{manager}"
+            );
+        }
     }
 
     /// Given an `HTTPRoute` CRD that Zeabur installed, whose stored versions have one that

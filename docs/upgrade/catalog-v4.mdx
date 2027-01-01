@@ -88,7 +88,7 @@ If the script stops, its message names the cause:
 
 ### Update Velero
 
-Open **Cluster** → **Components** and update Velero there. To do it without the interface, use `zeaburctl`:
+Open Velero in **Cluster** → **Components**, and select **Update to …**. If Velero already has the newest version, the button says **Apply changes**. To do it without the interface, use `zeaburctl`:
 
 ```sh
 zeaburctl components export velero > velero.yaml
@@ -292,7 +292,7 @@ Only if you turned it on with `agent.enabled`. From Zeabur Builder 0.4 on, you c
 bash v0.4/0004-ai-builder.sh apply
 ```
 
-It tells Helm to keep the AI builder and removes `agent` from the settings of Zeabur Builder. The Secrets with the model's API key stay as they are.
+It takes the AI builder away from Helm, so that you can change it in **Cluster** → **Settings**, and removes `agent` from the settings of Zeabur Builder. The Secrets with the model's API key stay as they are.
 
 **Check:** a second run says `nothing to do`.
 
@@ -301,10 +301,10 @@ Then open Zeabur Builder in **Cluster** → **Components**, and select **Update 
 When the update is done, check the AI builder:
 
 ```sh
-kubectl wait --for=condition=Ready clusterbuilder/agent --timeout=2m
+kubectl get clusterbuilder agent
 ```
 
-**Check:** it prints `condition met`.
+**Check:** it lists `agent`.
 
 ### Move the build cache settings
 

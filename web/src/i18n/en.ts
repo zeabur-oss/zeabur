@@ -6185,7 +6185,7 @@ export const en = {
   "sentence.problem.invalid.fix.templateUpgrade": () =>
     "The upgrade would bring back a field you removed, next to the one you set instead. Change it back by hand, then upgrade again.",
   "sentence.problem.conflict.fix.templateHistory": () =>
-    "Ask a cluster administrator to run 0008-template-edits.sh from the v0.4.0 upgrade scripts, then upgrade again. It keeps the YAML edits made when this template was deployed.",
+    "Ask a cluster administrator to run 0008-template-edits.sh, then upgrade again. The v0.4.0 upgrade notes show how to get the script. It keeps any YAML edits made when this template was deployed.",
   "sentence.problem.conflict.fix.terminalImage": (p: P) =>
     `Ask a cluster administrator to let the servers pull ${p.image}, or to set ${p.setting} in the Zeabur OSS chart to an image the servers can pull.`,
   "sentence.problem.conflict.fix.terminalContainerStart": () =>
