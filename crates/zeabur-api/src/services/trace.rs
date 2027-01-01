@@ -242,12 +242,10 @@ pub(crate) async fn of_service(
         records: public.records,
     };
     let input = input(read, &entrances, &issued);
-    let names = zeabur_gaps::names_to_resolve(&input, service);
-    // Zeabur uses the displayed ingress records to decide whether to collect
-    // CNAME evidence. The trace compares each route with its own records.
-    let ingress_records = zeabur_gaps::ingress_records(&read.snapshot, &entrances.records);
-    let resolved = crate::resolve::all(state.resolver.as_ref(), names, &ingress_records).await;
-    let traces = zeabur_gaps::trace(&input, service).conclude(service, &resolved);
+    let ways = zeabur_gaps::trace(&input, service);
+    let turns = crate::resolve::turns();
+    let resolved = crate::resolve::in_turn(state.resolver.as_ref(), [&ways], &turns).await;
+    let traces = ways.conclude(service, &resolved);
     let of_domains = |d: &Diagnosis| {
         let mut domains = traces.iter().filter(|t| t.kind == AddressKind::Domain);
         domains.any(|t| t.problem.as_ref() == Some(d))
@@ -269,7 +267,7 @@ pub(crate) async fn of_service(
         routes,
         diagnoses,
         errors: unreadable,
-        ingress_records,
+        ingress_records: zeabur_gaps::ingress_records(&read.snapshot, &entrances.records),
     })
 }
 

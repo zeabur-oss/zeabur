@@ -13,6 +13,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 pub use zeabur_gaps::Resolved;
+use zeabur_gaps::Unresolved;
 use zeabur_model::DnsRecord;
 
 /// How long one lookup may take.
@@ -266,11 +267,31 @@ pub(crate) async fn all(
     names: Vec<String>,
     records: &[DnsRecord],
 ) -> BTreeMap<String, Resolved> {
-    in_turn(resolver, names, records, &turns()).await
+    look_up_all(resolver, names, records, &turns()).await
 }
 
-/// [`all`], with `turns` shared by several of them.
+/// [`all`] the names of `ways`, with `turns` shared by several of them. The records are those the
+/// domains are compared with.
 pub(crate) async fn in_turn(
+    resolver: &dyn Resolve,
+    ways: impl IntoIterator<Item = &Unresolved> + Clone,
+    turns: &Semaphore,
+) -> BTreeMap<String, Resolved> {
+    let names: BTreeSet<_> = ways
+        .clone()
+        .into_iter()
+        .flat_map(Unresolved::names)
+        .collect();
+    let records: BTreeSet<_> = ways
+        .into_iter()
+        .flat_map(Unresolved::records)
+        .cloned()
+        .collect();
+    let records: Vec<_> = records.into_iter().collect();
+    look_up_all(resolver, names.into_iter().collect(), &records, turns).await
+}
+
+async fn look_up_all(
     resolver: &dyn Resolve,
     names: Vec<String>,
     records: &[DnsRecord],

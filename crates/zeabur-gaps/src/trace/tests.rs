@@ -75,11 +75,9 @@ fn a_certificate_that_is_not_ready_and_a_port_the_service_lacks_fail_their_hops(
     }))];
     let resolved = BTreeMap::new();
     let input = input(&snapshot, &[], Certificates::Listed(&certificates));
-    assert_eq!(
-        names_to_resolve(&input, &project.services[0]),
-        ["shop.example.test"]
-    );
-    let traces = trace(&input, &project.services[0]).conclude(&project.services[0], &resolved);
+    let ways = trace(&input, &project.services[0]);
+    assert_eq!(names(&ways), ["shop.example.test"]);
+    let traces = ways.conclude(&project.services[0], &resolved);
     assert_eq!(traces.len(), 2);
     assert_eq!(
         statuses(&traces[0]),
@@ -432,6 +430,10 @@ fn with_status(mut snapshot: Snapshot, address: &Value) -> Snapshot {
     snapshot
 }
 
+fn names(ways: &Unresolved) -> Vec<String> {
+    ways.names().collect::<BTreeSet<_>>().into_iter().collect()
+}
+
 fn domain_of(traces: &[RouteTrace]) -> &DomainCheck {
     traces
         .iter()
@@ -622,16 +624,36 @@ fn a_new_ingress_without_status_borrows_the_address_of_one_of_its_class() {
         ),
     ]);
     let input = input(&snapshot, &[], Certificates::NotInstalled);
-    assert_eq!(
-        names_to_resolve(&input, service),
-        ["lb.example.net", "shop.example.test"]
-    );
-    let domain = domain_of(&trace(&input, service).conclude(service, &resolved)).clone();
+    let ways = trace(&input, service);
+    assert_eq!(names(&ways), ["lb.example.net", "shop.example.test"]);
+    let domain = domain_of(&ways.conclude(service, &resolved)).clone();
     assert_eq!(domain.records, [DnsRecord::new("CNAME", "lb.example.net")]);
     assert_eq!(domain.dns, DnsState::PointsHere);
     assert_eq!(
         ingress_records(&snapshot, &[]),
         [DnsRecord::new("CNAME", "lb.example.net")]
+    );
+}
+
+#[test]
+fn an_address_of_another_ingress_hides_no_record_of_a_domain() {
+    let mut snapshot = with_status(snapshot(), &json!({"hostname": "lb.example.net"}));
+    snapshot.ingresses.push(
+        serde_json::from_value(json!({
+            "metadata": {"name": "other", "namespace": "shop"},
+            "spec": {"ingressClassName": "other", "rules": [{"host": "other.example.test"}]},
+            "status": {"loadBalancer": {"ingress": [{"ip": "203.0.113.10"}]}}
+        }))
+        .unwrap(),
+    );
+    let project = zeabur_graph::project(&snapshot);
+    let input = input(&snapshot, &[], Certificates::NotInstalled);
+    let ways = trace(&input, &project.services[0]);
+    let records: Vec<_> = ways.records().collect();
+    assert_eq!(records, [&DnsRecord::new("CNAME", "lb.example.net")]);
+    assert_eq!(
+        ingress_records(&snapshot, &[]),
+        [DnsRecord::new("A", "203.0.113.10")]
     );
 }
 
@@ -657,8 +679,9 @@ fn records_the_admin_set_replace_the_ingress_status_and_their_host_names_are_loo
         ]);
         let mut input = input(&snapshot, &[], Certificates::NotInstalled);
         input.public_records = &public;
-        assert!(names_to_resolve(&input, service).contains(&"edge.example.net".to_owned()));
-        domain_of(&trace(&input, service).conclude(service, &resolved)).clone()
+        let ways = trace(&input, service);
+        assert!(names(&ways).contains(&"edge.example.net".to_owned()));
+        domain_of(&ways.conclude(service, &resolved)).clone()
     };
     let by_value = check("203.0.113.10");
     assert_eq!(by_value.records, public);

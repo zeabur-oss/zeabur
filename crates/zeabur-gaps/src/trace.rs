@@ -168,45 +168,6 @@ pub struct TraceInput<'a> {
     pub secrets_readable: bool,
 }
 
-/// The names a trace of `service` looks up: its domains, and the host names its records point
-/// to (the admin's, else its Ingresses' status).
-#[must_use]
-pub fn names_to_resolve(input: &TraceInput<'_>, service: &Service) -> Vec<String> {
-    let targets = targets(service);
-    let mut out = BTreeSet::new();
-    for ingress in &input.snapshot.ingresses {
-        let routes = ingress_routes(ingress, &targets);
-        if routes.is_empty() {
-            continue;
-        }
-        out.extend(
-            routes
-                .into_iter()
-                .filter_map(|r| r.host)
-                .filter(|h| !h.contains('*')),
-        );
-        out.extend(
-            records_for(input, ingress)
-                .iter()
-                .filter_map(DnsRecord::host),
-        );
-    }
-    for route in input.http_routes {
-        if route.local_services().any(|s| targets.contains(s)) {
-            out.extend(
-                route
-                    .spec
-                    .hostnames
-                    .iter()
-                    .flatten()
-                    .filter(|h| !h.contains('*'))
-                    .cloned(),
-            );
-        }
-    }
-    out.into_iter().collect()
-}
-
 /// The names a route to `service` may use: its Services', and its workload's for a backend whose
 /// Service is missing.
 fn targets(service: &Service) -> BTreeSet<&str> {
@@ -545,7 +506,27 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Unresolved {
 }
 
 impl Unresolved {
-    /// The ways to `service`, now that the names in [`names_to_resolve`] are `resolved`.
+    fn domains(&self) -> impl Iterator<Item = &RouteTrace> {
+        let Self(traces) = self;
+        traces
+            .iter()
+            .filter(|t| t.kind == AddressKind::Domain && !t.address.contains('*'))
+    }
+
+    /// The records its domains should have (the admin's, else from their Ingress' status).
+    pub fn records(&self) -> impl Iterator<Item = &DnsRecord> {
+        self.domains()
+            .filter_map(|trace| trace.domain.as_ref())
+            .flat_map(|domain| &domain.records)
+    }
+
+    /// The names to look up: its domains, and the host names their records point to.
+    pub fn names(&self) -> impl Iterator<Item = String> {
+        let targets = self.records().filter_map(DnsRecord::host);
+        self.domains().map(|t| t.address.clone()).chain(targets)
+    }
+
+    /// The ways to `service`, now that [`Self::names`] are `resolved`.
     #[must_use]
     pub fn conclude(
         self,

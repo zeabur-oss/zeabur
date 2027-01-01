@@ -32,9 +32,7 @@ use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
-use zeabur_model::{
-    AffectedNode, DiagnosisKind, DiagnosisSeverity, DnsRecord, ListedProblem, Service,
-};
+use zeabur_model::{AffectedNode, DiagnosisKind, DiagnosisSeverity, ListedProblem, Service};
 
 use crate::cluster::node_health::{NodeIssueGroup, NodeIssueKind, percent};
 use crate::error::{ApiError, Problems, list_of, list_read};
@@ -175,8 +173,6 @@ struct Checked {
     /// The services whose problems are listed.
     services: Vec<(Service, Unresolved)>,
     explained: Explained,
-    names: BTreeSet<String>,
-    records: Vec<DnsRecord>,
 }
 
 impl Checked {
@@ -196,11 +192,6 @@ impl Checked {
         Self {
             project: project.namespace.clone(),
             explained: causes.add(project, &read.snapshot),
-            names: services
-                .iter()
-                .flat_map(|(service, _)| zeabur_gaps::names_to_resolve(&input, service))
-                .collect(),
-            records: zeabur_gaps::ingress_records(&read.snapshot, &entrances.records),
             services,
         }
     }
@@ -208,9 +199,8 @@ impl Checked {
     /// What is wrong with its services and their addresses, checked the way the service's own page
     /// does, and whether every lookup answered.
     async fn resolve(self, state: &AppState, turns: &Semaphore) -> (Vec<ListedProblem>, bool) {
-        let names = self.names.into_iter().collect();
-        let resolved =
-            crate::resolve::in_turn(state.resolver.as_ref(), names, &self.records, turns).await;
+        let ways = self.services.iter().map(|(_, ways)| ways);
+        let resolved = crate::resolve::in_turn(state.resolver.as_ref(), ways, turns).await;
         let services: Vec<_> = self
             .services
             .into_iter()
@@ -359,7 +349,7 @@ async fn of_everything(
     });
     let mut found = Vec::new();
     {
-        // A domain without an answer holds up no other project.
+        // A domain without an answer holds up another project only once it has all the turns.
         let mut resolved = std::pin::pin!(
             checked
                 .map(|(name, checked, certain)| async move {
