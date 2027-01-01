@@ -19,7 +19,9 @@ pub(crate) mod tests {
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
     use crate::common::send;
-    use crate::support::{TestApi, fixed_app as app, grant_offered_role, refused_requests};
+    use crate::support::{
+        TestApi, apply_setting, fixed_app as app, grant_offered_role, refused_requests,
+    };
     use crate::velero::run_velero;
 
     #[tokio::test]
@@ -99,13 +101,7 @@ pub(crate) mod tests {
     }
 
     async fn apply(app: &Router, request: &Value, planned: &Value) -> (StatusCode, Value) {
-        send(
-            app,
-            "POST",
-            "/api/v1/cluster/backups/apply",
-            Some(&json!({"request": request, "writes": planned["writes"]})),
-        )
-        .await
+        apply_setting(app, json!({"type": "backups", "request": request}), planned).await
     }
 
     /// The YAML a plan shows, which never holds a key.
@@ -618,9 +614,8 @@ pub(crate) mod tests {
             (&json!(true), &json!(14), &json!(true))
         );
 
-        let (planned, done) = applied(&app, &json!({"op": "backupNow"})).await;
-        let name = done["backup"].as_str().unwrap();
-        assert_eq!(planned["backup"], name);
+        let (planned, _) = applied(&app, &json!({"op": "backupNow"})).await;
+        let name = planned["backup"].as_str().unwrap();
         assert!(name.starts_with("zeabur-"), "{name}");
         let backup = stored(&cluster, "Backup", name).unwrap();
         assert_eq!(
@@ -850,7 +845,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    fn namespace(name: &str, labels: &Value) -> Namespace {
+    pub(crate) fn namespace(name: &str, labels: &Value) -> Namespace {
         serde_json::from_value(json!({
             "metadata": {"name": name, "resourceVersion": "2", "labels": labels}
         }))
@@ -916,7 +911,7 @@ pub(crate) mod tests {
 
     /// The store of every backup: each holds the projects `shop`, `blog` and `wiki` and the
     /// namespaces `scratch` and `kube-system`. Velero signs URLs to it.
-    async fn backup_store(cluster: &MemoryCluster) -> tokio::task::JoinHandle<()> {
+    pub(crate) async fn backup_store(cluster: &MemoryCluster) -> tokio::task::JoinHandle<()> {
         let list = json!({
             "v1/Service": ["shop/api", "shop/postgres", "blog/web"],
             "v1/Secret": ["shop/postgres-app"],
@@ -965,7 +960,7 @@ pub(crate) mod tests {
     }
 
     /// Velero, and the project `shop` with a route.
-    fn with_shop() -> MemoryCluster {
+    pub(crate) fn with_shop() -> MemoryCluster {
         let cluster = velero(vec![
             location(),
             schedule(),
@@ -1061,7 +1056,7 @@ pub(crate) mod tests {
         let _velero = backup_store(&cluster).await;
         let app = app(&cluster);
         let request = json!({"op": "restore", "backup": "zeabur-1", "namespace": "shop", "into": " shop-copy "});
-        let (planned, done) = applied(&app, &request).await;
+        let (planned, _) = applied(&app, &request).await;
         let copy = &planned["copy"];
         assert_eq!(copy["sameName"], false);
         assert_eq!(copy["into"], "shop-copy");
@@ -1071,7 +1066,7 @@ pub(crate) mod tests {
             json!({"cronJobs": ["nightly"], "routes": ["Ingress/web"]})
         );
 
-        let name = done["restore"].as_str().unwrap();
+        let name = planned["restore"].as_str().unwrap();
         let made = stored(&cluster, "Restore", name).unwrap();
         assert_eq!(
             made["spec"]["namespaceMapping"],
@@ -1166,7 +1161,7 @@ pub(crate) mod tests {
         ]);
         let _velero = backup_store(&cluster).await;
         let app = app(&cluster);
-        let (planned, done) = applied(
+        let (planned, _) = applied(
             &app,
             &json!({"op": "restore", "backup": "zeabur-1", "namespace": "blog",
                     "into": "ignored"}),
@@ -1185,7 +1180,7 @@ pub(crate) mod tests {
             .filter_map(|w| w["target"]["kind"].as_str())
             .collect();
         assert_eq!(kinds, ["Namespace", "Restore"]);
-        let made = stored(&cluster, "Restore", done["restore"].as_str().unwrap()).unwrap();
+        let made = stored(&cluster, "Restore", planned["restore"].as_str().unwrap()).unwrap();
         assert_eq!(made["spec"]["includedNamespaces"], json!(["blog"]));
         assert!(
             strings(&made["spec"]["excludedResources"]).contains(&"ingresses.networking.k8s.io")
@@ -1218,8 +1213,8 @@ pub(crate) mod tests {
             s.namespaces
                 .retain(|n| n.metadata.name.as_deref() != Some("blog"));
         });
-        let (_, done) = applied(&app, &request).await;
-        let restore = stored(&cluster, "Restore", done["restore"].as_str().unwrap()).unwrap();
+        let (planned, _) = applied(&app, &request).await;
+        let restore = stored(&cluster, "Restore", planned["restore"].as_str().unwrap()).unwrap();
         assert_eq!(restore["spec"]["backupName"], "zeabur-1");
         assert_eq!(restore["spec"]["includedNamespaces"], json!(["blog"]));
         let made = cluster
@@ -1437,10 +1432,10 @@ pub(crate) mod tests {
         let app = app(&cluster);
 
         let home = json!({"op": "attachDomains", "backup": "zeabur-1", "namespace": "blog"});
-        let (planned, done) = applied(&app, &home).await;
+        let (planned, _) = applied(&app, &home).await;
         assert_eq!(planned["hosts"], json!(["blog.example.com"]));
         assert_eq!(planned.get("held"), None);
-        let made = stored(&cluster, "Restore", done["restore"].as_str().unwrap()).unwrap();
+        let made = stored(&cluster, "Restore", planned["restore"].as_str().unwrap()).unwrap();
         assert_eq!(
             made["spec"],
             json!({"backupName": "zeabur-1", "includedNamespaces": ["blog"],
@@ -1452,7 +1447,7 @@ pub(crate) mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|r| r["name"] == done["restore"])
+            .find(|r| r["name"] == planned["restore"])
             .unwrap();
         assert_eq!(listed["resources"][0], "ingresses.networking.k8s.io");
 

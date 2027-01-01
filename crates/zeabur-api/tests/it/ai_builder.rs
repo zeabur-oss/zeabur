@@ -1,7 +1,7 @@
 //! Review, apply and retry against the caller's cluster.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
 
@@ -16,12 +16,13 @@ mod tests {
     use zeabur_kube::{ObjectTarget, ResourceRef, ServedResource};
 
     use crate::common::{app, send};
+    use crate::support::apply_setting;
 
     const PATH: &str = "/api/v1/cluster/ai-builder";
     const PROJECT: &str = "/api/v1/projects/blog/ai-builder";
     const KEY: &str = "never-print-my-key";
 
-    fn cluster() -> MemoryCluster {
+    pub(crate) fn cluster() -> MemoryCluster {
         MemoryCluster::new(State {
             namespaces: ["blog", "shop"]
                 .map(|name| {
@@ -42,7 +43,7 @@ mod tests {
         })
     }
 
-    fn setup() -> Value {
+    pub(crate) fn setup() -> Value {
         json!({"op":"set","provider":"openai","model":"model-a","key":KEY,"projects":["blog","shop"]})
     }
 
@@ -122,8 +123,7 @@ mod tests {
     }
 
     async fn apply(api: &Router, planned: &Value) -> (StatusCode, Value) {
-        let request = json!({"writes": planned.get("writes").unwrap()});
-        let answer = send(api, "POST", &format!("{PATH}/apply"), Some(&request)).await;
+        let answer = apply_setting(api, json!({"type": "aiBuilder"}), planned).await;
         assert!(!answer.1.to_string().contains(KEY));
         answer
     }

@@ -4,7 +4,8 @@ import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { applyNodeMaintenance, nodeMaintenancePlanQuery, refreshNodes } from "@/api/queries/nodes"
+import { applySetting } from "@/api/queries/settings"
+import { nodeMaintenancePlanQuery, refreshNodes } from "@/api/queries/nodes"
 import { Command } from "@/components/bits"
 import { PlanFrame } from "@/components/cluster-plan"
 import { Consequence, Frame } from "@/components/members/frame"
@@ -70,8 +71,8 @@ export function RemoveDialog({
   const [confirmed, setConfirmed] = useState(false)
   const plan = useQuery(nodeMaintenancePlanQuery(node, "remove"))
   const apply = useMutation({
-    mutationFn: ({ writes }: Schemas.MaintenancePlan) =>
-      applyNodeMaintenance(node, { request: { action: "remove" }, writes }),
+    mutationFn: (planned: Schemas.MaintenancePlan) =>
+      applySetting({ type: "nodeMaintenance", node, action: "remove" }, planned),
     onSuccess: (_, planned) => {
       removed.set(planned)
       onClose()

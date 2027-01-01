@@ -9,7 +9,8 @@ import TrashIcon from "~icons/ph/trash"
 import WrenchIcon from "~icons/ph/wrench"
 
 import type { Schemas } from "@/api/client"
-import { applyNodeMaintenance, nodeMaintenancePlanQuery, refreshNodes } from "@/api/queries/nodes"
+import { applySetting } from "@/api/queries/settings"
+import { nodeMaintenancePlanQuery, refreshNodes } from "@/api/queries/nodes"
 import { PlanFrame } from "@/components/cluster-plan"
 import { useClusterGate } from "@/components/gate"
 import { useT } from "@/i18n"
@@ -140,8 +141,8 @@ function EndDialog({ node, onClose }: { node: string; onClose: () => void }) {
   const t = useT()
   const plan = useQuery(nodeMaintenancePlanQuery(node, "uncordon"))
   const apply = useMutation({
-    mutationFn: ({ writes }: Schemas.MaintenancePlan) =>
-      applyNodeMaintenance(node, { request: { action: "uncordon" }, writes }),
+    mutationFn: (planned: Schemas.MaintenancePlan) =>
+      applySetting({ type: "nodeMaintenance", node, action: "uncordon" }, planned),
     onSuccess: onClose,
     onSettled: () => void refreshNodes(),
   })

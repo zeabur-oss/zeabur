@@ -33,7 +33,3 @@ export const nodeDrainQuery = (node: string) =>
     queryFn: async ({ signal }) => await zeabur.getNodeDrain(node, { signal }),
     refetchInterval: CLUSTER_POLL,
   })
-
-export async function applyNodeMaintenance(node: string, body: Schemas.MaintenanceApply) {
-  return await zeabur.applyNodeMaintenance(node, body)
-}

@@ -30,15 +30,6 @@ export const notificationsPlanQuery = (
     ...reviewOnce,
   })
 
-export async function applyNotifications(
-  project: string | undefined,
-  body: Schemas.NotificationsApply,
-) {
-  return project
-    ? await zeabur.applyProjectNotifications(project, body)
-    : await zeabur.applyClusterNotifications(body)
-}
-
 export const projectAlertsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "alerts"],

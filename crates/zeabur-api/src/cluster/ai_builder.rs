@@ -913,7 +913,7 @@ async fn impact(
     }
 }
 
-fn generated(name: &str) -> bool {
+pub(super) fn generated(name: &str) -> bool {
     name.strip_prefix(PREFIX).is_some_and(|suffix| {
         suffix.len() == HASH_LENGTH
             && suffix
@@ -1049,52 +1049,4 @@ pub(crate) async fn plan(
     writes::review(cluster, &mut plan.writes).await?;
     hide_sign_in(current.builder.as_ref(), &mut plan.writes);
     Ok(Json(plan))
-}
-
-/// The writes of a plan to send.
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct AiBuilderApply {
-    /// The writes the plan returned.
-    pub writes: Vec<ClusterWrite>,
-}
-
-/// What an apply wrote.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
-pub struct AiBuilderApplied {
-    /// The objects written, `Kind/name`.
-    pub written: Vec<String>,
-}
-
-/// Why `write` is not one a plan of the AI builder makes, if it is not.
-fn out_of_scope(write: &ClusterWrite) -> Option<&'static str> {
-    let target = &write.target;
-    let ours = if target.resource.is("", "secrets") {
-        generated(&target.name)
-            && !target.namespace.is_empty()
-            && !never_a_project(&target.namespace)
-    } else {
-        target
-            .resource
-            .is(CLUSTER_BUILDERS.group, CLUSTER_BUILDERS.resource)
-            && target.name == AGENT
-    };
-    let made = matches!(
-        write.write,
-        Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. }
-    );
-    (!(ours && made)).then_some("the AI builder does not make that write")
-}
-
-/// Sends the writes of a plan as the person.
-#[utoipa::path(post, path = "/api/v1/cluster/ai-builder/apply", tag = "cluster",
-    operation_id = "applyAiBuilder", request_body = AiBuilderApply,
-    responses((status = 200, body = AiBuilderApplied), Problems<400>, Problems<403>, Problems<404>, Problems<409>, Problems<422>))]
-pub(crate) async fn apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Json(apply): Json<AiBuilderApply>,
-) -> Result<Json<AiBuilderApplied>, ApiError> {
-    writes::in_scope(&apply.writes, out_of_scope)?;
-    let written = writes::apply(&state, &cluster, apply.writes).await?;
-    Ok(Json(AiBuilderApplied { written }))
 }

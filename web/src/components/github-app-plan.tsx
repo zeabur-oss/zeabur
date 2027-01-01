@@ -3,7 +3,8 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { applyGitHubApp, refreshGitHubApp, type GitHubAppPlanQuery } from "@/api/github-app"
+import { refreshGitHubApp, type GitHubAppPlanQuery } from "@/api/github-app"
+import { applySetting } from "@/api/queries/settings"
 import { ClusterWriteLines, PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -37,7 +38,7 @@ export function GitHubAppPlanDialog({
   const t = useT()
   const plan = useQuery(planQuery)
   const apply = useMutation({
-    mutationFn: applyGitHubApp,
+    mutationFn: (planned: Schemas.GitHubAppPlan) => applySetting({ type: "githubApp" }, planned),
     onSuccess: () => {
       refreshGitHubApp()
       onDone()

@@ -2,11 +2,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import {
-  applyClusterBackups,
-  clusterBackupsPlanQuery,
-  clusterBackupsQuery,
-} from "@/api/queries/backups"
+import { applySetting } from "@/api/queries/settings"
+import { clusterBackupsPlanQuery, clusterBackupsQuery } from "@/api/queries/backups"
 import { refresh } from "@/api/query-client"
 import { ClusterWriteLines, PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
@@ -39,7 +36,7 @@ export function PlanDialog({
   const plan = useQuery(clusterBackupsPlanQuery(request))
   const apply = useMutation({
     mutationFn: (planned: Schemas.BackupsPlan) =>
-      applyClusterBackups({ request, writes: planned.writes }),
+      applySetting({ type: "backups", request }, planned),
     onSuccess: () => {
       changed()
       onClose()

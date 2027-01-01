@@ -8,11 +8,8 @@ import PlusIcon from "~icons/ph/plus"
 import WarningIcon from "~icons/ph/warning"
 
 import { shownData, isStatus, type Schemas } from "@/api/client"
-import {
-  applyNotifications,
-  notificationsQuery,
-  notificationsPlanQuery,
-} from "@/api/queries/alerts"
+import { applySetting } from "@/api/queries/settings"
+import { notificationsQuery, notificationsPlanQuery } from "@/api/queries/alerts"
 import { queryClient, refresh as refreshQuery } from "@/api/query-client"
 import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { OpenComponentButton } from "@/components/component-installs"
@@ -131,8 +128,8 @@ function useChange(project?: string) {
   const refresh = () => void refreshQuery(notificationsQuery(project))
   return useMutation({
     mutationFn: async (request: Request) => {
-      const { writes } = await queryClient.query(notificationsPlanQuery(project, request))
-      return await applyNotifications(project, { request, writes })
+      const plan = await queryClient.query(notificationsPlanQuery(project, request))
+      return await applySetting({ type: "notifications", project, request }, plan)
     },
     onSuccess: (_, request) => {
       if (request.op === "add") toast.success(t("notify.added", request.name))
@@ -639,7 +636,7 @@ function PlanDialog({
   const plan = useQuery(notificationsPlanQuery(project, request))
   const apply = useMutation({
     mutationFn: (planned: Schemas.NotificationsPlan) =>
-      applyNotifications(project, { request, writes: planned.writes }),
+      applySetting({ type: "notifications", project, request }, planned),
     onSuccess: () => {
       refresh()
       onClose()

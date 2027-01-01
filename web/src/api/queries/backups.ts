@@ -97,10 +97,6 @@ export const backupHoldsQuery = (backup: string) =>
     staleTime: 60_000,
   })
 
-export async function applyClusterBackups(body: Schemas.BackupsApply) {
-  return await zeabur.applyClusterBackups(body)
-}
-
 export const s3DestinationsQuery = queryOptions({
   queryKey: ["cluster", "s3-destinations"],
   queryFn: async ({ signal }) => await zeabur.getS3Destinations({ signal }),

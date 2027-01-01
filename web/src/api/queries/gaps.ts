@@ -1,6 +1,5 @@
 import { queryOptions } from "@tanstack/react-query"
 
-import type { Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { reviewOnce } from "@/api/query-client"
 
@@ -25,16 +24,8 @@ export const storeFencePlanQuery = (name: string) =>
     ...reviewOnce,
   })
 
-export async function applyStoreFence(name: string, plan: Schemas.StoreFencePlan) {
-  return await zeabur.applyStoreFence(name, { writes: plan.writes })
-}
-
 export const buildPermissionsPlanQuery = queryOptions({
   queryKey: [...clusterGapsQuery.queryKey, "build-permissions"],
   queryFn: async ({ signal }) => await zeabur.planBuildPermissions({ signal }),
   ...reviewOnce,
 })
-
-export async function applyBuildPermissions(plan: Schemas.BuildPermissionsPlan) {
-  return await zeabur.applyBuildPermissions({ writes: plan.writes })
-}
