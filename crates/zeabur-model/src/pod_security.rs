@@ -30,6 +30,8 @@ pub struct RunAs {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
+#[derive(strum::EnumString, strum::IntoStaticStr, strum::VariantArray)]
+#[strum(serialize_all = "camelCase")]
 pub enum PodSecurityLevel {
     /// No restrictions.
     Privileged,
@@ -53,23 +55,14 @@ impl PodSecurityLevel {
 
     /// The label value.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Privileged => "privileged",
-            Self::Baseline => "baseline",
-            Self::Restricted => "restricted",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 
     /// The level a label value names; `None` for any other value.
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "privileged" => Some(Self::Privileged),
-            "baseline" => Some(Self::Baseline),
-            "restricted" => Some(Self::Restricted),
-            _ => None,
-        }
+        value.parse().ok()
     }
 }
 
@@ -100,15 +93,13 @@ impl std::fmt::Display for PodSecuritySetting {
 
 #[cfg(test)]
 mod tests {
+    use strum::VariantArray as _;
+
     use super::PodSecurityLevel;
 
     #[test]
     fn levels_read_their_label_values_and_order_by_strictness() {
-        for level in [
-            PodSecurityLevel::Privileged,
-            PodSecurityLevel::Baseline,
-            PodSecurityLevel::Restricted,
-        ] {
+        for &level in PodSecurityLevel::VARIANTS {
             assert_eq!(PodSecurityLevel::parse(level.as_str()), Some(level));
         }
         assert_eq!(PodSecurityLevel::parse("Restricted"), None);

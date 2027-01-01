@@ -38,6 +38,7 @@ const RBAC: &str = "rbac.authorization.k8s.io/v1";
 /// Something an API token may do, and the requests of which any one lets it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[derive(strum::VariantArray)]
 pub(crate) enum TokenAct {
     /// See the services and their status: `list pods`.
     See,
@@ -54,14 +55,7 @@ pub(crate) enum TokenAct {
 }
 
 impl TokenAct {
-    const ALL: [Self; 6] = [
-        Self::See,
-        Self::Deploy,
-        Self::ReadLogs,
-        Self::ReadSecrets,
-        Self::RunCommands,
-        Self::GiveRights,
-    ];
+    const ALL: &'static [Self] = <Self as strum::VariantArray>::VARIANTS;
 
     fn requests(self, namespace: Option<&str>) -> Vec<Denied> {
         let (verbs, group, resource): (&[&str], _, _) = match self {
@@ -361,7 +355,8 @@ impl Account {
         let given = TokenAct::of_role(role);
         let differs = |can: bool| {
             TokenAct::ALL
-                .into_iter()
+                .iter()
+                .copied()
                 .zip(&answers)
                 .filter(|(act, allowed)| **allowed == can && given.contains(act) != can)
                 .map(|(act, _)| act)

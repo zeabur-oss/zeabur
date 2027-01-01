@@ -83,6 +83,8 @@ pub(crate) struct DoctorArgs {
 /// The result of one check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[derive(strum::Display, strum::VariantArray)]
+#[strum(serialize_all = "lowercase")]
 enum Status {
     /// Nothing to do.
     Ok,
@@ -97,17 +99,6 @@ enum Status {
 }
 
 impl Status {
-    /// As `--output json` names it.
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Ok => "ok",
-            Self::Warning => "warning",
-            Self::Critical => "critical",
-            Self::Skipped => "skipped",
-            Self::Error => "error",
-        }
-    }
-
     /// The exit code of a run whose most serious result this is.
     const fn exit_code(self) -> u8 {
         match self {
@@ -208,7 +199,7 @@ impl Report {
             .checks
             .iter()
             .flat_map(|check| {
-                std::iter::once(format!("{:<9}{}", check.status.label(), check.name))
+                std::iter::once(format!("{:<9}{}", check.status, check.name))
                     .chain(check.findings.iter().map(|f| format!("         {f}")))
                     .chain(check.fix.iter().map(|f| format!("         fix: {f}")))
             })
@@ -954,8 +945,14 @@ mod tests {
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, Identity, ServedResource};
+    use zeabur_test_support::names::assert_serde_names;
 
     use super::*;
+
+    #[test]
+    fn derived_names_are_the_ones_serde_writes() {
+        assert_serde_names(|status: Status| status.to_string());
+    }
 
     #[test]
     fn a_forbidden_read_cannot_be_checked_and_a_down_cluster_is_unreachable() {

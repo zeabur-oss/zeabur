@@ -121,7 +121,7 @@ fn readiness_of(cluster: &MySQLCluster) -> Readiness {
             .iter()
             .map(|c| Condition {
                 type_: c.kind.clone(),
-                status: c.status.as_str().to_owned(),
+                status: c.status.to_string(),
                 reason: c.reason.clone(),
                 message: c.message.clone(),
                 ..Condition::default()

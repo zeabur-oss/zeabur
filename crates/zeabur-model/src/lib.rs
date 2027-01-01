@@ -97,3 +97,20 @@ pub use workload::{
 const fn is_false(value: &bool) -> bool {
     !*value
 }
+
+#[cfg(test)]
+mod tests {
+    use zeabur_test_support::names::assert_serde_names;
+
+    use super::*;
+
+    #[test]
+    fn derived_names_are_the_ones_serde_writes() {
+        assert_serde_names(DiagnosisReason::as_str);
+        assert_serde_names(GapRule::as_str);
+        assert_serde_names(PodSecurityLevel::as_str);
+        assert_serde_names(ProjectIcon::as_str);
+        assert_serde_names(ResourceKind::as_str);
+        assert_serde_names(WorkloadKind::as_str);
+    }
+}

@@ -131,22 +131,11 @@ pub struct Condition {
 /// A condition's status; Kubernetes fixes the three values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[expect(missing_docs, reason = "the values say it")]
+#[derive(strum::Display, strum::VariantArray)]
 pub enum ConditionStatus {
     True,
     False,
     Unknown,
-}
-
-impl ConditionStatus {
-    /// The word Kubernetes writes.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::True => "True",
-            Self::False => "False",
-            Self::Unknown => "Unknown",
-        }
-    }
 }
 
 /// A reference to a `Seaweed`: `spec.seaweedRef` of every kind but `Seaweed`, and a `Bucket`'s

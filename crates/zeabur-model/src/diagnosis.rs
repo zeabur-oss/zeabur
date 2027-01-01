@@ -70,6 +70,8 @@ pub enum DiagnosisKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
+#[derive(strum::IntoStaticStr, strum::VariantArray)]
+#[strum(serialize_all = "camelCase")]
 pub enum DiagnosisReason {
     /// Something sends to it by a name that no Service has.
     NoService,
@@ -100,21 +102,8 @@ pub enum DiagnosisReason {
 impl DiagnosisReason {
     /// The name in the API, and in the sentences of [`DiagnosisKind::Unreachable`].
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NoService => "noService",
-            Self::SelectsNone => "selectsNone",
-            Self::SelectsOther => "selectsOther",
-            Self::TargetPort => "targetPort",
-            Self::NoGoverning => "noGoverning",
-            Self::GoverningSelectsOther => "governingSelectsOther",
-            Self::BackendPortMissing => "backendPortMissing",
-            Self::IngressClassMissing => "ingressClassMissing",
-            Self::ControllerDown => "controllerDown",
-            Self::CertificateNotReady => "certificateNotReady",
-            Self::Readiness => "readiness",
-            Self::NothingSeen => "nothingSeen",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 }
 

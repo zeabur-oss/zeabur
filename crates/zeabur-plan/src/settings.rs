@@ -591,7 +591,7 @@ impl<'a> Planner<'a> {
                 ..ObjectMeta::default()
             },
             spec: Some(PersistentVolumeClaimSpec {
-                access_modes: Some(vec![access_mode.as_kubernetes().to_owned()]),
+                access_modes: Some(vec![access_mode.to_string()]),
                 resources: Some(VolumeResourceRequirements {
                     requests: Some(BTreeMap::from([(
                         "storage".to_owned(),
