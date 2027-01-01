@@ -48,7 +48,9 @@ use serde_json::{Value, json};
 use zeabur_graph::workloads;
 use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
-use zeabur_model::kernel::names::{LABEL_BASELINE, admin_only_namespace, is_system_namespace};
+use zeabur_model::kernel::names::{
+    LABEL_BASELINE, LABEL_PROJECT, admin_only_namespace, is_system_namespace,
+};
 
 use crate::change::{ObjectName, Target, Warning};
 use crate::checks::ResourceRef;
@@ -408,7 +410,7 @@ impl<'a> Planner<'a> {
             serde_json::from_value(object.get("metadata").cloned().unwrap_or(Value::Null))
                 .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))?;
         let name = meta.name.clone().unwrap_or_default();
-        refuse_namespace(&name, &meta, deletion, &self.conventions.project_label)?;
+        refuse_namespace(&name, &meta, deletion)?;
         Ok((object, meta))
     }
 }
@@ -489,7 +491,6 @@ fn refuse_namespace(
     name: &str,
     meta: &ObjectMeta,
     deletion: &DeletionInput,
-    project_label: &str,
 ) -> Result<(), PlanError> {
     let label = |key: &str| meta.labels.as_ref().and_then(|l| l.get(key));
     if is_system_namespace(name) {
@@ -511,7 +512,7 @@ fn refuse_namespace(
             format!("{name} holds a platform component; remove the component instead."),
         ));
     }
-    if label(project_label).is_none() {
+    if label(LABEL_PROJECT).is_none() {
         return Err(error(
             ErrorKind::Conflict,
             "not_adopted",

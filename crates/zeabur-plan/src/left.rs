@@ -31,7 +31,7 @@ pub fn used_since(
     done: &[(&Target, &Write)],
     left: &[(&Target, &Write)],
 ) -> Result<Option<usize>, PlanError> {
-    let mut planner = Planner::new(input, &crate::Conventions::ZEABUR);
+    let mut planner = Planner::new(input);
     let mut deleting = Vec::new();
     let mut gone = done.to_vec();
     for (index, (target, write)) in left.iter().enumerate() {

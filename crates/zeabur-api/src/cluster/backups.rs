@@ -1641,12 +1641,7 @@ async fn namespace_object(
     reason = "a plan write carries the raw object of any kind"
 )]
 fn copy_namespace(into: &str, source: &Namespace) -> Result<Value, ApiError> {
-    let made = zeabur_plan::project_namespace(
-        &zeabur_plan::Conventions::ZEABUR,
-        into,
-        None,
-        PodSecurityLevel::Restricted,
-    );
+    let made = zeabur_plan::project_namespace(into, None, PodSecurityLevel::Restricted);
     let mut namespace: Namespace = serde_json::from_value(made).map_err(|e| unreadable(&e))?;
     let enforce = source
         .metadata

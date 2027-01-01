@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::kernel::names::Conventions;
+use crate::kernel::names::{ANNOTATION_DESCRIPTION, ANNOTATION_DISPLAY_NAME, ANNOTATION_ICON};
 
 /// The longest display name, in characters: a name, not a sentence.
 pub const DISPLAY_NAME_MAX: usize = 64;
@@ -84,11 +84,8 @@ fn text<'a>(annotations: Option<&'a BTreeMap<String, String>>, key: &str) -> Opt
 
 /// The name to show in place of an object's own, from its display-name annotation.
 #[must_use]
-pub fn display_name(
-    annotations: Option<&BTreeMap<String, String>>,
-    conventions: &Conventions,
-) -> Option<String> {
-    text(annotations, &conventions.display_name_annotation).map(str::to_owned)
+pub fn display_name(annotations: Option<&BTreeMap<String, String>>) -> Option<String> {
+    text(annotations, ANNOTATION_DISPLAY_NAME).map(str::to_owned)
 }
 
 /// A project's details, as its namespace's annotations give them. Each is absent when its
@@ -111,19 +108,10 @@ impl ProjectDetails {
     /// The details a namespace's annotations hold.
     #[must_use]
     pub fn from_annotations(annotations: Option<&BTreeMap<String, String>>) -> Self {
-        Self::from_annotations_with(annotations, &Conventions::ZEABUR)
-    }
-
-    /// [`Self::from_annotations`] under the annotation keys of `conventions`.
-    #[must_use]
-    pub fn from_annotations_with(
-        annotations: Option<&BTreeMap<String, String>>,
-        conventions: &Conventions,
-    ) -> Self {
         Self {
-            display_name: display_name(annotations, conventions),
-            description: text(annotations, &conventions.description_annotation).map(str::to_owned),
-            icon: text(annotations, &conventions.icon_annotation).and_then(ProjectIcon::parse),
+            display_name: display_name(annotations),
+            description: text(annotations, ANNOTATION_DESCRIPTION).map(str::to_owned),
+            icon: text(annotations, ANNOTATION_ICON).and_then(ProjectIcon::parse),
         }
     }
 }
@@ -131,7 +119,6 @@ impl ProjectDetails {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kernel::names::{ANNOTATION_DESCRIPTION, ANNOTATION_DISPLAY_NAME, ANNOTATION_ICON};
 
     #[test]
     fn every_icon_reads_back_from_its_annotation_value() {
@@ -155,10 +142,7 @@ mod tests {
                 ..ProjectDetails::default()
             }
         );
-        assert_eq!(
-            display_name(Some(&annotations), &Conventions::ZEABUR).as_deref(),
-            Some("Shop")
-        );
+        assert_eq!(display_name(Some(&annotations)).as_deref(), Some("Shop"));
         assert_eq!(
             ProjectDetails::from_annotations(None),
             ProjectDetails::default()

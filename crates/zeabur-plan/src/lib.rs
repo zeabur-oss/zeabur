@@ -83,7 +83,7 @@ pub use left::used_since;
 pub use owned::{Owned, made_for, owned, workload_of};
 pub use plan::{
     ClusterInputs, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
-    Reads, StorageClassInfo, Words, class_of, plan, plan_with,
+    Reads, StorageClassInfo, Words, class_of, plan,
 };
 pub use project::{DEFAULT_ACCOUNT, checked_display_name, project_namespace};
 pub use project_deletion::{
@@ -100,4 +100,3 @@ pub use rules::{
 pub use tasks::{KEPT_RUNS_MAX, TASK_NAME_MAX};
 pub use zeabur_model::TaskConcurrency;
 pub use zeabur_model::adapters::gateway::{Attachable, Listener, attachable};
-pub use zeabur_model::kernel::names::Conventions;

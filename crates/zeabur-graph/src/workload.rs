@@ -8,8 +8,8 @@ use k8s_openapi::api::core::v1::{
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use serde::Serialize;
+use zeabur_model::adapters::documentation;
 use zeabur_model::adapters::group::group_with;
-use zeabur_model::adapters::{Conventions, documentation};
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
 use zeabur_model::{
     Classification, ObjectReference, Replicas, StartCommand, TaskConcurrency, TaskSchedule,
@@ -268,14 +268,8 @@ pub(crate) fn find_container<'a>(workload: Workload<'a>, name: &str) -> Option<C
 /// Where a workload is listed: the group its group label names.
 #[must_use]
 pub fn classify(workload: Workload<'_>) -> Classification {
-    classify_with(workload, &Conventions::ZEABUR)
-}
-
-/// [`classify`] with the group label of `conventions`.
-#[must_use]
-pub fn classify_with(workload: Workload<'_>, conventions: &Conventions) -> Classification {
     Classification {
-        group: group_with(workload.meta().labels.as_ref(), conventions).map(str::to_owned),
+        group: group_with(workload.meta().labels.as_ref()).map(str::to_owned),
     }
 }
 
@@ -594,16 +588,6 @@ pub fn replicas(workload: Workload<'_>) -> Option<Replicas> {
 /// The workload as lists show it.
 #[must_use]
 pub fn summarise(snapshot: &Snapshot, workload: Workload<'_>) -> WorkloadSummary {
-    summarise_with(snapshot, workload, &Conventions::ZEABUR)
-}
-
-/// [`summarise`] with the group label of `conventions`.
-#[must_use]
-pub fn summarise_with(
-    snapshot: &Snapshot,
-    workload: Workload<'_>,
-    conventions: &Conventions,
-) -> WorkloadSummary {
     WorkloadSummary {
         kind: workload.kind(),
         name: workload.name().to_owned(),
@@ -612,7 +596,7 @@ pub fn summarise_with(
             .namespace
             .clone()
             .unwrap_or_else(|| snapshot.namespace.clone()),
-        classification: classify_with(workload, conventions),
+        classification: classify(workload),
         readiness: readiness(workload),
         conditions: conditions(workload),
         replicas: replicas(workload),
