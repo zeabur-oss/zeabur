@@ -8,13 +8,9 @@ import PlusIcon from "~icons/ph/plus"
 import WarningIcon from "~icons/ph/warning"
 
 import { shownData, isStatus, type Schemas } from "@/api/client"
-import {
-  applySetting,
-  notificationsQuery,
-  notificationsPlanQuery,
-  queryClient,
-  refresh as refreshQuery,
-} from "@/api/queries"
+import { applySetting } from "@/api/queries/settings"
+import { notificationsQuery, notificationsPlanQuery } from "@/api/queries/alerts"
+import { queryClient, refresh as refreshQuery } from "@/api/query-client"
 import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { OpenComponentButton } from "@/components/component-installs"
 import { Fact, Facts } from "@/components/section"

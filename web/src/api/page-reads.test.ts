@@ -4,17 +4,14 @@ import { environmentManager, QueryObserver } from "@tanstack/react-query"
 import { ApiError, localProblem } from "@/api/client"
 import {
   backupProjectsQuery,
-  buildPhasesQuery,
-  buildsQuery,
   clusterBackupsQuery,
-  deletionFallbackQuery,
   projectVolumeRestoresQuery,
-  queryClient,
-  refresh,
-  serverProblemsQuery,
-  uptimeHistoryQuery,
-  uptimeQuery,
-} from "@/api/queries"
+} from "@/api/queries/backups"
+import { buildPhasesQuery, buildsQuery } from "@/api/queries/deployments"
+import { deletionFallbackQuery } from "@/api/queries/projects"
+import { queryClient, refresh } from "@/api/query-client"
+import { serverProblemsQuery } from "@/api/queries/problems"
+import { uptimeHistoryQuery, uptimeQuery } from "@/api/queries/networking"
 import { build, fetching, projectBuilds } from "@/test/fixtures"
 
 let answer: unknown

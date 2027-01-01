@@ -3,14 +3,10 @@ import { Link } from "@tanstack/react-router"
 import PlusIcon from "~icons/ph/plus"
 
 import { reading, type Reading, type Schemas } from "@/api/client"
-import {
-  buildsQuery,
-  capabilitiesQuery,
-  clusterQuery,
-  creatableQuery,
-  databasesQuery,
-  objectStorageQuery,
-} from "@/api/queries"
+import { buildsQuery } from "@/api/queries/deployments"
+import { capabilitiesQuery, clusterQuery } from "@/api/queries/cluster"
+import { creatableQuery } from "@/api/queries/objects"
+import { databasesQuery, objectStorageQuery } from "@/api/queries/databases"
 import { useOpenAdd } from "@/components/add/open-add"
 import { GateTip, useGate, useGates } from "@/components/gate"
 import { Problem } from "@/components/problem"

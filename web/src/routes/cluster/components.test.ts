@@ -12,7 +12,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { ApiError, type Problem } from "@/api/client"
-import { capabilitiesQuery } from "@/api/queries"
+import { capabilitiesQuery } from "@/api/queries/cluster"
 import { ComponentsPage } from "@/routes/cluster/components"
 // The page's search and navigation are typed by the app's router (its `Register`), which this
 // test does not run.

@@ -6,7 +6,7 @@ import CheckIcon from "~icons/ph/check"
 import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 
 import type { Schemas } from "@/api/client"
-import { projectsQuery } from "@/api/queries"
+import { projectsQuery } from "@/api/queries/projects"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
 import { StatusDot } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { sourceInspectionQuery } from "@/api/queries"
+import { sourceInspectionQuery } from "@/api/queries/create"
 import type { FoundFiles } from "@/components/add/built-service"
 import type { GitSourceState } from "@/components/add/git-source-fields"
 import { useSettled } from "@/components/add/image-port"

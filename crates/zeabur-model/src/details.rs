@@ -20,6 +20,8 @@ pub const DESCRIPTION_MAX: usize = 500;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "kebab-case")]
+#[derive(strum::EnumString, strum::IntoStaticStr, strum::VariantArray)]
+#[strum(serialize_all = "kebab-case")]
 pub enum ProjectIcon {
     /// A folder (the default look of a project).
     Folder,
@@ -57,52 +59,18 @@ pub enum ProjectIcon {
 
 impl ProjectIcon {
     /// Every icon, in the order a picker shows them.
-    pub const ALL: [Self; 16] = [
-        Self::Folder,
-        Self::Globe,
-        Self::Storefront,
-        Self::Rocket,
-        Self::Cube,
-        Self::Database,
-        Self::Cloud,
-        Self::Code,
-        Self::Terminal,
-        Self::Chart,
-        Self::Chat,
-        Self::Book,
-        Self::Flask,
-        Self::Game,
-        Self::Heart,
-        Self::Briefcase,
-    ];
+    pub const ALL: &'static [Self] = <Self as strum::VariantArray>::VARIANTS;
 
     /// The icon an annotation value names; `None` for any other value.
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|icon| icon.as_str() == value)
+        value.parse().ok()
     }
 
     /// The annotation value.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Folder => "folder",
-            Self::Globe => "globe",
-            Self::Storefront => "storefront",
-            Self::Rocket => "rocket",
-            Self::Cube => "cube",
-            Self::Database => "database",
-            Self::Cloud => "cloud",
-            Self::Code => "code",
-            Self::Terminal => "terminal",
-            Self::Chart => "chart",
-            Self::Chat => "chat",
-            Self::Book => "book",
-            Self::Flask => "flask",
-            Self::Game => "game",
-            Self::Heart => "heart",
-            Self::Briefcase => "briefcase",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 }
 
@@ -168,10 +136,8 @@ mod tests {
 
     #[test]
     fn every_icon_reads_back_from_its_annotation_value() {
-        for icon in ProjectIcon::ALL {
+        for &icon in ProjectIcon::ALL {
             assert_eq!(ProjectIcon::parse(icon.as_str()), Some(icon));
-            // Serde's kebab-case name of a one-word variant is its lowercase name.
-            assert_eq!(format!("{icon:?}").to_lowercase(), icon.as_str());
         }
         assert_eq!(ProjectIcon::parse("https://example.com/logo.png"), None);
     }

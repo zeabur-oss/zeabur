@@ -1,5 +1,6 @@
 import { isUnreachable } from "@/api/client"
-import { namespaceQuery, projectQuery, queryClient } from "@/api/queries"
+import { namespaceQuery, projectQuery } from "@/api/queries/projects"
+import { queryClient } from "@/api/query-client"
 
 // Data. Each route's loader asks TanStack Query for what its page reads, so a page opens with its
 // data instead of a loading state (and hovering a link loads it ahead, `defaultPreload`). Query

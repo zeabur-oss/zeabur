@@ -5,7 +5,7 @@ import MoonIcon from "~icons/ph/moon"
 import SunIcon from "~icons/ph/sun"
 
 import { accountQuery } from "@/api/members"
-import { publicAddressesQuery } from "@/api/queries"
+import { publicAddressesQuery } from "@/api/queries/settings"
 import { Command, Segmented } from "@/components/bits"
 import { DocsLink } from "@/components/docs-link"
 import { GroupRow } from "@/components/group"

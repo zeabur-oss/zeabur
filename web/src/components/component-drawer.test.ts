@@ -11,7 +11,8 @@ import { createElement, Fragment, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { ApiError, localProblem, type Problem, type Schemas } from "@/api/client"
-import { capabilitiesQuery, componentPlanQuery } from "@/api/queries"
+import { capabilitiesQuery } from "@/api/queries/cluster"
+import { componentPlanQuery } from "@/api/queries/components"
 import { installs } from "@/model/installs"
 import { componentPlan } from "@/test/fixtures"
 

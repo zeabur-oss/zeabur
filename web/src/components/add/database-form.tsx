@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useRouter } from "@tanstack/react-router"
 
-import { nodesQuery, templatesQuery } from "@/api/queries"
+import { nodesQuery } from "@/api/queries/nodes"
+import { templatesQuery } from "@/api/queries/create"
 import { StoreFields } from "@/components/add/store-fields"
 import { TemplateProblem, useTemplateProblem } from "@/components/add/template-problem"
 import { useCheck } from "@/components/add/check"
@@ -21,17 +22,15 @@ import { useTyped } from "@/lib/typed"
 import { pendingDatabase } from "@/model/connect"
 import {
   createDatabase,
-  engineLicence,
-  engineName,
   memberOptions,
   nameProblem,
   newDatabase,
   startingResources,
   storageBad,
   versionChoices,
-  type Engine,
   type NewDatabase,
-} from "@/model/databases"
+} from "@/model/database-create"
+import { engineLicence, engineName, type Engine } from "@/model/databases"
 import { nameFromImage } from "@/model/image-service"
 import { databaseClass } from "@/model/disk"
 import { chosenClass, lacksClass } from "@/model/storage"

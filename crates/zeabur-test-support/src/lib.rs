@@ -9,6 +9,8 @@
 pub mod allocations;
 /// Loads the language-neutral test cases and compares results with them.
 pub mod fixtures;
+/// Compares the derived names of enum variants with serde's.
+pub mod names;
 #[cfg(feature = "sandbox")]
 pub mod sandbox;
 #[cfg(feature = "scene")]

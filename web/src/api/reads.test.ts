@@ -12,7 +12,7 @@ import {
   type Problem,
   shownData,
 } from "@/api/client"
-import { queryClient } from "@/api/queries"
+import { queryClient } from "@/api/query-client"
 import { refetchStale, useStaleSince } from "@/api/stale"
 
 const Since = () => useStaleSince()

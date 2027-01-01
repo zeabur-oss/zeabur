@@ -884,7 +884,7 @@ fn out_of_scope(
             && (deletes || binds_alone(write, &holder, &[access::REGISTRY_ROLE]))
             || in_project(change, &target.namespace)
                 && (deletes
-                    || ProjectRole::ALL.into_iter().any(|role| {
+                    || ProjectRole::ALL.iter().any(|&role| {
                         target.name == holder.project_binding_name(role)
                             && binds_alone(write, &holder, &[role.cluster_role()])
                     }))

@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
-import { uptimeHistoryQuery, uptimeQuery } from "@/api/queries"
+import { uptimeHistoryQuery, uptimeQuery } from "@/api/queries/networking"
 import { diagnosisAction, NextFix } from "@/components/diagnoses"
 import { CertificateNote, DnsBlock, DomainTrouble } from "@/components/domain-setup"
 import {

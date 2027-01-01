@@ -16,7 +16,8 @@ import {
   variablesFor,
   type Target,
 } from "@/model/connect"
-import { newDatabase, type Database } from "@/model/databases"
+import { newDatabase } from "@/model/database-create"
+import { type Database } from "@/model/databases"
 import { newObjectStorage, pendingObjectStorage } from "@/model/object-storage"
 import type { Service } from "@/model/service"
 

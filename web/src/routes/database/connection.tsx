@@ -18,13 +18,8 @@ import { Problem } from "@/components/problem"
 import { useReveal } from "@/components/reveal"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
-import {
-  connectionUri,
-  operatorName,
-  outside,
-  withoutPassword,
-  type Database,
-} from "@/model/databases"
+import { connectionUri, outside, withoutPassword } from "@/model/database-access"
+import { operatorName, type Database } from "@/model/databases"
 
 export function DatabaseConnection({ project, database }: { project: string; database: Database }) {
   const reveal = useReveal(project, database.connection.secretName)

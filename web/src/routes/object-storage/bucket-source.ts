@@ -10,7 +10,7 @@ import {
 } from "@/api/bucket-files"
 import { writeObject } from "@/api/bucket-upload"
 import { ApiError } from "@/api/client"
-import { queryClient } from "@/api/queries"
+import { queryClient } from "@/api/query-client"
 import * as zeabur from "@/api/zeabur"
 import { PlainDocument } from "@/components/files/document"
 import type { FileAction, FileSource } from "@/components/files/source"

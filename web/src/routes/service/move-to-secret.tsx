@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { secretKeysQuery } from "@/api/queries"
+import { secretKeysQuery } from "@/api/queries/objects"
 import { useT, type Translate } from "@/i18n"
 import type { KeyRef } from "@/model/env-edit"
 import { moveTarget } from "@/model/env-sources"

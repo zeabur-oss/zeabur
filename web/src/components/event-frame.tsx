@@ -7,7 +7,7 @@ import PulseIcon from "~icons/ph/pulse"
 import XIcon from "~icons/ph/x"
 
 import { unreadWhy, isUnread, type Schemas } from "@/api/client"
-import { eventsAboutQuery } from "@/api/queries"
+import { eventsAboutQuery } from "@/api/queries/events"
 import { Ago } from "@/components/bits"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"

@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
 import { isUnread } from "@/api/client"
-import { templateReadmeQuery } from "@/api/queries"
+import { templateReadmeQuery } from "@/api/queries/create"
 import { LinkButton, quietLink } from "@/components/add/deploy-layout"
 import { Readme } from "@/components/add/template-readme"
 import { FormDrawer } from "@/components/plan/plan-drawer"

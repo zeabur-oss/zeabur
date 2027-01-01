@@ -1,5 +1,5 @@
 import type { Schemas } from "@/api/client"
-import type { ObjectAddress } from "@/api/queries"
+import type { ObjectAddress } from "@/api/queries/objects"
 
 /** The display name to write for what was typed; none for a blank or the default name. */
 export function renamed(typed: string, { fallback }: { fallback: string }): string | undefined {

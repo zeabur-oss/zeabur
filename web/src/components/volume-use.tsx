@@ -1,7 +1,7 @@
 // How full a mounted volume is: "7.6 GiB of 10 GiB used" over a bar that turns amber at 85%.
 import { useQuery } from "@tanstack/react-query"
 
-import { volumesQuery } from "@/api/queries"
+import { volumesQuery } from "@/api/queries/storage"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { listItems } from "@/lib/status"

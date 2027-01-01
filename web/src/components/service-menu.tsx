@@ -22,7 +22,7 @@ import TerminalIcon from "~icons/ph/terminal-window"
 import LogsIcon from "~icons/ph/text-align-left"
 
 import { logsReadable } from "@/api/logs-access"
-import { namespaceQuery } from "@/api/queries"
+import { namespaceQuery } from "@/api/queries/projects"
 import { useGates } from "@/components/gate"
 import { useOpenTerminal } from "@/components/open-terminal"
 import { useRestart } from "@/components/plan/restart-projects"

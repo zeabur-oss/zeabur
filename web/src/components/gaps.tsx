@@ -6,7 +6,7 @@ import EyeSlashIcon from "~icons/ph/eye-slash"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { projectGapsQuery } from "@/api/queries"
+import { projectGapsQuery } from "@/api/queries/gaps"
 import { AttentionRow } from "@/components/attention-row"
 import { OpenComponentButton } from "@/components/component-installs"
 import { BuildPermissionsDialog } from "@/components/build-permissions"

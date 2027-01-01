@@ -193,7 +193,7 @@ zc() { KUBECONFIG="$token_config" "$root/target/debug/zeaburctl" "$@"; }
 kt create deployment token-web --image=docker.io/traefik/whoami:v1.10 --port=80 >/dev/null
 kt expose deployment token-web --port=80 >/dev/null
 wait_for "$project" kubectl -n "$project" rollout status deployment/token-web --timeout=180s
-# The port-forward a database page shows (web/src/model/databases.ts, `outside`). Not through kt:
+# The port-forward a database page shows (web/src/model/database-access.ts, `outside`). Not through kt:
 # $! must be the pid of kubectl itself, or kill leaves it listening.
 # It ends on the first refused connection, so it starts again while the container doesn't listen yet.
 : >"$state/connect.log"

@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isUnread, shownData, type Schemas } from "@/api/client"
-import { s3DestinationsQuery } from "@/api/queries"
+import { s3DestinationsQuery } from "@/api/queries/backups"
 import { FormField } from "@/components/form-field"
 import { UnreadList } from "@/components/refused"
 import { useI18n, useT } from "@/i18n"
@@ -18,7 +18,7 @@ import {
   utcWords,
 } from "@/lib/backup-time"
 import { listItems, unreadError } from "@/lib/status"
-import type { TargetProblem } from "@/model/databases"
+import type { TargetProblem } from "@/model/database-backups"
 import { dayName } from "@/model/image-updates"
 import {
   type Destination,

@@ -5,7 +5,7 @@ import CubeIcon from "~icons/ph/cube"
 
 import type { Problem as ProblemBody } from "@/api/client"
 import type { ContainerPlace } from "@/api/files"
-import { debugQuery, terminalAccessQuery } from "@/api/queries"
+import { debugQuery, terminalAccessQuery } from "@/api/queries/pods"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { permission, Refused } from "@/components/refused"

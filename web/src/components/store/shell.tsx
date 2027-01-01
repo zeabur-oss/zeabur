@@ -9,7 +9,7 @@ import DotsThreeIcon from "~icons/ph/dots-three"
 import TrashIcon from "~icons/ph/trash"
 
 import { useLogsReadable } from "@/api/logs-access"
-import { projectQuery } from "@/api/queries"
+import { projectQuery } from "@/api/queries/projects"
 import type { Act } from "@/components/act"
 import { useGates, type Gate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"

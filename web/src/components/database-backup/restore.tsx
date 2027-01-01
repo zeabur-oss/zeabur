@@ -24,7 +24,8 @@ import {
   restorePoints,
   type RestorePoint,
 } from "@/model/database-restore"
-import { nameProblem, type Database } from "@/model/databases"
+import { nameProblem } from "@/model/database-create"
+import { type Database } from "@/model/databases"
 import type { RestoreChoice } from "@/model/restore-form"
 import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"

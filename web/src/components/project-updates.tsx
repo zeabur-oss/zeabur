@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef } from "react"
 
-import { databaseBackupsQuery, projectQuery, pace, refreshFollowers } from "@/api/queries"
+import { databaseBackupsQuery } from "@/api/queries/databases"
+import { projectQuery } from "@/api/queries/projects"
+import { pace, refreshFollowers } from "@/api/query-client"
 import { useProjectSummary } from "@/lib/project-name"
 import { usePageVisible } from "@/lib/page-visible"
 

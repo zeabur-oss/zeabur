@@ -51,7 +51,8 @@ pub struct Difference {
 }
 
 /// What a change is about, in the order the sentences name them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, strum::IntoStaticStr)]
+#[strum(prefix = "release.changed.", serialize_all = "camelCase")]
 enum Topic {
     Image,
     Variables,
@@ -71,23 +72,6 @@ enum Topic {
 }
 
 impl Topic {
-    const fn key(self) -> &'static str {
-        match self {
-            Self::Image => "release.changed.image",
-            Self::Variables => "release.changed.variables",
-            Self::Command => "release.changed.command",
-            Self::HealthCheck => "release.changed.healthCheck",
-            Self::Resources => "release.changed.resources",
-            Self::Ports => "release.changed.ports",
-            Self::Storage => "release.changed.storage",
-            Self::Containers => "release.changed.containers",
-            Self::Order => "release.changed.order",
-            Self::Other => "release.changed.other",
-            Self::Reloaded => "release.changed.reloaded",
-            Self::Restarted => "release.changed.restarted",
-        }
-    }
-
     /// Whether it only replaces the pods, with the settings as they were.
     const fn only_replaces(self) -> bool {
         matches!(self, Self::Reloaded | Self::Restarted)
@@ -118,7 +102,7 @@ pub(crate) fn sentences(before: &PodTemplateSpec, after: &PodTemplateSpec) -> Ve
     counts
         .into_iter()
         .map(|(topic, count)| {
-            let said = Message::new(topic.key());
+            let said = Message::new(topic.into());
             if matches!(topic, Topic::Variables | Topic::Other) {
                 said.with("count", count.to_string())
             } else {

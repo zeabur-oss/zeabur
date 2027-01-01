@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
 
 import { reading, type Schemas } from "@/api/client"
-import { projectQuery } from "@/api/queries"
+import { projectQuery } from "@/api/queries/projects"
 import { DisabledMenuItem, GatedMenuItem, useGates } from "@/components/gate"
 import { useRestart } from "@/components/plan/restart-projects"
 import { refusedAmong, resourceName } from "@/components/refused"

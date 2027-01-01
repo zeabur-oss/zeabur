@@ -7,7 +7,7 @@ import RocketLaunchIcon from "~icons/ph/rocket-launch"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 
 import { isUnread, shownData, toProblem, unreadWhy } from "@/api/client"
-import { buildsQuery } from "@/api/queries"
+import { buildsQuery } from "@/api/queries/deployments"
 import * as zeabur from "@/api/zeabur"
 import { CopyField } from "@/components/copy-field"
 import { useGitRepository } from "@/components/add/git-repository"

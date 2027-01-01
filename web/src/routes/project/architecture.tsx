@@ -9,7 +9,7 @@ import MinusIcon from "~icons/ph/minus"
 import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
-import { projectQuery } from "@/api/queries"
+import { projectQuery } from "@/api/queries/projects"
 import { Hint } from "@/components/bits"
 import { EngineVersion, useDatabases } from "@/components/databases"
 import { NodeWarnings } from "@/components/gaps"

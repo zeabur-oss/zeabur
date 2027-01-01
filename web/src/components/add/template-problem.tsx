@@ -2,11 +2,11 @@ import { useQuery } from "@tanstack/react-query"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { capabilitiesQuery } from "@/api/queries"
+import { capabilitiesQuery } from "@/api/queries/cluster"
 import { OpenComponentButton } from "@/components/component-installs"
 import { useT } from "@/i18n"
 import type { AppTemplate } from "@/model/app-templates"
-import { missingTemplate, type TemplateFor, unfinishedRequirement } from "@/model/databases"
+import { missingTemplate, type TemplateFor, unfinishedRequirement } from "@/model/database-create"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 
 type Problem =

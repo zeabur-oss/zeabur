@@ -4,7 +4,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
-import { clusterQuery, creatableQuery } from "@/api/queries"
+import { clusterQuery } from "@/api/queries/cluster"
+import { creatableQuery } from "@/api/queries/objects"
 import { SecurityProfileField } from "@/components/security-profile"
 import type { Check } from "@/components/add/check"
 import { PublicFields } from "@/components/add/create-form"

@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react"
 import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
-import { clusterQuery } from "@/api/queries"
+import { clusterQuery } from "@/api/queries/cluster"
 import { Command, Segmented } from "@/components/bits"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { FormDrawer } from "@/components/plan/plan-drawer"

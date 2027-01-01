@@ -3,7 +3,7 @@ import { Select } from "@zeabur-oss/design-system/components/select"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { capabilitiesQuery } from "@/api/queries"
+import { capabilitiesQuery } from "@/api/queries/cluster"
 import { saidEdit, useDraft, useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { KeelRow } from "@/routes/service/keel-row"

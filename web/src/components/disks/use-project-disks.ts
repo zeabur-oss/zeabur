@@ -1,7 +1,9 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 
 import { unreadWhy, isUnread, type Schemas, shownData } from "@/api/client"
-import { databasesQuery, projectQuery, storageQuery, volumesQuery } from "@/api/queries"
+import { databasesQuery } from "@/api/queries/databases"
+import { projectQuery } from "@/api/queries/projects"
+import { storageQuery, volumesQuery } from "@/api/queries/storage"
 import { refusedAmong } from "@/components/refused"
 import { listItems, unreadError } from "@/lib/status"
 import type { Project } from "@/model/service"

@@ -10,7 +10,7 @@ import {
   retryAfterSeconds,
   type Problem as ProblemBody,
 } from "@/api/client"
-import { queryClient, retryDelay, retryRead } from "@/api/queries"
+import { queryClient, retryDelay, retryRead } from "@/api/query-client"
 import { Problem } from "@/components/problem"
 
 /** A refusal as Zeabur sends it: the problem as the body. */

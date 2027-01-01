@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { deployedTemplatesQuery } from "@/api/queries"
+import { deployedTemplatesQuery } from "@/api/queries/create"
 import { CopyButton } from "@/components/bits"
 import { Problem } from "@/components/problem"
 import { FactValue, OverviewFact } from "@/components/overview-card"

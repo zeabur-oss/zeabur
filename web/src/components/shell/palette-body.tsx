@@ -22,14 +22,9 @@ import TranslateIcon from "~icons/ph/translate"
 
 import type { Schemas } from "@/api/client"
 import { logsReadable } from "@/api/logs-access"
-import {
-  databasesQuery,
-  namespaceQuery,
-  objectStorageQuery,
-  projectQuery,
-  projectsQuery,
-  toolsQuery,
-} from "@/api/queries"
+import { databasesQuery, objectStorageQuery } from "@/api/queries/databases"
+import { namespaceQuery, projectQuery, projectsQuery } from "@/api/queries/projects"
+import { toolsQuery } from "@/api/queries/pods"
 import { useAddChoices, type AddChoices } from "@/components/add/menu"
 import { usePages } from "@/components/gate"
 import {

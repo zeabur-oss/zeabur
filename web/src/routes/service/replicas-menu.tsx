@@ -11,7 +11,7 @@ import CopyIcon from "~icons/ph/copy"
 import DotsThreeIcon from "~icons/ph/dots-three"
 
 import { useLogsReadable } from "@/api/logs-access"
-import { usageQuery } from "@/api/queries"
+import { usageQuery } from "@/api/queries/usage"
 import { More } from "@/components/bits"
 import { type Gate, GatedMenuItem, GateTip, useGate } from "@/components/gate"
 import { useOpening, useOpenTerminal, useOwnTerminal } from "@/components/open-terminal"

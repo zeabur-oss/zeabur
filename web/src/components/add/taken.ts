@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { databasesQuery, objectStorageQuery, projectQuery } from "@/api/queries"
+import { databasesQuery, objectStorageQuery } from "@/api/queries/databases"
+import { projectQuery } from "@/api/queries/projects"
 
 /** Names a new service may not take: those of the project's services, endpoints and routes. */
 export function useTakenNames(project: string): string[] {

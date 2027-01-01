@@ -369,7 +369,20 @@ pub(crate) mod cases {
 
 #[cfg(test)]
 mod tests {
+    use zeabur_test_support::names::assert_serde_names;
+
     use super::*;
+
+    #[test]
+    fn derived_names_are_the_ones_serde_writes() {
+        assert_serde_names(|value: alertmanager::AlertmanagerChannelKind| value.to_string());
+        assert_serde_names(alertmanager::AlertmanagerEvent::label);
+        assert_serde_names(|value: cloudnative_pg::crd::ConditionStatus| value.to_string());
+        assert_serde_names(|value: mariadb_operator::crd::ConditionStatus| value.to_string());
+        assert_serde_names(|value: moco::crd::ConditionStatus| value.to_string());
+        assert_serde_names(|value: seaweedfs::crd::ConditionStatus| value.to_string());
+        assert_serde_names(|name: zeabur_builder::phases::PhaseName| <&str>::from(name));
+    }
 
     #[test]
     fn modules_are_listed_once_each_and_read_something() {

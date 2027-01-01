@@ -12,7 +12,7 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
 import { isStatus, type Schemas, isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
-import { projectQuery } from "@/api/queries"
+import { projectQuery } from "@/api/queries/projects"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
 import { PendingChanges } from "@/routes/service/pending-changes"
 import { DraftProvider, useDraftState } from "@/components/plan/draft"

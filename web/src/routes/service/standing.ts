@@ -2,7 +2,8 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { rolloutQuery, traceQuery } from "@/api/queries"
+import { rolloutQuery } from "@/api/queries/deployments"
+import { traceQuery } from "@/api/queries/networking"
 import { useVerdicts } from "@/components/browser-check"
 import { isHealthy, isTask, needsAttention, statusOf, type Service } from "@/model/service"
 import { useFailure } from "@/routes/service/failure"

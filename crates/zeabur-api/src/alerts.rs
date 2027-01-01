@@ -159,7 +159,7 @@ pub(crate) async fn name_services(
     if alerts.items.iter().all(|alert| alert.pod.is_none()) {
         return Ok(());
     }
-    let workloads = WorkloadKind::ALL.map(|kind| {
+    let workloads = WorkloadKind::ALL.iter().map(|&kind| {
         let plural = format!("{}s", kind.segment());
         let resource = ResourceRef::at(kind.api_version(), &plural, kind.as_str());
         (Some(kind), resource)

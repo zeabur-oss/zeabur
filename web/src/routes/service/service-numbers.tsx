@@ -12,14 +12,9 @@ import { type ReactNode } from "react"
 import * as z from "zod/mini"
 
 import { isStatus, reading, shownData, type Schemas } from "@/api/client"
-import {
-  releasesQuery,
-  requestsQuery,
-  siteResponseQuery,
-  taskRunsQuery,
-  uptimeHistoryQuery,
-  uptimeQuery,
-} from "@/api/queries"
+import { releasesQuery, taskRunsQuery } from "@/api/queries/deployments"
+import { requestsQuery } from "@/api/queries/usage"
+import { siteResponseQuery, uptimeHistoryQuery, uptimeQuery } from "@/api/queries/networking"
 import { useStorage } from "@/components/storage-class"
 import { useAsOf } from "@/components/freshness"
 import { useI18n, useT, type Translate } from "@/i18n"

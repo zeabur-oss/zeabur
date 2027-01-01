@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import WarningFillIcon from "~icons/ph/warning-fill"
 
 import { isUnread } from "@/api/client"
-import { namespaceAccessQuery } from "@/api/queries"
+import { namespaceAccessQuery } from "@/api/queries/projects"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { YamlBlock } from "@/components/yaml"
 import { useT } from "@/i18n"

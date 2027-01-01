@@ -27,7 +27,7 @@ use crate::error::{ApiError, list_read, read_problem};
 use crate::settings::IdentitySettings;
 
 /// One of Zeabur Identity's kinds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
 pub(crate) enum IdentityKind {
     User,
     Credential,
@@ -37,14 +37,8 @@ pub(crate) enum IdentityKind {
 }
 
 impl IdentityKind {
-    pub(crate) const fn kind(self) -> &'static str {
-        match self {
-            Self::User => "User",
-            Self::Credential => "Credential",
-            Self::Invitation => "Invitation",
-            Self::Grant => "Grant",
-            Self::OAuthClient => "OAuthClient",
-        }
+    pub(crate) fn kind(self) -> &'static str {
+        self.into()
     }
 
     pub(crate) const fn plural(self) -> &'static str {

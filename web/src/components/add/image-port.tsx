@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { imageInspectionQuery } from "@/api/queries"
+import { imageInspectionQuery } from "@/api/queries/create"
 import { useT } from "@/i18n"
 import { nextRowId } from "@/lib/row-id"
 import { imageProblem } from "@/model/image-service"

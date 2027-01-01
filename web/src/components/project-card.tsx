@@ -6,7 +6,7 @@ import ListBulletsIcon from "~icons/ph/list-bullets"
 import SquaresFourIcon from "~icons/ph/squares-four"
 
 import type { Schemas } from "@/api/client"
-import { projectsUsageQuery } from "@/api/queries"
+import { projectsUsageQuery } from "@/api/queries/projects"
 import { OpenComponentButton } from "@/components/component-installs"
 import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"

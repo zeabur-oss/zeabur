@@ -15,7 +15,7 @@ import {
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 
 import type { Problem } from "@/api/client"
-import { terminalAccessQuery } from "@/api/queries"
+import { terminalAccessQuery } from "@/api/queries/pods"
 import { Controls } from "@/components/dock/controls"
 import { Problem as ProblemNotice } from "@/components/problem"
 import { Refused } from "@/components/refused"

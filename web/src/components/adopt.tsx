@@ -1,7 +1,8 @@
 import { useState } from "react"
 import XIcon from "~icons/ph/x"
 
-import { namespaceQuery, queryClient } from "@/api/queries"
+import { namespaceQuery } from "@/api/queries/projects"
+import { queryClient } from "@/api/query-client"
 import { NamespaceAccess } from "@/components/namespace-access"
 import { usePlanner } from "@/components/plan/planner"
 import { Button } from "@zeabur-oss/design-system/components/button"

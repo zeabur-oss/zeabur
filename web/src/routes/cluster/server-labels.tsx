@@ -5,7 +5,7 @@ import PlusIcon from "~icons/ph/plus"
 import XIcon from "~icons/ph/x"
 
 import type { Schemas } from "@/api/client"
-import { refreshNodes } from "@/api/queries"
+import { refreshNodes } from "@/api/queries/nodes"
 import { changeLabels } from "@/api/reservation"
 import { TrimmedInput } from "@/components/form-field"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"

@@ -1,5 +1,6 @@
 import type { Schemas } from "@/api/client"
-import type { DatabaseSummary, Engine, NewDatabase } from "@/model/databases"
+import type { DatabaseSummary, Engine } from "@/model/databases"
+import type { NewDatabase } from "@/model/database-create"
 import { importedKeys } from "@/model/imported-keys"
 import type { Service } from "@/model/service"
 

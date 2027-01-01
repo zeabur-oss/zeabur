@@ -1,5 +1,6 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
-import { creatableQuery, templatesQuery } from "@/api/queries"
+import { creatableQuery } from "@/api/queries/objects"
+import { templatesQuery } from "@/api/queries/create"
 import { ensure, load } from "@/routes/load"
 import { rootRoute } from "@/routes/root"
 

@@ -1,6 +1,12 @@
+use std::collections::BTreeMap;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use k8s_openapi::api::core::v1::{PodSpec, Volume, VolumeMount};
+use k8s_openapi::ByteString;
+use k8s_openapi::api::core::v1::{
+    ConfigMap, ConfigMapVolumeSource, PodSpec, Secret, SecretVolumeSource, Volume, VolumeMount,
+};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::json;
 use zeabur_model::kernel::digest::{hex, sha256};
 use zeabur_model::kernel::names::{KEPT_FILE, ORIGINAL_FILE, kept_file};
@@ -44,6 +50,11 @@ fn mounted() -> PlanError {
 
 pub(super) fn placeholder() -> String {
     STANDARD.encode(FILLED_AT_APPLY)
+}
+
+/// The data of a kept file's object.
+fn file_data<T>(content: T) -> BTreeMap<String, T> {
+    BTreeMap::from([("file".to_owned(), content)])
 }
 
 impl FileContent {
@@ -198,7 +209,7 @@ impl Planner<'_> {
         let (field, value) = match content {
             _ if secret => ("data", placeholder()),
             FileContent::Text(text) => ("data", text.clone()),
-            FileContent::Base64(_) => ("binaryData", STANDARD.encode(bytes)),
+            FileContent::Base64(_) => ("binaryData", STANDARD.encode(&bytes)),
         };
         // Write the contents before replacing any replica.
         let warnings = self.warnings.len();
@@ -224,12 +235,7 @@ impl Planner<'_> {
                     }
                 }
                 let map = format!("/{field}");
-                let op = if read_at::<std::collections::BTreeMap<String, String>>(
-                    self.current(at),
-                    &map,
-                )?
-                .is_some()
-                {
+                let op = if read_at::<BTreeMap<String, String>>(self.current(at), &map)?.is_some() {
                     add(&format!("{map}/file"), json!(value))
                 } else {
                     add(&map, json!({"file":value}))
@@ -247,14 +253,36 @@ impl Planner<'_> {
             at
         } else {
             let at = self.objects.len();
-            self.create_object(
-                &json!({"apiVersion":"v1", "kind":kind,
-                "metadata":{"name":name, "labels":service_labels(&workload.name),
-                    "annotations":{(KEPT_FILE):kept_file(workload, container, path),
-                    (ORIGINAL_FILE):(mode.is_some() && !scratch).to_string()}},
-                (field):{"file":value}}),
-                change,
-            )?;
+            let metadata = ObjectMeta {
+                name: Some(name.clone()),
+                labels: Some(service_labels(&workload.name)),
+                annotations: Some(BTreeMap::from([
+                    (KEPT_FILE.to_owned(), kept_file(workload, container, path)),
+                    (
+                        ORIGINAL_FILE.to_owned(),
+                        (mode.is_some() && !scratch).to_string(),
+                    ),
+                ])),
+                ..ObjectMeta::default()
+            };
+            let object = match content {
+                _ if secret => to_json(&Secret {
+                    metadata,
+                    data: Some(file_data(ByteString(FILLED_AT_APPLY.into()))),
+                    ..Secret::default()
+                }),
+                FileContent::Text(text) => to_json(&ConfigMap {
+                    metadata,
+                    data: Some(file_data(text.clone())),
+                    ..ConfigMap::default()
+                }),
+                FileContent::Base64(_) => to_json(&ConfigMap {
+                    metadata,
+                    binary_data: Some(file_data(ByteString(bytes))),
+                    ..ConfigMap::default()
+                }),
+            }?;
+            self.create_object(&object, change)?;
             at
         };
         if secret {
@@ -305,24 +333,39 @@ impl Planner<'_> {
             return Err(mounted());
         }
         let mode = mode.unwrap_or(0o644);
-        let volume = if secret {
-            json!({"name":name,"secret":{"secretName":name,"defaultMode":mode}})
-        } else {
-            json!({"name":name,"configMap":{"name":name,"defaultMode":mode}})
+        let volume = Volume {
+            name: name.clone(),
+            secret: secret.then(|| SecretVolumeSource {
+                secret_name: Some(name.clone()),
+                default_mode: Some(mode),
+                ..SecretVolumeSource::default()
+            }),
+            config_map: (!secret).then(|| ConfigMapVolumeSource {
+                name: name.clone(),
+                default_mode: Some(mode),
+                ..ConfigMapVolumeSource::default()
+            }),
+            ..Volume::default()
         };
-        let mount = json!({"name":name,"mountPath":path,"subPath":"file","readOnly":true});
+        let mount = VolumeMount {
+            name,
+            mount_path: path.to_owned(),
+            sub_path: Some("file".to_owned()),
+            read_only: Some(true),
+            ..VolumeMount::default()
+        };
         self.patch(
             at,
             vec![
                 if sources.is_some() {
-                    add(&format!("{volumes}/-"), volume)
+                    add(&format!("{volumes}/-"), to_json(&volume)?)
                 } else {
-                    add(&volumes, json!([volume]))
+                    add(&volumes, to_json(&[volume])?)
                 },
                 if mounted_here.is_some() {
-                    add(&format!("{mounts}/-"), mount)
+                    add(&format!("{mounts}/-"), to_json(&mount)?)
                 } else {
-                    add(&mounts, json!([mount]))
+                    add(&mounts, to_json(&[mount])?)
                 },
             ],
         )
@@ -431,7 +474,7 @@ mod tests {
             group: String::new(),
             namespaced: true,
         });
-        let modes = std::collections::BTreeMap::from([(0, 0o751)]);
+        let modes = BTreeMap::from([(0, 0o751)]);
         let mut input = Input::new(snapshot, "2026-01-01T00:00:00Z");
         input.cluster.kinds = &kinds;
         let reads = crate::Reads {
@@ -507,7 +550,7 @@ mod tests {
             review(&snapshot, change.clone()).unwrap_err().code,
             "file_mounted"
         );
-        snapshot.deployments[0].metadata.labels = Some(std::collections::BTreeMap::from([(
+        snapshot.deployments[0].metadata.labels = Some(BTreeMap::from([(
             "app.kubernetes.io/managed-by".into(),
             "Helm".into(),
         )]));

@@ -4,7 +4,7 @@ import CopyIcon from "~icons/ph/copy"
 import WarningIcon from "~icons/ph/warning"
 
 import { shownData, isStatus, isUnreachable, toProblem, type Schemas } from "@/api/client"
-import { clusterRoleQuery } from "@/api/queries"
+import { clusterRoleQuery } from "@/api/queries/cluster"
 import { Problem } from "@/components/problem"
 import { permission, Refused, RefusedPage } from "@/components/refused"
 import { NotRead } from "@/components/unreachable"

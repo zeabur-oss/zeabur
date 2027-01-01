@@ -5,7 +5,7 @@ import { getRouteApi } from "@tanstack/react-router"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, type Schemas } from "@/api/client"
-import { catalogQuery } from "@/api/queries"
+import { catalogQuery } from "@/api/queries/components"
 import { useComponentEntries, useSummaryOf } from "@/components/component-entries"
 import { useOpenComponent } from "@/components/component-installs"
 import { LogsLink, NotReady } from "@/components/component-notices"

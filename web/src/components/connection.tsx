@@ -9,7 +9,7 @@ import EyeSlashIcon from "~icons/ph/eye-slash"
 import PlusIcon from "~icons/ph/plus"
 
 import { unreadWhy, type Schemas } from "@/api/client"
-import { projectQuery } from "@/api/queries"
+import { projectQuery } from "@/api/queries/projects"
 import { CopyButton, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
 import { DocsLink } from "@/components/docs-link"

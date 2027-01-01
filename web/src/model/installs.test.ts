@@ -20,7 +20,9 @@ void mock.module("@/api/zeabur", () => ({
   },
 }))
 
-const { buildsQuery, queryClient, templatesQuery } = await import("@/api/queries")
+const { queryClient } = await import("@/api/query-client")
+const { templatesQuery } = await import("@/api/queries/create")
+const { buildsQuery } = await import("@/api/queries/deployments")
 const { dismissInstall, installOf, installs, isRunning, startInstall } =
   await import("@/model/installs")
 

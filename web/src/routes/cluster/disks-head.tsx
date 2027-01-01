@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { nodesQuery } from "@/api/queries"
+import { nodesQuery } from "@/api/queries/nodes"
 import { GroupRow } from "@/components/group"
 import { Problem } from "@/components/problem"
 import { FoldedRows, Section } from "@/components/section"

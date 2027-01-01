@@ -752,9 +752,8 @@ fn builder_write(
         (Some(builder), Some(desired)) => (builder, desired),
         (Some(builder), None) => return Some(delete(target, &builder.metadata)),
         (None, Some(desired)) => {
-            let body = json!({"apiVersion":target.resource.api_version(),"kind":target.resource.kind,"metadata":{"name":AGENT},
-                "spec":{"type":AGENT,"frontend":{"type":"dockerfile.v0"},"agent":{"model":desired}}});
-            return Some(ClusterWrite::create(target, body));
+            let builder = zeabur_builder::agent(desired.clone());
+            return Some(ClusterWrite::create(target, json!(builder)));
         }
         (None, None) => return None,
     };
@@ -790,13 +789,21 @@ fn put_key(
     key: &str,
 ) -> Result<ClusterWrite, ApiError> {
     let target = ResourceRef::of::<Secret>().target(project, name);
-    let data = json!({KEY: FILLED_AT_APPLY});
+    let data = BTreeMap::from([(KEY.to_owned(), FILLED_AT_APPLY.to_owned())]);
     let mut write = match existing {
-        Some(meta) => ClusterWrite::new(target, patch(meta, vec![add("/stringData", data)])),
+        Some(meta) => ClusterWrite::new(target, patch(meta, vec![add("/stringData", json!(data))])),
         None => ClusterWrite::create(
             target,
-            json!({"apiVersion":"v1","kind":"Secret","metadata":{"name":name,"namespace":project,
-                "labels":{LABEL:"true"}},"stringData":data}),
+            json!(Secret {
+                metadata: ObjectMeta {
+                    name: Some(name.to_owned()),
+                    namespace: Some(project.to_owned()),
+                    labels: Some(BTreeMap::from([(LABEL.to_owned(), "true".to_owned())])),
+                    ..ObjectMeta::default()
+                },
+                string_data: Some(data),
+                ..Secret::default()
+            }),
         ),
     };
     sealer.seal(

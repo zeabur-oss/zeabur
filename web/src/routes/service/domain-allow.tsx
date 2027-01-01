@@ -3,7 +3,7 @@ import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
 import TrashIcon from "~icons/ph/trash"
 
-import { clientAddressQuery } from "@/api/queries"
+import { clientAddressQuery } from "@/api/queries/networking"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import {
