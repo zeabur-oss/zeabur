@@ -15,7 +15,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
 use futures_util::future::join_all;
-use json_patch::PatchOperation;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
@@ -25,7 +24,7 @@ use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Secret, ServiceAccount};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, ObjectTarget, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ResourceRef};
 use zeabur_model::adapters::images::repository;
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::{ObjectReference, Tool};
@@ -35,14 +34,14 @@ use zeabur_modules::zeabur_builder::{
     self, AGENT, AgentBuilder, AgentCredential, BUILD_RUNS, BUILDS, Build, CLUSTER_BUILDERS,
     ClusterBuilder, ModelAuth, ModelSpec, PlanReport, SecretKeyRef,
 };
-use zeabur_plan::json::{add, remove, test};
-use zeabur_plan::{FILLED_AT_APPLY, Write};
+use zeabur_plan::FILLED_AT_APPLY;
+use zeabur_plan::json::{add, remove};
 
 use super::{backup_projects, github_app, modules};
 use crate::error::{ApiError, Problems, list_read, missing, read_problem, review_refusal, unread};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::writes::{self, ClusterWrite, Sealer};
+use crate::writes::{self, ClusterWrite, Sealer, object};
 
 const PREFIX: &str = "zeabur-ai-builder-";
 const KEY: &str = "api-key";
@@ -349,9 +348,9 @@ async fn find_keys(
         .as_ref()
         .and_then(|agent| agent.credential.as_ref());
     if every_key {
-        for mut secret in metadata(cluster, None, None).await? {
+        for secret in metadata(cluster, None, None).await? {
             if let Some(row) = secret.namespace.as_ref().and_then(|n| projects.get_mut(n))
-                && let Some(name) = secret.name.take()
+                && let Some(name) = secret.name.clone()
                 && generated(&name)
             {
                 row.keys.insert(name, secret);
@@ -652,14 +651,6 @@ fn checked_model(provider: &str, model: &str, address: Option<&str>) -> Result<(
     Ok(())
 }
 
-fn patch(meta: &ObjectMeta, mut operations: Vec<PatchOperation>) -> Write {
-    operations.insert(
-        0,
-        test("/metadata/resourceVersion", json!(meta.resource_version)),
-    );
-    Write::patch(meta.uid.as_deref(), operations)
-}
-
 fn external_access(auth: &AgentCredential) -> ApiError {
     refused(match auth {
         AgentCredential::ServiceAccount { name } => format!(
@@ -750,7 +741,8 @@ fn builder_write(
     let target = CLUSTER_BUILDERS.resource().target("", AGENT);
     let (builder, desired) = match (existing, desired) {
         (Some(builder), Some(desired)) => (builder, desired),
-        (Some(builder), None) => return Some(delete(target, &builder.metadata)),
+        // What the builder holds says which Secrets go.
+        (Some(builder), None) => return Some(object::delete_read(target, &builder.metadata)),
         (None, Some(desired)) => {
             let body = json!({"apiVersion":target.resource.api_version(),"kind":target.resource.kind,"metadata":{"name":AGENT},
                 "spec":{"type":AGENT,"frontend":{"type":"dockerfile.v0"},"agent":{"model":desired}}});
@@ -768,17 +760,7 @@ fn builder_write(
                 .map_or_else(|| remove(&path), |value| add(&path, json!(value)))
         })
         .collect();
-    (!operations.is_empty())
-        .then(|| ClusterWrite::new(target, patch(&builder.metadata, operations)))
-}
-
-/// A deletion at the version read: what the builder holds says which Secrets go.
-fn delete(target: ObjectTarget, meta: &ObjectMeta) -> ClusterWrite {
-    let write = Write::Delete {
-        uid: meta.uid.clone(),
-        resource_version: meta.resource_version.clone(),
-    };
-    ClusterWrite::new(target, write)
+    (!operations.is_empty()).then(|| object::patch(target, &builder.metadata, operations))
 }
 
 /// Puts `key` in the Secret `name` of `project`; `existing` is that Secret.
@@ -788,21 +770,28 @@ fn put_key(
     name: &str,
     existing: Option<&ObjectMeta>,
     key: &str,
-) -> Result<ClusterWrite, ApiError> {
-    let target = ResourceRef::of::<Secret>().target(project, name);
-    let data = json!({KEY: FILLED_AT_APPLY});
-    let mut write = match existing {
-        Some(meta) => ClusterWrite::new(target, patch(meta, vec![add("/stringData", data)])),
-        None => ClusterWrite::create(
-            target,
-            json!({"apiVersion":"v1","kind":"Secret","metadata":{"name":name,"namespace":project,
-                "labels":{LABEL:"true"}},"stringData":data}),
-        ),
-    };
-    sealer.seal(
-        &mut write,
-        BTreeMap::from([(KEY.to_owned(), key.to_owned())]),
-    )?;
+) -> Result<Option<ClusterWrite>, ApiError> {
+    let before = existing.map(|metadata| Secret {
+        metadata: metadata.clone(),
+        ..Secret::default()
+    });
+    let mut secret = before.clone().unwrap_or_else(|| Secret {
+        metadata: ObjectMeta {
+            name: Some(name.to_owned()),
+            namespace: Some(project.to_owned()),
+            labels: Some(BTreeMap::from([(LABEL.to_owned(), "true".to_owned())])),
+            ..ObjectMeta::default()
+        },
+        ..Secret::default()
+    });
+    secret.string_data = Some(BTreeMap::from([(
+        KEY.to_owned(),
+        FILLED_AT_APPLY.to_owned(),
+    )]));
+    let mut write = object::put(before.as_ref(), &secret)?;
+    if let Some(write) = &mut write {
+        sealer.seal(write, BTreeMap::from([(KEY.to_owned(), key.to_owned())]))?;
+    }
     Ok(write)
 }
 
@@ -980,12 +969,12 @@ async fn planned(
                 })
                 .map(|(name, meta)| {
                     let secret = ResourceRef::of::<Secret>();
-                    delete(secret.target(project, name), meta)
+                    object::delete_read(secret.target(project, name), meta)
                 }),
         );
         let change = if let (Some(name), Some((sealer, key))) = (keep, &sealer) {
             let existing = credential.keys.get(name);
-            (plan.writes).push(put_key(sealer, project, name, existing, key)?);
+            (plan.writes).extend(put_key(sealer, project, name, existing, key)?);
             if on {
                 AiChange::Replace
             } else {

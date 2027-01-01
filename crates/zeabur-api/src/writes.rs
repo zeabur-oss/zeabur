@@ -1,6 +1,8 @@
 //! The writes of a cluster plan and its apply ([`zeabur_apply`]), with what only the server has:
 //! its plan key, its clock and the keys of the S3 destinations an apply copies.
 
+pub(crate) mod object;
+
 use std::sync::Arc;
 
 pub use zeabur_apply::ClusterWrite;

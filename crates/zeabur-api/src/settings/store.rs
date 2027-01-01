@@ -1,23 +1,17 @@
-use std::collections::BTreeMap;
-
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt as _, ObjectTarget, ResourceRef, ServicePort, WriteBody,
-    WriteRequest,
-};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ServicePort};
 use zeabur_model::{AccessReview, ObjectReference};
-use zeabur_plan::json::{add, remove, test};
 
 use super::{CONFIG_MAP, METRICS_STORE_KEY, Settings, parse_service_port};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
+use crate::writes::{ClusterWrite, object};
 
 /// Where the metrics store in use comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -36,10 +30,6 @@ pub(crate) struct Store {
     pub(crate) source: SettingSource,
     /// The settings ConfigMap it was read from.
     pub(crate) stored: Stored,
-}
-
-fn config_map(namespace: &str, name: &str) -> ObjectTarget {
-    ResourceRef::of::<ConfigMap>().target(namespace, name)
 }
 
 /// The settings ConfigMap as one person reads it.
@@ -166,23 +156,15 @@ pub(crate) async fn write_config_map_keys(
         let error = ClusterError::Status(status.clone());
         return Err(read_problem(error, "the settings ConfigMap", get));
     }
-    let Some(body) = write_body(name, stored.object.as_ref(), keys) else {
+    let Some(write) = keys_write(namespace, name, stored.object.as_ref(), keys)? else {
         return Ok(());
     };
-    let verb = match &body {
-        WriteBody::Create(_) | WriteBody::CreateAs { .. } => "create",
-        WriteBody::JsonPatch(_)
-        | WriteBody::MergePatch(_)
-        | WriteBody::Apply(_)
-        | WriteBody::ApplyAs { .. }
-        | WriteBody::Delete(_)
-        | WriteBody::EphemeralContainers(_) => "patch",
+    let verb = if stored.object.is_some() {
+        "patch"
+    } else {
+        "create"
     };
-    let request = WriteRequest {
-        target: config_map(namespace, name),
-        body,
-        dry_run: false,
-    };
+    let request = zeabur_apply::request(&write.target, &write.write);
     cluster.write(&request).await.map(|_| ()).map_err(|error| {
         // The `test` of the version read failed: someone changed the settings meanwhile.
         if matches!(&error, ClusterError::Status(status) if status.code == 422) {
@@ -315,151 +297,92 @@ pub(crate) async fn set(
 }
 
 /// The write that makes the ConfigMap hold each value under its key (or nothing, for the
-/// default); `None` when it already does. A patch tests the `resourceVersion` it was read at,
-/// so a change made in between is refused (`409`) rather than overwritten.
-fn write_body(
+/// default); `None` when it already does.
+fn keys_write(
+    namespace: &str,
     name: &str,
     stored: Option<&ConfigMap>,
     keys: &[(&str, Option<&str>)],
-) -> Option<WriteBody> {
-    let set: BTreeMap<String, String> = keys
-        .iter()
-        .filter_map(|&(key, value)| Some((key.to_owned(), value?.to_owned())))
-        .collect();
-    let Some(stored) = stored else {
-        if set.is_empty() {
-            return None;
-        }
-        let config_map = ConfigMap {
-            metadata: ObjectMeta {
-                name: Some(name.to_owned()),
-                ..ObjectMeta::default()
-            },
-            data: Some(set),
-            ..ConfigMap::default()
+) -> Result<Option<ClusterWrite>, ApiError> {
+    let before = stored.and_then(|s| s.data.clone()).unwrap_or_default();
+    let mut data = before.clone();
+    for &(key, value) in keys {
+        match value {
+            Some(value) => data.insert(key.to_owned(), value.to_owned()),
+            None => data.remove(key),
         };
-        return serde_json::to_value(config_map).ok().map(WriteBody::Create);
-    };
-    let changes: Vec<_> = match &stored.data {
-        None if set.is_empty() => Vec::new(),
-        None => vec![add("/data", json!(set))],
-        Some(data) => keys
-            .iter()
-            .filter(|&&(key, value)| data.get(key).map(String::as_str) != value)
-            .map(|&(key, value)| {
-                let pointer = format!("/data/{key}");
-                value.map_or_else(|| remove(&pointer), |value| add(&pointer, json!(value)))
-            })
-            .collect(),
-    };
-    if changes.is_empty() {
-        return None;
     }
-    let mut patch = vec![test(
-        "/metadata/resourceVersion",
-        json!(stored.metadata.resource_version),
-    )];
-    patch.extend(changes);
-    Some(WriteBody::JsonPatch(patch))
+    if data == before {
+        return Ok(None);
+    }
+    let mut after = stored.cloned().unwrap_or_else(|| ConfigMap {
+        metadata: ObjectMeta {
+            name: Some(name.to_owned()),
+            namespace: Some(namespace.to_owned()),
+            ..ObjectMeta::default()
+        },
+        ..ConfigMap::default()
+    });
+    after.data = Some(data);
+    object::put(stored, &after)
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
 
-    fn service() -> ServicePort {
-        super::super::default_metrics_store()
-    }
-
-    fn at_version(version: &str, data: Option<&[(&str, &str)]>) -> ConfigMap {
-        ConfigMap {
-            metadata: ObjectMeta {
-                resource_version: Some(version.to_owned()),
-                ..ObjectMeta::default()
-            },
-            data: data.map(|pairs| {
-                pairs
-                    .iter()
-                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                    .collect()
-            }),
-            ..ConfigMap::default()
+    #[test]
+    fn a_change_writes_only_its_keys() {
+        let create = |data: Value| {
+            json!({"type": "create", "body": {"apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": {"name": "settings", "namespace": "zeabur"}, "data": data}})
+        };
+        let patch = |changes: &[Value]| {
+            let test = json!({"op": "test", "path": "/metadata/resourceVersion", "value": "7"});
+            let operations: Vec<_> = std::iter::once(&test).chain(changes).collect();
+            json!({"type": "patch", "uid": "u", "operations": operations})
+        };
+        let set = [("new", Some("z"))];
+        let gone = [("old", None)];
+        for (case, stored, keys, wanted) in [
+            ("first", None, &set[..], Some(create(json!({"new": "z"})))),
+            ("default of nothing", None, &gone, None),
+            (
+                "no data yet",
+                Some(json!(null)),
+                &set,
+                Some(patch(&[
+                    json!({"op": "add", "path": "/data", "value": {"new": "z"}}),
+                ])),
+            ),
+            (
+                "one more",
+                Some(json!({"other": "x"})),
+                &set,
+                Some(patch(&[
+                    json!({"op": "add", "path": "/data/new", "value": "z"}),
+                ])),
+            ),
+            (
+                "back to the default",
+                Some(json!({"old": "x", "other": "y"})),
+                &gone,
+                Some(patch(&[json!({"op": "remove", "path": "/data/old"})])),
+            ),
+            ("the same", Some(json!({"new": "z"})), &set, None),
+            ("the default again", Some(json!({})), &gone, None),
+        ] {
+            let stored = stored.map(|data| {
+                serde_json::from_value::<ConfigMap>(json!({"apiVersion": "v1", "kind": "ConfigMap",
+                    "metadata": {"name": "settings", "namespace": "zeabur", "uid": "u",
+                        "resourceVersion": "7"},
+                    "data": data}))
+                .unwrap()
+            });
+            let write = keys_write("zeabur", "settings", stored.as_ref(), keys).unwrap();
+            assert_eq!(write.map(|w| json!(w.write)), wanted, "{case}");
         }
-    }
-
-    #[test]
-    fn the_first_choice_creates_the_config_map() {
-        let Some(WriteBody::Create(body)) = write_body(
-            CONFIG_MAP,
-            None,
-            &[(METRICS_STORE_KEY, Some(&service().to_string()))],
-        ) else {
-            panic!("not a create");
-        };
-        assert_eq!(
-            body["data"][METRICS_STORE_KEY],
-            "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428"
-        );
-        assert_eq!(
-            write_body(CONFIG_MAP, None, &[(METRICS_STORE_KEY, None)]),
-            None
-        );
-    }
-
-    #[test]
-    fn a_change_tests_the_version_it_was_read_at() {
-        let stored = at_version("7", Some(&[("other", "x")]));
-        let Some(WriteBody::JsonPatch(patch)) = write_body(
-            CONFIG_MAP,
-            Some(&stored),
-            &[(METRICS_STORE_KEY, Some(&service().to_string()))],
-        ) else {
-            panic!("not a patch");
-        };
-        assert_eq!(patch[0], test("/metadata/resourceVersion", json!("7")));
-        assert_eq!(json!(patch[1])["op"], "add");
-        assert_eq!(patch[1].path(), "/data/metrics-store");
-        let empty = at_version("7", None);
-        let Some(WriteBody::JsonPatch(patch)) = write_body(
-            CONFIG_MAP,
-            Some(&empty),
-            &[(METRICS_STORE_KEY, Some(&service().to_string()))],
-        ) else {
-            panic!("not a patch");
-        };
-        assert_eq!(patch[1].path(), "/data");
-    }
-
-    #[test]
-    fn going_back_to_the_default_removes_the_key_once() {
-        let stored = at_version("7", Some(&[(METRICS_STORE_KEY, "a/b:80")]));
-        let Some(WriteBody::JsonPatch(patch)) =
-            write_body(CONFIG_MAP, Some(&stored), &[(METRICS_STORE_KEY, None)])
-        else {
-            panic!("not a patch");
-        };
-        assert_eq!(patch[1], remove("/data/metrics-store"));
-        let unchanged = at_version("7", Some(&[]));
-        assert_eq!(
-            write_body(CONFIG_MAP, Some(&unchanged), &[(METRICS_STORE_KEY, None)]),
-            None
-        );
-    }
-
-    #[test]
-    fn one_write_sets_a_key_and_removes_another() {
-        let stored = at_version("7", Some(&[("old", "x"), ("kept", "y")]));
-        let keys = [("new", Some("z")), ("old", None), ("absent", None)];
-        let Some(WriteBody::JsonPatch(patch)) = write_body(CONFIG_MAP, Some(&stored), &keys) else {
-            panic!("not a patch");
-        };
-        assert_eq!(
-            json!(patch),
-            json!([
-                {"op": "test", "path": "/metadata/resourceVersion", "value": "7"},
-                {"op": "add", "path": "/data/new", "value": "z"},
-                {"op": "remove", "path": "/data/old"},
-            ])
-        );
     }
 }

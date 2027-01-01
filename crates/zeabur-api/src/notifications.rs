@@ -17,11 +17,7 @@
 //! changed since. The apply refuses a write outside the namespace or the kinds a channel is made
 //! of. A plan's YAML never holds a secret.
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use axum::extract::State;
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -30,7 +26,6 @@ use zeabur_catalog_engine as engine;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::AccessReview;
 use zeabur_modules::alertmanager::{
@@ -38,12 +33,12 @@ use zeabur_modules::alertmanager::{
     ChannelsVerdict, VmAlertmanagerConfig,
 };
 use zeabur_plan::Write;
-use zeabur_plan::json::{add, replace, test};
+use zeabur_plan::json::{add, replace};
 
 use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::writes::ClusterWrite;
+use crate::writes::{ClusterWrite, object};
 
 /// The component Zeabur writes its alert rules with.
 const RULES_COMPONENT: &str = "victoria-metrics";
@@ -170,10 +165,6 @@ impl Scope {
             Self::Cluster => &AlertmanagerEvent::CLUSTER,
         }
     }
-}
-
-fn secrets() -> ResourceRef {
-    ResourceRef::new("", "v1", "secrets", "Secret")
 }
 
 fn not_installed() -> ApiError {
@@ -530,40 +521,6 @@ async fn rules_writes(
     )])
 }
 
-fn version(object: Option<&ObjectMeta>) -> String {
-    object
-        .and_then(|o| o.resource_version.clone())
-        .unwrap_or_default()
-}
-
-/// A stored Secret as the plan reads it: its metadata and the names of its keys, never its values.
-struct Stored {
-    metadata: ObjectMeta,
-    keys: BTreeSet<String>,
-}
-
-/// `secret` is a `DynamicObject` because a Secret read as the person has its values hidden, so it
-/// does not read as a typed `Secret`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a Secret read as the person has its values hidden, so it does not read as a `Secret`"
-)]
-fn stored(secret: DynamicObject) -> Stored {
-    #[derive(Default, Deserialize)]
-    #[serde(default)]
-    struct Keys {
-        data: BTreeMap<String, String>,
-    }
-    Stored {
-        keys: Keys::deserialize(&secret.data)
-            .unwrap_or_default()
-            .data
-            .into_keys()
-            .collect(),
-        metadata: secret.metadata,
-    }
-}
-
 /// A typed object as the plan holds it: the raw `Value` the write sends and the plan shows.
 #[expect(
     clippy::disallowed_types,
@@ -576,13 +533,6 @@ fn value(object: &impl Serialize) -> Result<Value, ApiError> {
             format!("Zeabur could not read a notification channel: {e}"),
         ))
     })
-}
-
-fn delete(resource: &ResourceRef, namespace: &str, meta: &ObjectMeta) -> ClusterWrite {
-    ClusterWrite::delete(
-        resource.target(namespace, meta.name.as_deref().unwrap_or_default()),
-        meta.uid.clone(),
-    )
 }
 
 #[expect(
@@ -673,10 +623,9 @@ impl Edit<'_> {
     fn writes(
         &self,
         configs: &[VmAlertmanagerConfig],
-        secret: Option<&Stored>,
+        secret: Option<&Secret>,
     ) -> Result<Vec<ClusterWrite>, ApiError> {
         let (namespace, name) = (self.namespace, self.name);
-        let object_name = am::object_name(name);
         let object = managed(configs, name)?;
         if am::channel(object).kind != self.settings.kind() {
             return Err(invalid(format!(
@@ -686,31 +635,19 @@ impl Edit<'_> {
         if let Some(problem) = am::problem(name, self.events, self.scope.events(), None) {
             return Err(invalid(problem));
         }
-        let keys = secret.map_or_default(|s| s.keys.clone());
+        let keys = (secret.and_then(|s| s.data.as_ref()))
+            .map_or_default(|data| data.keys().cloned().collect());
         let edited = am::edit(self.settings, &keys).map_err(invalid)?;
         let mut writes = Vec::new();
         if !edited.secret.is_empty() {
-            writes.push(match secret {
-                Some(secret) => {
-                    let mut patch = vec![test(
-                        "/metadata/resourceVersion",
-                        json!(version(Some(&secret.metadata))),
-                    )];
-                    patch.extend(edited.secret.iter().map(|(key, value)| {
-                        add(&format!("/data/{key}"), json!(STANDARD.encode(value)))
-                    }));
-                    ClusterWrite::new(
-                        ResourceRef::of::<Secret>().target(namespace, &object_name),
-                        Write::patch(secret.metadata.uid.as_deref(), patch),
-                    )
-                }
-                None => create(
-                    &ResourceRef::of::<Secret>(),
-                    namespace,
-                    &object_name,
-                    value(&am::secret(namespace, name, &edited.settings, None))?,
-                ),
-            });
+            let after = match secret {
+                Some(secret) => Secret {
+                    string_data: Some(edited.secret.clone()),
+                    ..secret.clone()
+                },
+                None => am::secret(namespace, name, &edited.settings, None),
+            };
+            writes.extend(object::put(secret, &after)?);
         }
         writes.extend(self.config_write(object, &edited)?);
         Ok(writes)
@@ -739,19 +676,14 @@ impl Edit<'_> {
         if object.spec == made && !retarget {
             return Ok(None);
         }
-        let mut patch = vec![
-            test(
-                "/metadata/resourceVersion",
-                json!(version(Some(&object.metadata))),
-            ),
-            replace("/spec", json!(value(&made)?)),
-        ];
+        let mut patch = vec![replace("/spec", json!(value(&made)?))];
         if let Some(aim) = aim.filter(|_| retarget) {
             patch.push(add(&target_path, json!(aim)));
         }
-        Ok(Some(ClusterWrite::new(
+        Ok(Some(object::patch(
             am::CONFIGS.resource().target(self.namespace, &object_name),
-            Write::patch(object.metadata.uid.as_deref(), patch),
+            &object.metadata,
+            patch,
         )))
     }
 }
@@ -773,18 +705,13 @@ fn events_writes(
     if current.spec == after.spec {
         return Ok(Vec::new());
     }
-    Ok(vec![ClusterWrite::new(
+    Ok(vec![object::patch(
         am::CONFIGS.resource().target(namespace, &object_name),
-        Write::patch(
-            current.metadata.uid.as_deref(),
-            vec![
-                test(
-                    "/metadata/resourceVersion",
-                    json!(version(Some(&current.metadata))),
-                ),
-                add("/spec/route/matchers", json!(after.spec.route.matchers)),
-            ],
-        ),
+        &current.metadata,
+        vec![add(
+            "/spec/route/matchers",
+            json!(after.spec.route.matchers),
+        )],
     )])
 }
 
@@ -803,17 +730,9 @@ async fn compute(
     }
     let name = request.name();
     let object_name = am::object_name(name);
-    let secret = cluster
-        .find_object(&secrets(), Some(namespace), &object_name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                &format!("Secret {object_name} in {namespace}"),
-                get_read("", "secrets", Some(namespace), &object_name),
-            )
-        })?
-        .map(stored);
+    let what = format!("Secret {object_name} in {namespace}");
+    let secret: Option<Secret> =
+        object::read_as(cluster, Some(namespace), &object_name, &what).await?;
     let writes = match request {
         NotificationsPlanRequest::Add {
             name,
@@ -848,12 +767,12 @@ async fn compute(
         }
         NotificationsPlanRequest::Remove { name } => {
             let config = managed(&configs, name)?;
-            let mut writes = vec![delete(&am::CONFIGS.resource(), namespace, &config.metadata)];
-            writes.extend(
-                secret
-                    .as_ref()
-                    .map(|s| delete(&ResourceRef::of::<Secret>(), namespace, &s.metadata)),
-            );
+            // The operator writes its status, so its version can move after the review.
+            let mut writes = vec![ClusterWrite::delete(
+                am::CONFIGS.resource().target(namespace, &object_name),
+                config.metadata.uid.clone(),
+            )];
+            writes.extend(secret.as_ref().map(object::delete));
             writes
         }
         NotificationsPlanRequest::Rules => Vec::new(),
