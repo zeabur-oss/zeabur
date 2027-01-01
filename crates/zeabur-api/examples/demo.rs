@@ -6366,11 +6366,8 @@ mod tests {
                     .into_iter()
                     .flatten()
                     .filter(|set| {
-                        set.metadata
-                            .owner_references
-                            .iter()
-                            .flatten()
-                            .any(|owner| Some(&owner.uid) == deployment.metadata.uid.as_ref())
+                        zeabur_graph::controller_of(&set.metadata)
+                            .is_some_and(|o| Some(&o.uid) == deployment.metadata.uid.as_ref())
                     })
                     .filter(|set| {
                         let labels = set.metadata.labels.clone().unwrap_or_default();
