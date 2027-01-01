@@ -41,8 +41,7 @@ pub struct NodeWorkload {
     pub kind: String,
     /// The name.
     pub name: String,
-    /// The API group of `kind`; never sent.
-    #[serde(skip)]
+    /// The API group of `kind`; empty for a `Pod`.
     pub group: String,
 }
 

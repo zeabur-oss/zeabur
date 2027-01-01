@@ -10,7 +10,9 @@
 
 #[cfg(test)]
 mod tests {
-    use k8s_openapi::api::core::v1::Service;
+    use k8s_openapi::api::apps::v1::StatefulSet;
+    use k8s_openapi::api::batch::v1::Job;
+    use k8s_openapi::api::core::v1::{ConfigMap, Service};
     use k8s_openapi::api::networking::v1::Ingress;
     use serde_json::{Value, json};
     use zeabur_graph::{Snapshot, evidence};
@@ -373,6 +375,150 @@ mod tests {
         };
         let used = used_since(input, &[(&service.0, &service.1)], &[(&route.0, &route.1)]);
         assert_eq!(used, Ok(Some(0)));
+    }
+
+    /// Given a StatefulSet of `OpenKruise` and one of Kubernetes with its name
+    /// that reads flags, then a plan for the first says nothing of the second, and the deletion of
+    /// flags names it.
+    #[test]
+    fn a_plan_for_a_workload_of_another_group_is_not_for_the_service_with_its_name() {
+        let reads_flags = json!({"containers": [container(&json!({"envFrom": [
+                {"configMapRef": {"name": "flags"}}]}))]});
+        let web = json!({"apiVersion": "apps/v1", "kind": "StatefulSet",
+            "metadata": {"name": "web", "namespace": "shop", "uid": "web-uid"},
+            "spec": {"serviceName": "web", "selector": {"matchLabels": {"app": "web"}},
+                "template": {"metadata": {"labels": {"app": "web"}}, "spec": reads_flags}}});
+        let snapshot = snapshot(vec![object("ConfigMap", "flags"), web]);
+        let kruise = json!({"apiVersion": "apps.kruise.io/v1beta1", "kind": "StatefulSet",
+            "metadata": {"name": "web", "namespace": "shop", "uid": "kruise-uid",
+                "resourceVersion": "7"},
+            "spec": {"replicas": 1}});
+        let sets = ResourceRef {
+            group: "apps.kruise.io".to_owned(),
+            version: "v1beta1".to_owned(),
+            resource: "statefulsets".to_owned(),
+        };
+        let read = [Fetched {
+            resource: sets.clone(),
+            name: "web".to_owned(),
+            object: kruise,
+        }];
+        let planned = |changes: Vec<Change>| {
+            let input = Input {
+                reads: &Reads {
+                    objects: &read,
+                    ..Reads::default()
+                },
+                ..Input::new(&snapshot, "2026-12-19T00:00:00Z")
+            };
+            plan(input, &PlanRequest { changes }).unwrap()
+        };
+        let delete = |resource: ResourceRef, name: &str| Change::Delete {
+            resource,
+            name: name.to_owned(),
+            resource_version: None,
+            uid: None,
+            owned: false,
+            with: None,
+        };
+        let edit = Change::Edit {
+            resource: sets.clone(),
+            name: "web".to_owned(),
+            yaml: "apiVersion: apps.kruise.io/v1beta1\nkind: StatefulSet\n\
+                   metadata: {name: web, namespace: shop}\nspec: {replicas: 2}\n"
+                .to_owned(),
+            base: None,
+            spec_only: false,
+        };
+        let alone = planned(vec![delete(sets.clone(), "web")]).impact;
+        let edited = planned(vec![edit]).impact;
+        let flags = Target::of::<ConfigMap>("flags").resource();
+        let both = planned(vec![delete(sets, "web"), delete(flags, "flags")]);
+        let warned = both.warnings.contains(&Warning::StillUsed {
+            target: ObjectName {
+                kind: "ConfigMap".to_owned(),
+                name: "flags".to_owned(),
+            },
+            workloads: vec![WorkloadRef {
+                kind: WorkloadKind::StatefulSet,
+                name: "web".to_owned(),
+            }],
+        });
+        assert_eq!((alone, edited, warned), (vec![], vec![], true));
+    }
+
+    /// Given a service with two owners that reads flags, then the garbage collector deletes it,
+    /// and flags loses its user, only when the plan deletes both owners.
+    #[test]
+    fn a_workload_goes_only_with_the_last_of_its_owners() {
+        let owner = |name: &str| {
+            json!({"apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": {"name": name, "namespace": "shop", "uid": format!("{name}-uid"),
+                    "resourceVersion": "7"}})
+        };
+        let mut web = deployment(
+            "web",
+            &json!({"app": "web"}),
+            &json!({"containers": [container(&json!({"envFrom": [
+                {"configMapRef": {"name": "flags"}}]}))]}),
+        );
+        web["metadata"]["ownerReferences"] = ["first", "second"]
+            .map(|name| {
+                json!({"apiVersion": "v1", "kind": "ConfigMap", "name": name,
+                    "uid": format!("{name}-uid")})
+            })
+            .into();
+        let snapshot = snapshot(vec![owner("first"), owner("second"), owner("flags"), web]);
+        let still_used = |deleted: &[&str]| {
+            let changes = deleted
+                .iter()
+                .map(|name| Change::Delete {
+                    resource: Target::of::<ConfigMap>(name).resource(),
+                    name: (*name).to_owned(),
+                    resource_version: None,
+                    uid: None,
+                    owned: false,
+                    with: None,
+                })
+                .collect();
+            let input = Input::new(&snapshot, "2026-12-19T00:00:00Z");
+            let planned = plan(input, &PlanRequest { changes }).unwrap();
+            planned
+                .warnings
+                .iter()
+                .any(|w| matches!(w, Warning::StillUsed { target, .. } if target.name == "flags"))
+        };
+        assert!(still_used(&["first", "flags"]));
+        assert!(!still_used(&["first", "second", "flags"]));
+    }
+
+    /// Given flags left to delete and a pod that reads it, whose controller is gone or of
+    /// `OpenKruise`, then the pod counts as another user unless this plan deleted that controller.
+    #[test]
+    fn the_rest_of_a_deletion_knows_the_pods_of_a_workload_of_any_kind() {
+        let reads_flags = json!({"containers": [container(&json!({"envFrom": [
+                {"configMapRef": {"name": "flags"}}]}))]});
+        let delete = |uid: Option<&str>| Write::Delete {
+            uid: uid.map(str::to_owned),
+            resource_version: None,
+        };
+        let flags = (Target::of::<ConfigMap>("flags"), delete(None));
+        let mut kruise = Target::of::<StatefulSet>("web");
+        kruise.api_version = "apps.kruise.io/v1beta1".to_owned();
+        for target in [kruise, Target::of::<Job>("web")] {
+            let owners = json!([{"apiVersion": target.api_version, "kind": target.kind,
+                "name": "web", "uid": "web-uid", "controller": true}]);
+            let snapshot = snapshot(vec![
+                object("ConfigMap", "flags"),
+                pod("web-0", &owners, &json!({"app": "web"}), &reads_flags),
+            ]);
+            let used = ["web-uid", "another-uid"].map(|uid| {
+                let input = Input::new(&snapshot, "2026-12-19T00:00:00Z");
+                let deleted = delete(Some(uid));
+                used_since(input, &[(&target, &deleted)], &[(&flags.0, &flags.1)])
+            });
+            assert_eq!(used, [Ok(None), Ok(Some(0))], "{}", target.api_version);
+        }
     }
 
     #[test]

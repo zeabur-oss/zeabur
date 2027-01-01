@@ -871,8 +871,10 @@ pub(crate) mod tests {
         let sets = items
             .iter()
             .filter(|i| i["workload"]["kind"] == "StatefulSet");
-        let mut linked: Vec<bool> = sets.map(|i| i.get("service").is_some()).collect();
-        linked.sort_unstable();
-        assert_eq!(linked, [false, true], "{body}");
+        let linked: BTreeMap<&str, bool> = sets
+            .filter_map(|i| Some((i["workload"]["group"].as_str()?, i.get("service").is_some())))
+            .collect();
+        let expected = BTreeMap::from([("apps", true), ("apps.kruise.io", false)]);
+        assert_eq!(linked, expected, "{body}");
     }
 }

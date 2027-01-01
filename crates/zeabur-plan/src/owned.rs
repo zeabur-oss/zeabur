@@ -413,7 +413,7 @@ fn offer_if_unused<'a>(
                     Controller::Workload(other) => {
                         found.others.insert(other.clone());
                     }
-                    Controller::NoWorkload | Controller::Absent(_) | Controller::Unresolved => {
+                    Controller::Other(_) => {
                         found.pods.insert(used.pod.clone());
                     }
                 }

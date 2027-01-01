@@ -74,6 +74,7 @@
 //! [moco-claims]: https://github.com/cybozu-go/moco/blob/v0.37.0/controllers/mysqlcluster_controller.go
 
 use std::collections::BTreeSet;
+use std::slice;
 
 use k8s_openapi::api::apps::v1::{StatefulSet, StatefulSetSpec};
 use k8s_openapi::api::batch::v1::CronJob;
@@ -90,10 +91,8 @@ use zeabur_graph::{
 };
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::kernel::names::LABEL_DATABASE;
-use zeabur_model::kernel::object::owned_by;
-use zeabur_model::{
-    GATEWAY_GROUP, LocalObjectRef, Message, RelationKind, WorkloadKind, WorkloadRef,
-};
+use zeabur_model::kernel::object::{api_group, owned_by};
+use zeabur_model::{GATEWAY_GROUP, LocalObjectRef, Message, RelationKind, WorkloadRef};
 
 use crate::change::{ObjectName, PlannedObject, Target, Warning, Write};
 use crate::checks::ResourceRef;
@@ -395,7 +394,7 @@ pub fn data_claims(
     };
     let kind = read_at::<String>(object, "/kind")?.unwrap_or_default();
     let graph = owner_graph(snapshot, owners);
-    let gone = graph.deleted_with(&ObjectKey::of_meta(&resource.api_version(), &kind, &meta));
+    let gone = graph.deleted_with(&[ObjectKey::of_meta(&resource.api_version(), &kind, &meta)]);
     let collected = |claim: &str| {
         gone.iter()
             .any(|key| key.kind == "PersistentVolumeClaim" && key.name == claim)
@@ -618,7 +617,7 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let api_version = read_at::<String>(root, "/apiVersion")?.unwrap_or_default();
         let kind = this.kind.as_str();
-        let name = &this.name;
+        let object = LocalObjectRef::new(api_group(&api_version), kind, &this.name);
         let mut dependents = self.dependents(&this, &api_version, meta);
         let operator_deletes_claims = operator_deletes_claims(meta);
         if operator_deletes_claims {
@@ -634,12 +633,7 @@ impl Planner<'_> {
                 dependents,
             });
         }
-        if let Some(workload) = WorkloadKind::parse(kind) {
-            self.impact.insert(WorkloadRef {
-                kind: workload,
-                name: name.to_owned(),
-            });
-        }
+        self.impact.extend(object.workload());
         if kind == "PersistentVolumeClaim" {
             self.claim_data_warning(&this)?;
         }
@@ -649,8 +643,8 @@ impl Planner<'_> {
             }
         }
         let mut users: Vec<WorkloadRef> = Vec::new();
-        for workload in self.users(&this) {
-            if !self.deletes(workload.kind.as_str(), &workload.name)
+        for workload in self.users(&object) {
+            if !self.deletes(&LocalObjectRef::of_workload(&workload))
                 && !self.goes_with_its_owner(&workload)?
                 && self.still_mounts(&workload, &this)?
             {
@@ -727,7 +721,7 @@ impl Planner<'_> {
         };
         let graph = owner_graph(self.input.snapshot, self.input.reads.owners);
         let key = ObjectKey::of_meta(&resource.api_version(), &target.kind, &meta);
-        let mut goes = graph.deleted_with(&key);
+        let mut goes = graph.deleted_with(slice::from_ref(&key));
         goes.push(&key);
         let mounted: BTreeSet<String> = zeabur_graph::workloads(self.input.snapshot)
             .into_iter()
@@ -816,7 +810,7 @@ impl Planner<'_> {
         let mut objects = Vec::new();
         for (resource, object) in &chosen {
             let kind = crate::owned::kind_of(resource);
-            if self.deletes(kind, object) {
+            if self.deletes(&LocalObjectRef::new(&resource.group, kind, object)) {
                 continue;
             }
             if kind == "Build" {
@@ -860,7 +854,7 @@ impl Planner<'_> {
                     .unwrap_or_default()
                     .to_owned()
             })?;
-            if self.deletes(&kind, object) {
+            if self.deletes(&LocalObjectRef::new(&resource.group, &kind, object)) {
                 continue;
             }
             self.delete(resource, object, None)?;
@@ -886,24 +880,34 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// Whether the plan deletes object `kind` `name`.
-    pub(crate) fn deletes(&self, kind: &str, name: &str) -> bool {
+    /// Whether the plan deletes `object`.
+    pub(crate) fn deletes(&self, object: &LocalObjectRef) -> bool {
         self.objects
             .iter()
-            .any(|w| w.deleted && w.target.kind == kind && w.target.name == name)
+            .any(|w| w.deleted && w.target.object() == *object)
     }
 
-    /// Whether the plan deletes an object that owns `workload`, so the garbage collector deletes
-    /// the workload.
+    /// Whether the garbage collector deletes `workload` after what the plan deletes.
     fn goes_with_its_owner(&self, workload: &WorkloadRef) -> Result<bool, PlanError> {
         let workload = self.workload(workload)?;
-        for deleted in self.objects.iter().filter(|w| w.deleted) {
-            let owner = meta_of(&deleted.current)?;
-            if made_for(workload.meta(), owner.uid.as_deref(), None) {
-                return Ok(true);
-            }
+        if OwnerGraph::references(workload.meta()).is_empty() {
+            return Ok(false);
         }
-        Ok(false)
+        let deleted = self
+            .objects
+            .iter()
+            .filter(|w| w.deleted)
+            .map(|w| {
+                let meta = meta_of(&w.current)?;
+                Ok(ObjectKey::of_meta(
+                    &w.target.api_version,
+                    &w.target.kind,
+                    &meta,
+                ))
+            })
+            .collect::<Result<Vec<_>, ReadError>>()?;
+        let graph = owner_graph(self.input.snapshot, self.input.reads.owners);
+        Ok(graph.deleted_with(&deleted).contains(&&workload.key()))
     }
 
     /// Whether `workload` still mounts claim `target` after the changes before this one. An
@@ -912,11 +916,8 @@ impl Planner<'_> {
         if target.kind != "PersistentVolumeClaim" {
             return Ok(true);
         }
-        let Some(working) = self
-            .objects
-            .iter()
-            .find(|o| o.target.kind == workload.kind.as_str() && o.target.name == workload.name)
-        else {
+        let object = LocalObjectRef::of_workload(workload);
+        let Some(working) = self.objects.iter().find(|o| o.target.object() == object) else {
             return Ok(true);
         };
         Ok(list_at::<Volume>(
@@ -1091,25 +1092,18 @@ impl Planner<'_> {
         }
         let key = ObjectKey::of_meta(api_version, &target.kind, meta);
         graph
-            .deleted_with(&key)
+            .deleted_with(&[key])
             .into_iter()
             .map(|key| ObjectName::of(&key.kind, &key.name))
             .collect()
     }
 
-    /// The workloads that read ConfigMap or Secret `target` (into variables or as files) or
-    /// mount claim `target`, also one their claim templates made.
-    pub(crate) fn users(&self, target: &ObjectName) -> Vec<WorkloadRef> {
-        if !matches!(
-            target.kind.as_str(),
-            "ConfigMap" | "Secret" | "PersistentVolumeClaim"
-        ) {
-            return Vec::new();
-        }
-        let object = LocalObjectRef::new("", &target.kind, &target.name);
+    /// The workloads that read ConfigMap or Secret `object` (into variables or as files) or
+    /// mount claim `object`, also one their claim templates made.
+    pub(crate) fn users(&self, object: &LocalObjectRef) -> Vec<WorkloadRef> {
         let used: BTreeSet<&WorkloadRef> = self
             .evidence
-            .relations_to(&object)
+            .relations_to(object)
             .filter(|r| match r.kind {
                 RelationKind::EnvReference
                 | RelationKind::EnvImport

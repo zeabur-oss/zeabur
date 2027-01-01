@@ -99,7 +99,8 @@ use axum::http::HeaderMap;
 use capacity::Amount;
 use zeabur_catalog::versions::{self, Inputs, PlanStatus};
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
-use zeabur_kube::k8s_openapi::api::core::v1::Node;
+use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
+use zeabur_kube::k8s_openapi::api::core::v1::{Node, Pod};
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
@@ -808,22 +809,23 @@ impl ClusterEventFilter {
     }
 }
 
-/// The workload of each pod and of each `ReplicaSet` with a pod, by namespace, kind and name.
-type Workloads = BTreeMap<(String, &'static str, String), PodWorkload>;
+/// The workload of each pod and of each `ReplicaSet` with a pod, by namespace and object.
+type Workloads = BTreeMap<(String, LocalObjectRef), LocalObjectRef>;
 
 fn workloads_of(pods: Vec<ClusterPod>) -> Workloads {
     pods.into_iter()
         .filter_map(|pod| Some((pod.namespace, pod.name, pod.workload?)))
         .flat_map(|(namespace, name, workload)| {
-            let replica_set = workload.replica_set.clone().map(|replica_set| {
-                (
-                    (namespace.clone(), "ReplicaSet", replica_set),
-                    workload.clone(),
-                )
-            });
-            [Some(((namespace, "Pod", name), workload)), replica_set]
+            let PodWorkload {
+                object,
+                replica_set,
+            } = workload;
+            let replica_set = replica_set.map(|name| LocalObjectRef::of::<ReplicaSet>(&name));
+            [Some(LocalObjectRef::of::<Pod>(&name)), replica_set]
+                .into_iter()
+                .flatten()
+                .map(move |child| ((namespace.clone(), child), object.clone()))
         })
-        .flatten()
         .collect()
 }
 
@@ -836,19 +838,13 @@ fn service_of(event: &Event, workloads: &Workloads) -> Option<ObjectReference> {
         .as_deref()
         .or(event.metadata.namespace.as_deref())?;
     let name = regarding.name.as_deref()?;
-    let owned = |kind| {
-        let key = (namespace.to_owned(), kind, name.to_owned());
-        workloads.get(&key)?.object.workload()
-    };
-    let workload = match regarding.kind.as_deref()? {
-        "Pod" => owned("Pod"),
-        "ReplicaSet" => owned("ReplicaSet"),
-        kind => {
-            let group = api_group(regarding.api_version.as_deref()?);
-            LocalObjectRef::new(group, kind, name).workload()
-        }
-    };
-    Some(workload_reference(namespace, &workload?))
+    let group = api_group(regarding.api_version.as_deref().unwrap_or_default());
+    let key = (
+        namespace.to_owned(),
+        LocalObjectRef::new(group, regarding.kind.as_deref()?, name),
+    );
+    let workload = workloads.get(&key).unwrap_or(&key.1).workload()?;
+    Some(workload_reference(namespace, &workload))
 }
 
 /// The workload as a service with a page of its own.

@@ -50,13 +50,10 @@ pub struct PodUse {
 pub enum Controller {
     /// To this workload, by uid.
     Workload(WorkloadRef),
-    /// To no workload: the pod has no controller, or a controller of another kind.
-    NoWorkload,
-    /// To a workload of this uid that the snapshot does not hold: deleted, or made again with a
-    /// new uid.
-    Absent(String),
-    /// To a ReplicaSet or Job that the snapshot does not hold. The visibility is partial.
-    Unresolved,
+    /// To no workload of the snapshot: the uid of the last controller the chain names. It is of
+    /// another kind, or the snapshot does not hold it: deleted, made again with a new uid, or not
+    /// read. `None` for a pod made on its own.
+    Other(Option<String>),
 }
 
 /// The [`Evidence`] of `snapshot`.
@@ -73,11 +70,10 @@ pub fn evidence(snapshot: &Snapshot) -> Evidence {
                 .iter()
                 .find(|w| w.kind() == kind && w.meta().uid.as_deref() == Some(uid))
                 .map_or_else(
-                    || Controller::Absent(uid.to_owned()),
+                    || Controller::Other(Some(uid.to_owned())),
                     |w| Controller::Workload(w.reference()),
                 ),
-            Chain::Other => Controller::NoWorkload,
-            Chain::Unread => Controller::Unresolved,
+            Chain::Other(uid) => Controller::Other(uid.map(str::to_owned)),
         };
         let labels = pod.metadata.labels.as_ref();
         let declared = pod
@@ -204,7 +200,7 @@ mod tests {
             .pods()
             .iter()
             .map(|u| {
-                assert_eq!(u.controller, Controller::NoWorkload);
+                assert_eq!(u.controller, Controller::Other(None));
                 (
                     u.object.name.as_str(),
                     u.origin.kind.as_str(),

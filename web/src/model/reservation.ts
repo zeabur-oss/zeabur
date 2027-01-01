@@ -4,7 +4,8 @@ import type { Schemas } from "@/api/client"
 type Workload = Schemas.NodeWorkload
 type Service = Schemas.ReservationService
 
-export const workloadKey = ({ namespace, kind, name }: Workload) => `${namespace}/${kind}/${name}`
+export const workloadKey = ({ namespace, group, kind, name }: Workload) =>
+  `${namespace}/${group}/${kind}/${name}`
 export const workloadName = ({ namespace, name }: Workload) => `${namespace}/${name}`
 
 export interface ReservationForm {

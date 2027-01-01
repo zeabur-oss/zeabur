@@ -19,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeabur_model::kernel::object::{ObjectTarget, api_group};
 use zeabur_model::{
-    GapRule, ImagePolicy, PodSecurityLevel, ProjectIcon, StartCommand, TaskConcurrency,
-    TransportProtocol, UpdateWindow, WorkloadRef,
+    GapRule, ImagePolicy, LocalObjectRef, PodSecurityLevel, ProjectIcon, StartCommand,
+    TaskConcurrency, TransportProtocol, UpdateWindow, WorkloadRef,
 };
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
@@ -1704,6 +1704,11 @@ impl Target {
         self.plural == other.plural
             && self.name == other.name
             && api_group(&self.api_version) == api_group(&other.api_version)
+    }
+
+    /// The object without its version.
+    pub(crate) fn object(&self) -> LocalObjectRef {
+        LocalObjectRef::new(api_group(&self.api_version), &self.kind, &self.name)
     }
 
     /// The object `name` of the k8s-openapi type `K`.

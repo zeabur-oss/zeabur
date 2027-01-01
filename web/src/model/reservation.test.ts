@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import {
@@ -25,7 +25,7 @@ const service = (
   name: string,
   state: Partial<Schemas.ReservationService> = {},
 ): Schemas.ReservationService => ({
-  workload: { namespace: "shop", kind: "Deployment", name },
+  workload: { namespace: "shop", group: "apps", kind: "Deployment", name },
   here: false,
   allowed: false,
   ...state,
@@ -34,6 +34,13 @@ const service = (
 const helm = { type: "tool", tool: "Helm" } as const
 
 const names = (services: Schemas.ReservationService[]) => services.map((s) => s.workload.name)
+
+test("a service and a workload of another API group with its name are ticked apart", () => {
+  const web = service("web")
+  const other = { ...web, workload: { ...web.workload, group: "apps.kruise.io" } }
+  const form = tick(reservationForm(true, [web, other]), web.workload, true)
+  expect([web, other].map((s) => isTicked(s, form))).toEqual([true, false])
+})
 
 describe("a server for builds", () => {
   it("lists the services that still run there", () => {
@@ -104,7 +111,7 @@ describe("who can use a server", () => {
     expect(names(addable(services, form))).toStrictEqual(["web"])
     expect(reservationRequest(services, form)).toStrictEqual({
       type: "chosen",
-      services: [{ namespace: "shop", kind: "Deployment", name: "api" }],
+      services: [{ namespace: "shop", group: "apps", kind: "Deployment", name: "api" }],
     })
   })
 

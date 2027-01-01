@@ -29,6 +29,7 @@ import {
   validTimeout,
   type DrainOptions,
 } from "@/model/drain"
+import { workloadKey } from "@/model/reservation"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -319,7 +320,7 @@ function OnServer({
             <FoldedRows
               items={told}
               limit={SERVICES_SHOWN}
-              keyOf={({ workload: w }) => `${w.namespace}/${w.kind}/${w.name}`}
+              keyOf={({ workload }) => workloadKey(workload)}
             >
               {(service) => (
                 <Entry health="warn" title={<Name of={service.workload} />}>

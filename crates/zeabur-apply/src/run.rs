@@ -41,6 +41,7 @@ use zeabur_kube::{
     Written,
 };
 use zeabur_model::PodSecurityLevel;
+use zeabur_model::kernel::object::owned_by_kind;
 
 use super::redact::SecretValues;
 use super::refusals::{self, refused};
@@ -328,8 +329,7 @@ fn owners(steps: &[Step]) -> Result<Vec<Option<usize>>, Box<Problem>> {
                     matches!(
                         earlier.request.body,
                         WriteBody::Create(_) | WriteBody::CreateAs { .. }
-                    ) && target.resource.api_version() == owner.api_version
-                        && target.resource.kind == owner.kind
+                    ) && owned_by_kind(&owner, &target.resource.group, &target.resource.kind)
                         && target.name == owner.name
                         && (target.namespace.is_empty()
                             || target.namespace == step.request.target.namespace)
@@ -956,15 +956,22 @@ mod tests {
     }
 
     #[test]
-    fn a_patch_waits_for_the_owner_it_names() {
-        let mut patch = step(WriteRequest {
-            target: ResourceRef::of::<Secret>().target("shop", "rules"),
-            body: WriteBody::MergePatch(json!({"metadata": {"ownerReferences": [{
-                "apiVersion": "v1", "kind": "ConfigMap", "name": "owner", "uid": ""}]}})),
-            dry_run: false,
-        });
-        patch.owned = true;
-        let first = create(&ResourceRef::of::<ConfigMap>(), "shop", "owner");
-        assert_eq!(waits(&[first, patch]).unwrap(), [false, true]);
+    fn a_patch_waits_for_the_owner_it_names_at_any_version() {
+        let made = ResourceRef::new("serving.knative.dev", "v1", "services", "Service");
+        for (api_version, waiting) in [
+            ("serving.knative.dev/v1", Some(vec![false, true])),
+            ("serving.knative.dev/v1beta1", Some(vec![false, true])),
+            ("v1", None),
+        ] {
+            let mut patch = step(WriteRequest {
+                target: ResourceRef::of::<Secret>().target("shop", "rules"),
+                body: WriteBody::MergePatch(json!({"metadata": {"ownerReferences": [{
+                    "apiVersion": api_version, "kind": "Service", "name": "owner", "uid": ""}]}})),
+                dry_run: false,
+            });
+            patch.owned = true;
+            let found = waits(&[create(&made, "shop", "owner"), patch]);
+            assert_eq!(found.ok(), waiting, "{api_version}");
+        }
     }
 }

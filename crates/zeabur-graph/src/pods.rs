@@ -92,7 +92,7 @@ impl<'a> WorkloadPods<'a> {
         for pod in &snapshot.pods {
             let holder = match controllers.chain(&pod.metadata) {
                 Chain::Workload(kind, uid) => Some((kind, uid)),
-                Chain::Other | Chain::Unread => None,
+                Chain::Other(_) => None,
             };
             let job = controller_of(&pod.metadata)
                 .filter(|owner| owned_by::<Job>(owner))
@@ -121,10 +121,9 @@ impl<'a> WorkloadPods<'a> {
 pub(crate) enum Chain<'a> {
     /// To the workload of this kind and uid.
     Workload(WorkloadKind, &'a str),
-    /// To no workload: the pod has no controller, or a controller of another kind.
-    Other,
-    /// To an object the snapshot does not hold: one that could not be read, or was deleted.
-    Unread,
+    /// To no workload: the uid of the last controller it names, which is of another kind, or a
+    /// ReplicaSet or Job the snapshot does not hold. `None` when the pod has no controller.
+    Other(Option<&'a str>),
 }
 
 /// The objects that can stand between a pod and its workload, by uid.
@@ -149,18 +148,17 @@ impl<'a> Controllers<'a> {
     /// Where the controller chain of the pod of `meta` leads.
     pub(crate) fn chain(&self, meta: &'a ObjectMeta) -> Chain<'a> {
         let Some(owner) = controller_of(meta) else {
-            return Chain::Other;
+            return Chain::Other(None);
         };
         let uid = owner.uid.as_str();
         if owned_by::<ReplicaSet>(owner) {
-            let Some(set) = self.replica_sets.get(uid) else {
-                return Chain::Unread;
+            let set = self.replica_sets.get(uid);
+            return match set.and_then(|set| controller_of(set)) {
+                Some(owner) if owned_by::<Deployment>(owner) => {
+                    Chain::Workload(WorkloadKind::Deployment, &owner.uid)
+                }
+                owner => Chain::Other(Some(owner.map_or(uid, |owner| &owner.uid))),
             };
-            return controller_of(set)
-                .filter(|o| owned_by::<Deployment>(o))
-                .map_or(Chain::Other, |deployment| {
-                    Chain::Workload(WorkloadKind::Deployment, deployment.uid.as_str())
-                });
         }
         match WorkloadKind::of_owner(owner) {
             Some(kind @ (WorkloadKind::StatefulSet | WorkloadKind::DaemonSet)) => {
@@ -168,7 +166,7 @@ impl<'a> Controllers<'a> {
             }
             Some(WorkloadKind::Job) => {
                 let Some(job) = self.jobs.get(uid) else {
-                    return Chain::Unread;
+                    return Chain::Other(Some(uid));
                 };
                 controller_of(job)
                     .filter(|o| owned_by::<CronJob>(o))
@@ -176,7 +174,7 @@ impl<'a> Controllers<'a> {
                         Chain::Workload(WorkloadKind::CronJob, cron_job.uid.as_str())
                     })
             }
-            _ => Chain::Other,
+            _ => Chain::Other(Some(uid)),
         }
     }
 }
@@ -598,8 +596,11 @@ mod tests {
         assert_eq!(
             users,
             [
-                ("web-5d8f-a".to_owned(), Controller::Unresolved),
-                ("debug".to_owned(), Controller::NoWorkload),
+                (
+                    "web-5d8f-a".to_owned(),
+                    Controller::Other(Some("rs-web".to_owned()))
+                ),
+                ("debug".to_owned(), Controller::Other(None)),
             ]
         );
     }

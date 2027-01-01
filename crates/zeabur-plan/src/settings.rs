@@ -1164,12 +1164,7 @@ impl<'a> Planner<'a> {
         {
             self.readers(data_kind, name);
         }
-        if let Some(workload) = WorkloadKind::parse(kind) {
-            self.impact.insert(WorkloadRef {
-                kind: workload,
-                name: name.to_owned(),
-            });
-        }
+        self.impact.extend(target.object().workload());
         Ok(target)
     }
 }

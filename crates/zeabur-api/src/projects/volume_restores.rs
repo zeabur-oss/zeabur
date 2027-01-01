@@ -582,7 +582,7 @@ fn users_of(snapshot: &zeabur_graph::Snapshot, claim: &str) -> Vec<ClaimUser> {
         .map(|used| {
             let workload = match &used.controller {
                 Controller::Workload(reference) => find(reference),
-                Controller::NoWorkload | Controller::Absent(_) | Controller::Unresolved => None,
+                Controller::Other(_) => None,
             };
             workload.map_or_else(
                 || ClaimUser {

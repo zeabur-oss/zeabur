@@ -6,8 +6,9 @@
 
 use std::collections::BTreeSet;
 
+use k8s_openapi::api::core::v1::Service;
+use k8s_openapi::api::networking::v1::Ingress;
 use zeabur_graph::{Controller, controller_of};
-use zeabur_model::kernel::object::api_group;
 use zeabur_model::{HttpRouteExt as _, LocalObjectRef, RelationKind};
 
 use crate::change::{Target, Write};
@@ -40,7 +41,7 @@ pub fn used_since(
         let resource = target.resource();
         if planner.uid_now(&resource, &target.name)? == *uid {
             // The deletion of a database or a store has its disks with it.
-            if !planner.deletes(&target.kind, &target.name) {
+            if !planner.deletes(&target.object()) {
                 planner.delete(&resource, &target.name, None)?;
             }
             deleting.push((index, *target));
@@ -81,12 +82,10 @@ impl Planner<'_> {
                 .iter()
                 .find(|s| s.metadata.name.as_deref() == Some(name));
             let uid = now.and_then(|s| s.metadata.uid.as_deref());
-            self.deletes("Service", name)
+            let service = LocalObjectRef::of::<Service>(name);
+            self.deletes(&service)
                 || deletions(done).any(|(o, deleted)| {
-                    o.kind == "Service"
-                        && o.api_version == "v1"
-                        && o.name == name
-                        && (now.is_none() || uid == Some(deleted))
+                    o.object() == service && (now.is_none() || uid == Some(deleted))
                 })
         };
         match target.kind.as_str() {
@@ -114,7 +113,8 @@ impl Planner<'_> {
             && self.input.snapshot.ingresses.iter().any(|ingress| {
                 let mut tls = ingress.spec.iter().flat_map(|s| s.tls.iter().flatten());
                 let meta = &ingress.metadata;
-                let goes = self.deletes("Ingress", meta.name.as_deref().unwrap_or_default())
+                let name = meta.name.as_deref().unwrap_or_default();
+                let goes = self.deletes(&LocalObjectRef::of::<Ingress>(name))
                     || is_deleted(done, meta.uid.as_deref());
                 !goes && tls.any(|tls| tls.secret_name.as_ref() == Some(&target.name))
             })
@@ -123,8 +123,7 @@ impl Planner<'_> {
     /// Whether a workload or a pod that stays uses `target`. A workload of a deleted object goes
     /// too, once the garbage collector reaches it. So does a pod of a workload the apply changed.
     fn has_other_users(&self, target: &Target, done: &[(&Target, &Write)]) -> bool {
-        let object =
-            LocalObjectRef::new(api_group(&target.api_version), &target.kind, &target.name);
+        let object = target.object();
         let mut workloads: BTreeSet<_> = self
             .evidence
             .relations_to(&object)
@@ -137,7 +136,7 @@ impl Planner<'_> {
                 continue;
             }
             for service in route.local_services() {
-                let service = LocalObjectRef::new("", "Service", service);
+                let service = LocalObjectRef::of::<Service>(service);
                 let selected = self.evidence.relations_to(&service);
                 workloads.extend(selected.map(|r| r.workload.clone()));
             }
@@ -146,22 +145,17 @@ impl Planner<'_> {
         for used in self.evidence.pods_using(&object) {
             match &used.controller {
                 Controller::Workload(workload) => {
-                    let changed = done
-                        .iter()
-                        .any(|(o, _)| o.kind == workload.kind.as_str() && o.name == workload.name);
-                    if !changed {
+                    let object = LocalObjectRef::of_workload(workload);
+                    if !done.iter().any(|(o, _)| o.object() == object) {
                         workloads.insert(workload.clone());
                     }
                 }
                 // A pod of what is gone, until the garbage collector deletes it.
-                Controller::Absent(uid) if is_deleted(done, Some(uid)) => {}
-                Controller::NoWorkload | Controller::Absent(_) | Controller::Unresolved => {
-                    other_pod = true;
-                }
+                Controller::Other(uid) => other_pod |= !is_deleted(done, uid.as_deref()),
             }
         }
         workloads.retain(|workload| {
-            !self.deletes(workload.kind.as_str(), &workload.name)
+            !self.deletes(&LocalObjectRef::of_workload(workload))
                 && !self.workload(workload).is_ok_and(|w| {
                     let owner = controller_of(w.meta()).map(|owner| owner.uid.as_str());
                     is_deleted(done, w.meta().uid.as_deref()) || is_deleted(done, owner)

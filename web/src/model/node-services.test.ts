@@ -5,7 +5,7 @@ import { en } from "@/i18n/en"
 import { serverRows, sortedRows } from "@/model/node-services"
 
 const service: Schemas.NodeService = {
-  workload: { namespace: "shop", kind: "Deployment", name: "web" },
+  workload: { namespace: "shop", group: "apps", kind: "Deployment", name: "web" },
   replicas: 2,
   total: 3,
   nearLimit: false,
@@ -70,4 +70,13 @@ test("a service outside projects has a row of its own and isn't counted as Syste
   const rows = serverRows(t, { ...data, items: [service, outside, part], nodeUsage: node })
   expect(rows.map((r) => r.name)).toEqual(["web", "agent", "Cluster components", "System"])
   expect(rows.at(-1)).toMatchObject({ memory: 45 * mib })
+})
+test("workloads of two API groups with one kind and name have rows of their own", () => {
+  const other = { ...service, workload: { ...service.workload, group: "apps.kruise.io" } }
+  const [first, second] = serverRows(t, { ...data, items: [service, other] })
+  expect([first?.name, second?.name]).toEqual([
+    "web (Deployment.apps)",
+    "web (Deployment.apps.kruise.io)",
+  ])
+  expect(first?.key).not.toBe(second?.key)
 })

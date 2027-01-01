@@ -144,7 +144,12 @@ mod tests {
     }
 
     fn service(kind: &str, name: &str) -> Value {
-        json!({"namespace": "shop", "kind": kind, "name": name})
+        let group = match kind {
+            "MariaDB" => "k8s.mariadb.com",
+            "CronJob" => "batch",
+            _ => "apps",
+        };
+        json!({"namespace": "shop", "group": group, "kind": kind, "name": name})
     }
 
     async fn get(app: &axum::Router) -> Value {
@@ -1063,6 +1068,16 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["kubernetes"]["message"], words, "{problem}");
+    }
+
+    #[tokio::test]
+    async fn a_workload_of_another_group_is_not_chosen_for_the_service_with_its_name() {
+        let mut other = service("Deployment", "api");
+        other["group"] = json!("apps.kruise.io");
+        let request = json!({"type": "chosen", "services": [other]});
+        let path = format!("{NODE}/reservation/plan");
+        let (status, body) = send(&app(&cluster()), "POST", &path, Some(&request)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
 
     #[tokio::test]
