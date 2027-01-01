@@ -48,7 +48,9 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef, ServedResource};
+use zeabur_kube::{
+    Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef, ServedResource,
+};
 use zeabur_model::readiness::{self, Readiness};
 use zeabur_model::{AccessReview, ObjectReference, Provenance};
 

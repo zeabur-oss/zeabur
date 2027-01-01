@@ -15,7 +15,7 @@ use utoipa::ToSchema;
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::Status;
 use zeabur_core::quantity;
-use zeabur_kube::k8s_openapi::api::core::v1::Node;
+use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::Listed;
@@ -118,7 +118,7 @@ async fn read(cluster: &dyn Cluster, namespace: Option<&str>) -> Result<Vec<PodU
 /// Also at the first project that metrics-server does not answer for: it does not answer for the
 /// others either, and each would wait for its own deadline.
 async fn in_projects(cluster: &dyn Cluster, refused: Status) -> Result<Vec<PodUsage>, Status> {
-    let namespaces = cluster.namespaces().await.unwrap_or_default();
+    let namespaces = cluster.list::<Namespace>(None).await.unwrap_or_default();
     let names: Vec<String> = namespaces
         .into_iter()
         .filter(|n| {

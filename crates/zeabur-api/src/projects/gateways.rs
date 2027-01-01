@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_kube::{Cluster, ClusterError, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_model::Listed;
 use zeabur_model::gateway::Gateway;
 use zeabur_plan::Attachable;

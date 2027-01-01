@@ -143,7 +143,7 @@ pub(crate) async fn names(
 }
 
 async fn namespaces_of(cluster: &dyn Cluster) -> Result<Vec<Namespace>, ApiError> {
-    cluster.namespaces().await.map_err(|e| {
+    cluster.list::<Namespace>(None).await.map_err(|e| {
         let mut problem = e.into_problem("the list of namespaces");
         if problem.kind == Kind::Forbidden {
             problem.deny(list_read("", "namespaces", None));

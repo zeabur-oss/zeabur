@@ -278,7 +278,7 @@ pub(crate) async fn cluster(
 ) -> Result<Json<ProblemList>, ApiError> {
     let mut errors = Vec::new();
     let namespaces = allowed(
-        cluster.namespaces().await,
+        cluster.list::<Namespace>(None).await,
         list_read("", "namespaces", None),
         &mut errors,
     )?;

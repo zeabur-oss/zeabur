@@ -13,26 +13,26 @@ use k8s_openapi::api::apps::v1::{
 };
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
-    ConfigMap, Namespace, Node, PersistentVolumeClaim, Pod, ResourceQuota, Secret, Service,
+    ConfigMap, Namespace, Node, PersistentVolumeClaim, ResourceQuota, Secret, Service,
     ServiceAccount,
 };
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::storage::v1::StorageClass;
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(
     clippy::disallowed_types,
     reason = "the cluster port carries objects of any kind as on the wire"
 )]
 use kube::api::DynamicObject;
+use kube::core::SelectorExt as _;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
-use zeabur_model::adapters::selector;
 use zeabur_model::http_route::HttpRoute;
-use zeabur_model::table::{Table, TableColumnDefinition};
+use zeabur_model::table::TableColumnDefinition;
 
 mod files;
 mod kind_schemas;
@@ -41,12 +41,12 @@ mod rbac;
 pub use files::{MemoryFiles, MemoryNode};
 
 use crate::kind_schema::{GroupVersionKind, KindSchema};
-use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_metadata};
+use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource};
 use crate::port::{
-    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
-    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectTarget, Preconditions, RawList, SecretSummary, ServicePort,
-    TerminalSize, WriteBody, WriteRequest, Written,
+    Answer, Cluster, ClusterError, ExecRequest, ExecSession, ExecStream, ExitStatus, Identity,
+    IssuedToken, ListForm, ListRequest, LogLines, LogOptions, NamespaceObjects, ObjectTarget,
+    Preconditions, RawList, SecretSummary, ServicePort, TerminalSize, WriteBody, WriteRequest,
+    Written,
 };
 
 /// What the in-memory cluster holds.
@@ -249,7 +249,7 @@ pub struct PrinterColumn {
     pub priority: i32,
 }
 
-/// The Table rendering of `items`, as kube-apiserver renders a custom resource: `Name`, then
+/// The Table of `items` on the wire, as kube-apiserver renders a custom resource: `Name`, then
 /// `columns`, or `Age` when there are none. A `date` cell is the time since it, against `now`.
 ///
 /// Edge: the objects are of any kind, and a printer column holds any JSON.
@@ -257,7 +257,11 @@ pub struct PrinterColumn {
     clippy::disallowed_types,
     reason = "the objects are of any kind, and a printer column holds any JSON"
 )]
-fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) -> Table {
+fn render_table(
+    items: &[DynamicObject],
+    columns: &[PrinterColumn],
+    now: i64,
+) -> (Vec<TableColumnDefinition>, Vec<Value>) {
     let age = [PrinterColumn {
         name: "Age".to_owned(),
         type_: "date".to_owned(),
@@ -285,7 +289,7 @@ fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) ->
         .iter()
         .map(|item| {
             let value = serde_json::to_value(item).unwrap_or_default();
-            let mut cells = vec![Some(item.metadata.name.clone().unwrap_or_default())];
+            let mut cells = vec![item.metadata.name.clone()];
             cells.extend(columns.iter().map(|column| {
                 let found = json_path(&value, &column.json_path)?;
                 match found {
@@ -301,13 +305,10 @@ fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) ->
                     | Value::Object(_)) => Some(other.to_string()),
                 }
             }));
-            crate::objects::table_row(item.metadata.clone(), cells)
+            json!({"cells": cells, "object": {"metadata": item.metadata}})
         })
-        .collect();
-    Table {
-        column_definitions,
-        rows,
-    }
+        .collect::<Vec<_>>();
+    (column_definitions, rows)
 }
 
 /// The value at `path` in `value`, for the JSON paths printer columns use: `.field`, `[*]`,
@@ -344,6 +345,27 @@ fn json_path<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
         }
     }
     Some(at)
+}
+
+/// Whether the field selector `fields` matches `object`. A field that is not there is empty.
+///
+/// Edge: a field selector names a path into an object of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a field selector names a path into an object of any kind"
+)]
+fn selected_by(fields: &str, object: &DynamicObject) -> bool {
+    let value = serde_json::to_value(object).unwrap_or_default();
+    fields.split(',').all(|term| {
+        let (path, wanted, equal) = match term.split_once("!=") {
+            Some((path, wanted)) => (path, wanted, false),
+            None => term
+                .split_once('=')
+                .map_or((term, "", true), |(p, w)| (p, w, true)),
+        };
+        let found = json_path(&value, &format!(".{path}")).and_then(Value::as_str);
+        (found.unwrap_or_default() == wanted) == equal
+    })
 }
 
 /// `seconds` as `kubectl get` prints an age: `45s`, `12m`, `5h`, `3d`.
@@ -404,6 +426,16 @@ fn forbidden(what: &str) -> ClusterError {
 fn not_found(what: &str) -> ClusterError {
     ClusterError::Status(Status::new(404, "NotFound", format!("{what} not found")))
 }
+
+/// The APIs of Kubernetes itself whose kinds are not in [`builtin_resources`].
+const ALWAYS_SERVED: [&str; 6] = [
+    "apiregistration.k8s.io/v1",
+    "autoscaling/v2",
+    "discovery.k8s.io/v1",
+    "policy/v1",
+    "rbac.authorization.k8s.io/v1",
+    "storage.k8s.io/v1",
+];
 
 /// The built-in kinds the in-memory cluster serves from [`State`]'s typed fields.
 #[must_use]
@@ -692,12 +724,14 @@ impl State {
         match (resource.group.as_str(), resource.resource.as_str()) {
             ("", "namespaces") if namespace.is_none() => out.extend(all(&self.namespaces)?),
             ("", "nodes") if namespace.is_none() => out.extend(all(&self.nodes)?),
-            ("events.k8s.io", "events") => {
-                for (ns, events) in &self.events {
-                    if namespace.is_none_or(|n| n == ns) {
-                        out.extend(all(events)?);
-                    }
-                }
+            ("", "resourcequotas") => out.extend(in_namespace(&self.resource_quotas, namespace)?),
+            ("apps", "replicasets") => out.extend(in_namespace(&self.replica_sets, namespace)?),
+            ("apps", "controllerrevisions") => {
+                out.extend(in_namespace(&self.controller_revisions, namespace)?);
+            }
+            ("events.k8s.io", "events") => out.extend(in_namespace(&self.events, namespace)?),
+            ("storage.k8s.io", "storageclasses") => {
+                out.extend(all(self.storage_classes.as_deref().unwrap_or_default())?);
             }
             _ => {}
         }
@@ -813,12 +847,13 @@ impl State {
         Ok(())
     }
 
-    /// Whether `group_version` is served: a built-in kind's or one in [`State::served`].
+    /// Whether `group_version` is served: Kubernetes' own, or one in [`State::served`].
     fn serves(&self, group_version: &str) -> bool {
-        builtin_resources()
-            .iter()
-            .chain(&self.served)
-            .any(|r| r.as_ref().api_version() == group_version)
+        ALWAYS_SERVED.contains(&group_version)
+            || builtin_resources()
+                .iter()
+                .chain(&self.served)
+                .any(|r| r.as_ref().api_version() == group_version)
     }
 
     /// The kind served as `plural` in `api_version`, or empty when none is.
@@ -1086,59 +1121,32 @@ impl MemoryCluster {
             .map_err(|e| ClusterError::Transport(format!("in-memory cluster poisoned: {e}")))
     }
 
-    /// The state, unless the cluster-wide read of `resource` is refused.
-    fn wide(&self, resource: &str) -> Result<MutexGuard<'_, State>, ClusterError> {
-        if self.allowed(None)?.forbidden_resources.contains(resource) {
-            return Err(forbidden(resource));
-        }
-        self.granted(&format!("list {resource}"))?;
-        self.lock()
-    }
-
-    /// The state, unless reading `resource` in `namespace` (cluster-wide when `None`) is refused.
-    fn readable(
+    /// The state, unless to `verb` `resource` in `namespace` (cluster-wide when `None`) fails.
+    async fn readable(
         &self,
+        verb: &str,
         resource: &ResourceRef,
         namespace: Option<&str>,
     ) -> Result<MutexGuard<'_, State>, ClusterError> {
+        let hangs = self.lock()?.hanging.contains(&resource.key());
+        if hangs {
+            std::future::pending::<()>().await;
+        }
         let state = self.allowed(namespace)?;
         let refused = if namespace.is_none() {
             &state.forbidden_resources
         } else {
             &state.forbidden_in_namespaces
         };
-        if refused.contains(&resource.key()) {
-            return Err(forbidden(&resource.key()));
+        let key = resource.key();
+        let no_classes = verb == "list"
+            && key == "storageclasses.storage.k8s.io"
+            && state.storage_classes.is_none();
+        if no_classes || refused.contains(&key) {
+            return Err(forbidden(&key));
         }
+        state.granted(&format!("{verb} {key}"))?;
         Ok(state)
-    }
-
-    fn granted(&self, right: &str) -> Result<(), ClusterError> {
-        self.lock()?.granted(right)
-    }
-
-    /// The objects of `resource`; `None` when the cluster does not serve it.
-    #[expect(clippy::disallowed_types, reason = "objects of any kind")]
-    async fn stored(
-        &self,
-        verb: &str,
-        resource: &ResourceRef,
-        namespace: Option<&str>,
-    ) -> Result<Option<Vec<DynamicObject>>, ClusterError> {
-        // Not installed comes before any permission, as on a cluster, where discovery tells it
-        // from a refusal.
-        if !self.lock()?.serves(&resource.api_version()) {
-            return Ok(None);
-        }
-        let hangs = self.lock()?.hanging.contains(&resource.key());
-        if hangs {
-            std::future::pending::<()>().await;
-        }
-        self.granted(&format!("{verb} {}", resource.key()))?;
-        let items = self
-            .readable(resource, namespace)?
-            .objects_of(resource, namespace)?;
-        Ok(Some(RawList::of(resource, &items)?.objects()?))
     }
 
     fn allowed(&self, namespace: Option<&str>) -> Result<MutexGuard<'_, State>, ClusterError> {
@@ -1177,13 +1185,6 @@ impl Cluster for MemoryCluster {
                 return Err(ClusterError::Status(unavailable()));
             }
             Ok(state.identity.clone())
-        })
-    }
-
-    fn namespaces(&self) -> Answer<'_, Vec<Namespace>> {
-        Box::pin(async move {
-            self.granted("list namespaces")?;
-            Ok(self.allowed(None)?.namespaces.clone())
         })
     }
 
@@ -1591,102 +1592,51 @@ impl Cluster for MemoryCluster {
         })
     }
 
-    fn cluster_pods(&self, limit: usize) -> Answer<'_, ClusterPods> {
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the cluster port lists objects of any kind"
+    )]
+    fn list_page<'a>(&'a self, request: &'a ListRequest<'a>) -> Answer<'a, RawList> {
         Box::pin(async move {
-            let all: Vec<_> = self
-                .wide("pods")?
-                .objects
-                .values()
-                .flat_map(|o| o.pods.clone())
-                .collect();
-            let mut pods = Vec::new();
-            for pod in &all {
-                let phase = pod.status.as_ref().and_then(|s| s.phase.as_deref());
-                if matches!(phase, Some("Succeeded" | "Failed")) {
-                    continue;
+            let (resource, params) = (request.resource, &request.params);
+            let state = self.readable("list", resource, request.namespace).await?;
+            if !state.serves(&resource.api_version()) {
+                return Err(not_found(&resource.key()));
+            }
+            let mut items = state.objects_of(resource, request.namespace)?;
+            if let Some(labels) = &request.labels {
+                let none = BTreeMap::new();
+                items.retain(|o| labels.matches(o.metadata.labels.as_ref().unwrap_or(&none)));
+            }
+            if let Some(fields) = &params.field_selector {
+                items.retain(|o| selected_by(fields, o));
+            }
+            // The token of a page is the number of objects before it.
+            let token = params.continue_token.as_deref().unwrap_or("0");
+            let start: usize = token.parse().map_err(|_e| not_found(token))?;
+            let end = params
+                .limit
+                .map_or(items.len(), |limit| start + limit as usize);
+            let metadata = json!({ "continue": (end < items.len()).then(|| end.to_string()) });
+            let items: Vec<_> = items.into_iter().take(end).skip(start).collect();
+            let body = match request.form {
+                ListForm::Object => json!({ "metadata": metadata, "items": items }),
+                ListForm::Metadata => {
+                    let only = |o: &DynamicObject| json!({ "metadata": o.metadata });
+                    let items: Vec<_> = items.iter().map(only).collect();
+                    json!({ "metadata": metadata, "items": items })
                 }
-                pods.push(crate::ClusterPod::of(pod)?);
-            }
-            let truncated = pods.len() > limit;
-            pods.truncate(limit);
-            Ok(ClusterPods { pods, truncated })
-        })
-    }
-
-    fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>> {
-        Box::pin(async move {
-            Ok(self
-                .wide("pods")?
-                .objects
-                .values()
-                .flat_map(|o| o.pods.iter())
-                .filter(|pod| {
-                    let spec_node = pod.spec.as_ref().and_then(|s| s.node_name.as_deref());
-                    let phase = pod.status.as_ref().and_then(|s| s.phase.as_deref());
-                    spec_node == Some(node) && !matches!(phase, Some("Succeeded" | "Failed"))
-                })
-                .cloned()
-                .collect())
-        })
-    }
-
-    fn cluster_workloads<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        limit: usize,
-    ) -> Answer<'a, Option<ClusterWorkloads>> {
-        Box::pin(async move {
-            let Some(objects) = self.stored("list", resource, None).await? else {
-                return Ok(None);
+                ListForm::Table => {
+                    let columns = state.printer_columns.get(&resource.key());
+                    let columns = columns.map_or(&[][..], Vec::as_slice);
+                    let (columns, rows) = render_table(&items, columns, state.now);
+                    json!({ "metadata": metadata, "columnDefinitions": columns, "rows": rows })
+                }
             };
-            let truncated = objects.len() > limit;
-            let workloads = objects
-                .into_iter()
-                .take(limit)
-                .map(|o| crate::wide::cluster_workload(resource, o.metadata, &o.data))
-                .collect();
-            Ok(Some(ClusterWorkloads {
-                workloads,
-                truncated,
-            }))
-        })
-    }
-
-    fn list_each<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        limit: usize,
-        each: &'a mut EachObject<'a>,
-    ) -> Answer<'a, Option<bool>> {
-        Box::pin(async move {
-            // StorageClasses are served without being among the built-in kinds.
-            let class = resource.group == "storage.k8s.io";
-            if !class && !self.lock()?.serves(&resource.api_version()) {
-                return Ok(None);
-            }
-            let objects = self.list_raw(resource, namespace).await?.objects()?;
-            for object in objects.iter().take(limit) {
-                let object = serde_json::value::to_raw_value(object)
-                    .map_err(|e| ClusterError::Decode(e.to_string()))?;
-                each(&object)?;
-            }
-            Ok(Some(objects.len() > limit))
-        })
-    }
-
-    fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents> {
-        Box::pin(async move {
-            let mut events: Vec<Event> = self
-                .wide("events.events.k8s.io")?
-                .events
-                .values()
-                .flatten()
-                .cloned()
-                .collect();
-            let truncated = events.len() > limit;
-            events.truncate(limit);
-            Ok(ClusterEvents { events, truncated })
+            drop(state);
+            let body =
+                serde_json::to_vec(&body).map_err(|e| ClusterError::Decode(e.to_string()))?;
+            Ok(RawList::new(resource, body))
         })
     }
 
@@ -1706,62 +1656,6 @@ impl Cluster for MemoryCluster {
             served.sort();
             Ok(served)
         })
-    }
-
-    /// Edge: any kind the cluster serves.
-    #[expect(clippy::disallowed_types, reason = "any kind the cluster serves")]
-    fn list_objects<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Vec<DynamicObject>>> {
-        Box::pin(self.stored("list", resource, namespace))
-    }
-
-    fn list_table<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Table>> {
-        Box::pin(async move {
-            let Some(items) = self.list_objects(resource, namespace).await? else {
-                return Ok(None);
-            };
-            let state = self.lock()?;
-            let columns = state
-                .printer_columns
-                .get(&resource.key())
-                .map_or(&[][..], Vec::as_slice);
-            Ok(Some(render_table(&items, columns, state.now)))
-        })
-    }
-
-    fn list_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, Option<Vec<ObjectMeta>>> {
-        Box::pin(async move {
-            Ok(self.list_objects(resource, namespace).await?.map(|items| {
-                items
-                    .into_iter()
-                    .map(|o| {
-                        let mut metadata = o.metadata;
-                        metadata.managed_fields = None;
-                        hide_metadata(resource, &mut metadata);
-                        metadata
-                    })
-                    .collect()
-            }))
-        })
-    }
-
-    fn list_served_metadata<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: &'a str,
-    ) -> Answer<'a, Option<Vec<ObjectMeta>>> {
-        Box::pin(async move { self.list_metadata(resource, Some(namespace)).await })
     }
 
     fn access_rules<'a>(&'a self, namespace: &'a str) -> Answer<'a, AccessRules> {
@@ -1798,95 +1692,6 @@ impl Cluster for MemoryCluster {
         })
     }
 
-    fn list_raw<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-    ) -> Answer<'a, RawList> {
-        Box::pin(async move {
-            self.granted(&format!("list {}", resource.key()))?;
-            let state = self.readable(resource, namespace)?;
-            let items = match (resource.group.as_str(), resource.resource.as_str()) {
-                ("apps", "replicasets") => in_namespace(&state.replica_sets, namespace)?,
-                ("apps", "controllerrevisions") => {
-                    in_namespace(&state.controller_revisions, namespace)?
-                }
-                ("", "resourcequotas") => in_namespace(&state.resource_quotas, namespace)?,
-                ("storage.k8s.io", "storageclasses") => match &state.storage_classes {
-                    Some(classes) => all(classes)?,
-                    None => return Err(forbidden(&resource.key())),
-                },
-                _ => state.objects_of(resource, namespace)?,
-            };
-            drop(state);
-            RawList::of(resource, &items)
-        })
-    }
-
-    fn list_raw_selected<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        selector: &'a LabelSelector,
-    ) -> Answer<'a, RawList> {
-        Box::pin(async move {
-            let mut items = self.list_raw(resource, namespace).await?.objects()?;
-            items.retain(|o| {
-                let labels = o.metadata.labels.as_ref();
-                selector::matches(selector, labels.unwrap_or(&BTreeMap::new()))
-            });
-            RawList::of(resource, &items)
-        })
-    }
-
-    fn list_labelled<'a>(
-        &'a self,
-        resource: &'a ResourceRef,
-        namespace: Option<&'a str>,
-        key: &'a str,
-        value: &'a str,
-    ) -> Answer<'a, Vec<ObjectMeta>> {
-        Box::pin(async move {
-            let selector = LabelSelector {
-                match_labels: Some(BTreeMap::from([(key.to_owned(), value.to_owned())])),
-                match_expressions: None,
-            };
-            Ok(self
-                .list_raw_selected(resource, namespace, &selector)
-                .await?
-                .objects()?
-                .into_iter()
-                .map(|o| {
-                    let mut metadata = o.metadata;
-                    hide_metadata(resource, &mut metadata);
-                    metadata
-                })
-                .collect())
-        })
-    }
-
-    fn list_events<'a>(&'a self, namespace: &'a str, fields: &'a str) -> Answer<'a, Vec<Event>> {
-        Box::pin(async move {
-            let mut events = crate::ClusterExt::list::<Event>(self, Some(namespace)).await?;
-            events.retain(|event| {
-                fields.split(',').all(|field| {
-                    let Some((key, value)) = field.split_once('=') else {
-                        return false;
-                    };
-                    (match key {
-                        "regarding.kind" => {
-                            event.regarding.as_ref().and_then(|r| r.kind.as_deref())
-                        }
-                        "reason" => event.reason.as_deref(),
-                        "type" => event.type_.as_deref(),
-                        _ => None,
-                    }) == Some(value)
-                })
-            });
-            Ok(events)
-        })
-    }
-
     /// Edge: any kind the cluster serves.
     #[expect(clippy::disallowed_types, reason = "any kind the cluster serves")]
     fn get_object<'a>(
@@ -1904,13 +1709,25 @@ impl Cluster for MemoryCluster {
             }
             let resource = &resource;
             self.lock()?.object_reads += 1;
-            let Some(items) = self.stored("get", resource, namespace).await? else {
+            // Not installed comes before any permission, as on a cluster, where discovery tells it
+            // from a refusal.
+            if !self.lock()?.serves(&resource.api_version()) {
                 return Ok(None);
-            };
-            let found = items
+            }
+            let found = self
+                .readable("get", resource, namespace)
+                .await?
+                .objects_of(resource, namespace)?
                 .into_iter()
                 .find(|o| o.metadata.name.as_deref() == Some(name))
                 .ok_or_else(|| not_found(&format!("{} {name}", resource.key())))?;
+            let found = if resource.is_secret() {
+                let body =
+                    serde_json::to_vec(&found).map_err(|e| ClusterError::Decode(e.to_string()))?;
+                crate::secrets::one(&body)?
+            } else {
+                found
+            };
             self.lock()?
                 .write_status(&resource.target(namespace.unwrap_or_default(), name))?;
             Ok(Some(found))
@@ -3086,6 +2903,7 @@ mod tests {
     use k8s_openapi::api::core::v1::Secret;
 
     use super::*;
+    use crate::ClusterExt as _;
 
     fn cluster() -> MemoryCluster {
         let secret: Secret = serde_json::from_value(serde_json::json!({
@@ -3120,6 +2938,44 @@ mod tests {
         assert_eq!(cluster.list_objects(&plans, None).await, Ok(None));
         let secrets = ResourceRef::new("", "v1", "secrets", "Secret");
         assert!(cluster.list_objects(&secrets, Some("shop")).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn every_form_of_a_list_has_the_selected_objects_page_by_page() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespaces = [("a", "x"), ("b", "x"), ("c", "y"), ("d", "x")]
+                .map(|(name, team)| {
+                    let metadata = json!({"name": name, "labels": {"team": team}});
+                    serde_json::from_value(json!({ "metadata": metadata })).unwrap()
+                })
+                .into();
+        });
+        let namespaces = ResourceRef::of::<Namespace>();
+        for form in [ListForm::Object, ListForm::Metadata, ListForm::Table] {
+            let mut request = ListRequest::new(&namespaces, None)
+                .form(form)
+                .labels(kube::core::Expression::Equal("team".into(), "x".into()))
+                .fields("metadata.name!=a");
+            request.params.limit = Some(1);
+            let first = cluster.list_page(&request).await.unwrap();
+            let first: Value = serde_json::from_slice(&first.body).unwrap();
+            request.params.continue_token = Some("1".to_owned());
+            let last = cluster.list_page(&request).await.unwrap();
+            let last: Value = serde_json::from_slice(&last.body).unwrap();
+            let (rows, metadata) = match form {
+                ListForm::Table => ("rows", "/object/metadata/name"),
+                ListForm::Object | ListForm::Metadata => ("items", "/metadata/name"),
+            };
+            let names = |page: &Value| -> Vec<Option<Value>> {
+                let objects = page[rows].as_array().unwrap().iter();
+                objects.map(|o| o.pointer(metadata).cloned()).collect()
+            };
+            assert_eq!(names(&first), [Some(json!("b"))], "{form:?}");
+            assert_eq!(names(&last), [Some(json!("d"))], "{form:?}");
+            assert_eq!(first["metadata"]["continue"], "1", "{form:?}");
+            assert_eq!(last["metadata"]["continue"], Value::Null, "{form:?}");
+        }
     }
 
     #[tokio::test]

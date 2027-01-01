@@ -1,5 +1,5 @@
 //! Cluster-wide reads for the cluster pages: nodes, every pod (slim) and event, and any list whose
-//! objects are reduced as they arrive ([`list_each`]).
+//! objects are reduced as they arrive ([`ClusterExt::list_pages`](crate::ClusterExt::list_pages)).
 //!
 //! # Pods are read in pages and decoded slim
 //!
@@ -11,7 +11,7 @@
 //! phase and the containers' requests and limits; the rest of each pod (environment, volumes,
 //! status) is skipped by the decoder instead of being held as full `Pod` objects. The read
 //! stops after a limit the caller gives (5,000 pods for the overview) and says so
-//! ([`ClusterPods::truncated`]), so a very large cluster gives a partial sum rather than a slow
+//! ([`ClusterPods::truncated`](crate::ClusterPods::truncated)), so a very large cluster gives a partial sum rather than a slow
 //! page.
 //!
 //! [kubectl-describe]: https://github.com/kubernetes/kubectl/blob/master/pkg/describe/describe.go
@@ -20,110 +20,20 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::apps::v1::StatefulSetOrdinals;
-use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
-use kube::api::{DynamicObject, ListParams};
-use kube::core::Request;
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
-use serde_json::value::RawValue;
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::tolerations::toleration_lists;
 use zeabur_model::{LocalObjectRef, pod_template_path};
 
-use crate::objects::{ResourceRef, absent_or_not_installed, hide_metadata};
-use crate::port::{
-    ClusterError, ClusterEvents, ClusterPod, ClusterPods, ClusterWorkload, ClusterWorkloads,
-    ContainerResources, EachObject, PodWorkload,
-};
+use crate::objects::ResourceRef;
+use crate::port::{ClusterError, ClusterPod, ClusterWorkload, ContainerResources, PodWorkload};
 
 /// The annotation the kubelet puts on a static pod's mirror pod.
 pub(crate) const MIRROR: &str = "kubernetes.io/config.mirror";
 
-/// Makes the request of one page: [`Request::list`] or [`Request::list_metadata`].
-pub(crate) type ListRequest =
-    fn(&Request, &ListParams) -> Result<http::Request<Vec<u8>>, kube::core::request::Error>;
-
-/// Items per page of a cluster-wide list.
-const PAGE: u32 = 500;
-
-/// One page of a list, decoded into `T`.
-#[derive(Deserialize)]
-struct Page<T> {
-    #[serde(default)]
-    metadata: PageMeta,
-    /// `null` in an empty list of metadata.
-    items: Option<Vec<T>>,
-}
-
-#[derive(Deserialize, Default)]
-struct PageMeta {
-    #[serde(default, rename = "continue")]
-    next: Option<String>,
-}
-
-/// Reads `path` (a collection) page by page until the end or until `limit` items; `true` when
-/// the limit stopped it. Each item is reduced by `keep` before the next page is read. `deadline`
-/// bounds each page request, not the whole list, so a large cluster whose pages keep arriving is
-/// read to the end. `list` makes the request of a page: of whole objects or of their metadata.
-///
-/// A list that expires between two pages goes on with the token of the `410`: the rest of the
-/// objects as they are now, so none is given twice [k8s-list-options].
-///
-/// [k8s-list-options]: https://github.com/kubernetes/apimachinery/blob/master/pkg/apis/meta/v1/types.go
-pub(crate) async fn paged<T: DeserializeOwned, K>(
-    client: &kube::Client,
-    path: &str,
-    list: ListRequest,
-    fields: Option<&str>,
-    limit: usize,
-    deadline: std::time::Duration,
-    mut keep: impl FnMut(T) -> K,
-) -> Result<(Vec<K>, bool), ClusterError> {
-    let request = Request::new(path);
-    let mut items = Vec::new();
-    let mut next: Option<String> = None;
-    let mut expired = false;
-    loop {
-        let mut params = ListParams::default().limit(PAGE);
-        if let Some(fields) = fields {
-            params = params.fields(fields);
-        }
-        if let Some(token) = &next {
-            params = params.continue_token(token);
-        }
-        let http = list(&request, &params).map_err(|e| ClusterError::Transport(e.to_string()))?;
-        let answer = crate::adapter::within(deadline, async {
-            Ok(client.request::<Page<T>>(http).await)
-        });
-        let page = match answer.await? {
-            Ok(page) => page,
-            Err(kube::Error::Api(status)) if status.code == 410 && next.is_some() && !expired => {
-                let rest = status.metadata.as_ref().and_then(|m| m.continue_.clone());
-                if rest.is_none() {
-                    return Err(kube::Error::Api(status).into());
-                }
-                (next, expired) = (rest, true);
-                continue;
-            }
-            Err(error) => return Err(error.into()),
-        };
-        expired = false;
-        items.extend(page.items.into_iter().flatten().map(&mut keep));
-        next = page.metadata.next.filter(|t| !t.is_empty());
-        // A page can hold more than the limit (pages are `PAGE` long), so cut it here too.
-        if items.len() > limit {
-            items.truncate(limit);
-            return Ok((items, true));
-        }
-        if next.is_none() {
-            return Ok((items, false));
-        }
-        if items.len() == limit {
-            return Ok((items, true));
-        }
-    }
-}
+/// The pods that are not finished, and so hold resources.
+pub(crate) const UNFINISHED: &str = "status.phase!=Succeeded,status.phase!=Failed";
 
 /// A pod as the slim decoder sees it; every other field is skipped.
 #[derive(Deserialize, Default)]
@@ -316,24 +226,6 @@ impl From<RawPod> for ClusterPod {
     }
 }
 
-pub(crate) async fn cluster_pods(
-    client: &kube::Client,
-    limit: usize,
-    deadline: std::time::Duration,
-) -> Result<ClusterPods, ClusterError> {
-    let (pods, truncated) = paged::<RawPod, _>(
-        client,
-        "/api/v1/pods",
-        Request::list,
-        Some("status.phase!=Succeeded,status.phase!=Failed"),
-        limit,
-        deadline,
-        ClusterPod::from,
-    )
-    .await?;
-    Ok(ClusterPods { pods, truncated })
-}
-
 /// Reduces an item of a list of `resource`, with its `fields` other than the metadata, as soon as
 /// it is decoded.
 #[expect(
@@ -391,150 +283,6 @@ pub(crate) fn cluster_workload(
             .unwrap_or_default(),
         replicas: spec.replicas.unwrap_or_default(),
     }
-}
-
-#[expect(
-    clippy::disallowed_types,
-    reason = "the kinds listed belong to several APIs"
-)]
-pub(crate) async fn cluster_workloads(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    limit: usize,
-    deadline: std::time::Duration,
-) -> Result<Option<ClusterWorkloads>, ClusterError> {
-    let path = format!("/apis/{}/{}", resource.api_version(), resource.resource);
-    let read = paged(
-        client,
-        &path,
-        Request::list,
-        None,
-        limit,
-        deadline,
-        |o: DynamicObject| cluster_workload(resource, o.metadata, &o.data),
-    );
-    match read.await {
-        Ok((workloads, truncated)) => Ok(Some(ClusterWorkloads {
-            workloads,
-            truncated,
-        })),
-        Err(error) => absent_or_not_installed(client, resource, error).await,
-    }
-}
-
-/// Gives each object of `resource` to `each`; see [`crate::Cluster::list_each`].
-pub(crate) async fn list_each(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-    limit: usize,
-    deadline: std::time::Duration,
-    each: &mut EachObject<'_>,
-) -> Result<Option<bool>, ClusterError> {
-    if resource.is_secret() {
-        return Err(ClusterError::Decode(
-            "Secrets are read with their values hidden".to_owned(),
-        ));
-    }
-    each_of(
-        client,
-        resource,
-        namespace,
-        Request::list,
-        limit,
-        deadline,
-        each,
-    )
-    .await
-}
-
-/// The metadata of each object of `resource`, without `managedFields`; see
-/// [`crate::Cluster::list_metadata`].
-pub(crate) async fn list_metadata(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-    deadline: std::time::Duration,
-) -> Result<Option<Vec<ObjectMeta>>, ClusterError> {
-    #[derive(Deserialize)]
-    struct Object {
-        metadata: ObjectMeta,
-    }
-    let mut items = Vec::new();
-    let mut each = |object: &RawValue| {
-        let Object { mut metadata } =
-            serde_json::from_str(object.get()).map_err(|e| ClusterError::Decode(e.to_string()))?;
-        metadata.managed_fields = None;
-        hide_metadata(resource, &mut metadata);
-        items.push(metadata);
-        Ok(())
-    };
-    let list = Request::list_metadata;
-    let read = each_of(
-        client,
-        resource,
-        namespace,
-        list,
-        usize::MAX,
-        deadline,
-        &mut each,
-    )
-    .await?;
-    Ok(read.map(|_| items))
-}
-
-async fn each_of(
-    client: &kube::Client,
-    resource: &ResourceRef,
-    namespace: Option<&str>,
-    list: ListRequest,
-    limit: usize,
-    deadline: std::time::Duration,
-    each: &mut EachObject<'_>,
-) -> Result<Option<bool>, ClusterError> {
-    let path = crate::objects::list_path(client, resource, namespace);
-    let mut failed = None;
-    let read = paged(
-        client,
-        &path,
-        list,
-        None,
-        limit,
-        deadline,
-        |object: Box<RawValue>| {
-            if failed.is_none() {
-                failed = each(&object).err();
-            }
-        },
-    )
-    .await;
-    match (read, failed) {
-        (_, Some(error)) => Err(error),
-        (Ok((_, truncated)), None) => Ok(Some(truncated)),
-        (Err(error), None) => absent_or_not_installed(client, resource, error).await,
-    }
-}
-
-/// The events, without `managedFields`, which nothing reads.
-pub(crate) async fn cluster_events(
-    client: &kube::Client,
-    limit: usize,
-    deadline: std::time::Duration,
-) -> Result<ClusterEvents, ClusterError> {
-    let (events, truncated) = paged(
-        client,
-        "/apis/events.k8s.io/v1/events",
-        Request::list,
-        None,
-        limit,
-        deadline,
-        |mut event: Event| {
-            event.metadata.managed_fields = None;
-            event
-        },
-    )
-    .await?;
-    Ok(ClusterEvents { events, truncated })
 }
 
 /// Whether kube-apiserver serves `group_version` (`GET /apis/{group}/{version}`, or

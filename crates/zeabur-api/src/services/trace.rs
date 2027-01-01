@@ -16,7 +16,7 @@ use zeabur_gaps::{
     same_protocol, target_port,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
-use zeabur_kube::{Cluster, ResourceRef};
+use zeabur_kube::{Cluster, ClusterExt as _, ResourceRef};
 use zeabur_model::{
     AddressKind, Diagnosis, DnsRecord, HopStatus, HopStep, RouteTrace, Service, WorkloadKind, id,
 };

@@ -25,7 +25,7 @@ use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Secret, ServiceAccount};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, ObjectTarget, ResourceRef};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ObjectTarget, ResourceRef};
 use zeabur_model::adapters::images::repository;
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::{ObjectReference, Tool};

@@ -113,7 +113,7 @@ mod tests {
         assert_eq!(placement["other"], json!([]), "{placement}");
         let calls = recording.calls();
         assert!(
-            calls.contains(&"list_objects schedules.k8up.io shop".to_owned()),
+            calls.contains(&"list schedules.k8up.io shop".to_owned()),
             "{calls:?}"
         );
         assert!(

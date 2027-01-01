@@ -40,7 +40,7 @@ use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
-use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
+use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef};
@@ -391,7 +391,7 @@ fn grant_of(value: &str, uids: &BTreeMap<String, String>) -> (Vec<GitHubGrant>, 
 
 /// The UIDs of the namespaces that exist and are not being deleted, by name.
 async fn uids(cluster: &dyn Cluster) -> Result<BTreeMap<String, String>, ApiError> {
-    let namespaces = cluster.namespaces().await.map_err(|e| {
+    let namespaces = cluster.list::<Namespace>(None).await.map_err(|e| {
         read_problem(
             e,
             "the namespaces",

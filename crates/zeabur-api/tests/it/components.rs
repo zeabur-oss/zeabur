@@ -380,7 +380,10 @@ mod tests {
         let mut reads = calls.iter().skip_while(|call| !call.contains("helmcharts"));
         assert_eq!(
             reads.next().map(String::as_str),
-            Some("list_labelled helmcharts.helm.cattle.io kube-system")
+            Some(
+                "list_metadata helmcharts.helm.cattle.io kube-system \
+                 app.kubernetes.io/managed-by=zeabur"
+            )
         );
         assert_eq!(reads.next(), None, "{calls:?}");
     }

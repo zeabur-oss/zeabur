@@ -111,31 +111,7 @@ impl From<SlimSecret> for DynamicObject {
     }
 }
 
-/// The Secrets of a LIST answer, without their values.
-///
-/// Edge: the generic read path answers [`DynamicObject`]s.
-#[expect(
-    clippy::disallowed_types,
-    reason = "the generic read path answers `DynamicObject`s"
-)]
-pub(crate) fn list(body: &[u8]) -> Result<Vec<DynamicObject>, ClusterError> {
-    #[derive(Deserialize)]
-    struct Items {
-        #[serde(default)]
-        items: Option<Vec<SlimSecret>>,
-    }
-    serde_json::from_slice::<Items>(body)
-        .map(|list| {
-            list.items
-                .unwrap_or_default()
-                .into_iter()
-                .map(DynamicObject::from)
-                .collect()
-        })
-        .map_err(|e| ClusterError::Decode(e.to_string()))
-}
-
-/// The Secret of a GET answer, without its values.
+/// The Secret of a GET answer, or one of a LIST, without its values.
 ///
 /// Edge: the generic read path answers a [`DynamicObject`].
 #[expect(
@@ -155,6 +131,11 @@ mod tests {
     use super::*;
     use crate::objects::{HIDDEN, LAST_APPLIED};
 
+    fn list(body: Vec<u8>) -> Vec<DynamicObject> {
+        let secrets = crate::ResourceRef::new("", "v1", "secrets", "Secret");
+        crate::port::RawList::new(&secrets, body).objects().unwrap()
+    }
+
     fn bytes(value: &Value) -> Vec<u8> {
         serde_json::to_vec(value).unwrap()
     }
@@ -162,8 +143,8 @@ mod tests {
     #[test]
     fn a_list_with_null_items_is_an_empty_list() {
         let null_items = bytes(&json!({"items": null}));
-        assert_eq!(list(&null_items).unwrap(), []);
-        assert_eq!(list(&bytes(&json!({}))).unwrap(), []);
+        assert_eq!(list(null_items.clone()), []);
+        assert_eq!(list(bytes(&json!({}))), []);
         let pods = crate::ResourceRef::new("", "v1", "pods", "Pod");
         let plain = crate::port::RawList::new(&pods, null_items);
         assert_eq!(plain.objects().unwrap(), []);
@@ -200,7 +181,7 @@ mod tests {
     #[test]
     fn a_list_of_secrets_loses_every_value() {
         let body = json!({"items": [secret(), {"metadata": {"name": "empty"}, "data": null}]});
-        let objects = list(&bytes(&body)).unwrap();
+        let objects = list(bytes(&body));
         assert_eq!(
             serde_json::to_value(&objects).unwrap(),
             json!([slim_secret(), {"metadata": {"name": "empty"}}])

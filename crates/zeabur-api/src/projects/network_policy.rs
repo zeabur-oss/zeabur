@@ -14,10 +14,10 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::{OwnerGraph, Snapshot, workloads};
-use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
+use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::{Connection, WorkloadKind, id};
 use zeabur_modules::Reading;
 use zeabur_modules::network_policy::{
@@ -160,7 +160,7 @@ pub(crate) async fn read(
     let namespaces = if objects.is_empty() {
         Vec::new()
     } else {
-        cluster.namespaces().await.unwrap_or_default()
+        cluster.list::<Namespace>(None).await.unwrap_or_default()
     };
     let workloads = services(snapshot);
     let connections: Vec<(String, String)> = connections

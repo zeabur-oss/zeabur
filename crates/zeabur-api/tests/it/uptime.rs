@@ -11,7 +11,7 @@ pub(crate) mod tests {
     use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::MemoryCluster;
-    use zeabur_kube::{Cluster as _, Identity, NamespaceObjects, ServedResource};
+    use zeabur_kube::{ClusterExt as _, Identity, NamespaceObjects, ServedResource};
 
     use crate::common::{apply_body, send};
     use crate::support::{TestApi, planned_and_applied};
