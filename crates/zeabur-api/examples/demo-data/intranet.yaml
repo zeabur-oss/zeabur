@@ -57,6 +57,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: handbook
   name: handbook-5c6d7
   namespace: intranet
   uid: replicaset-intranet-handbook-5c6d7
@@ -126,6 +128,8 @@ status:
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:
+  labels:
+    app: forum
   name: forum-5c6d7
   namespace: intranet
   uid: replicaset-intranet-forum-5c6d7
