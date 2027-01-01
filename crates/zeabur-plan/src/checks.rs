@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
+use utoipa::ToSchema;
 use zeabur_model::kernel::dns::{is_dns_label, is_dns_subdomain};
 use zeabur_model::kernel::quantity;
 
@@ -28,8 +29,7 @@ fn refusal(code: &str) -> Refusal {
 /// dry run and the provisioner decide.
 ///
 /// [k8s-access-modes]: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[expect(
     clippy::enum_variant_names,
     reason = "the names Kubernetes gives the modes, serialized as they are"
@@ -48,25 +48,18 @@ pub enum AccessMode {
 }
 
 /// A new volume for a workload: a PersistentVolumeClaim and where it is mounted.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeRequest {
     /// The volume's name in the pod.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "openapi",
-        schema(max_length = 63, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
-    )]
+    #[schema(max_length = 63, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")]
     pub name: String,
     /// The claim's name; absent for `<workload>-<name>`. A claim that exists is never reused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "openapi",
-        schema(
-            max_length = 253,
-            pattern = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
-        )
+    #[schema(
+        max_length = 253,
+        pattern = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
     )]
     pub claim_name: Option<String>,
     /// How the nodes may mount the claim; absent for `ReadWriteOnce`.
@@ -156,8 +149,7 @@ pub enum ProbeHandler {
 }
 
 /// The request of an HTTP check.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HttpCheck {
     /// The port.
@@ -172,8 +164,7 @@ pub struct HttpCheck {
 }
 
 /// The scheme of an HTTP check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "UPPERCASE")]
 #[derive(strum::Display, strum::VariantArray)]
 #[strum(serialize_all = "UPPERCASE")]
@@ -185,8 +176,7 @@ pub enum HttpScheme {
 }
 
 /// The port of a TCP or gRPC check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortCheck {
     /// The port.
@@ -195,8 +185,7 @@ pub struct PortCheck {
 }
 
 /// The command of an exec check.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExecCheck {
     /// The command and its arguments. No shell reads them.
@@ -229,8 +218,8 @@ pub struct ProbeRequest {
 /// The fields of a probe that a person changes, named as in Kubernetes' `Probe`. The probe keeps
 /// each field left out. At most one of `httpGet`, `tcpSocket`, `grpc` and `exec`: a new probe
 /// needs one, and another than the present one replaces it and keeps the timings.
-#[derive(Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema), schema(as = ProbeRequest))]
+#[derive(Deserialize, ToSchema)]
+#[schema(as = ProbeRequest)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ProbeFields {
     /// An HTTP `GET`; healthy on a status from 200 to 399. A new one needs its port.
@@ -448,8 +437,7 @@ pub fn validate_resources(resources: &Value) -> Result<(), Refusal> {
 // ── YAML edits ───────────────────────────────────────────────────────────────────────────────
 
 /// A namespaced resource, as a request path names it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ResourceRef {
     /// The API group; empty for the core group.
     #[serde(default)]

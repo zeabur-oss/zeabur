@@ -45,10 +45,13 @@
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use utoipa::ToSchema;
 use zeabur_graph::workloads;
 use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
-use zeabur_model::kernel::names::{LABEL_BASELINE, admin_only_namespace, is_system_namespace};
+use zeabur_model::kernel::names::{
+    LABEL_BASELINE, LABEL_PROJECT, admin_only_namespace, is_system_namespace,
+};
 
 use crate::change::{ObjectName, Target, Warning};
 use crate::checks::ResourceRef;
@@ -94,8 +97,7 @@ pub struct DeletionInput {
 }
 
 /// What a backup covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BackupKind {
     /// A database.
@@ -129,8 +131,7 @@ pub enum BackupStore {
 }
 
 /// An object whose finalizers a force deletion removes ([`Warning::RemovesFinalizers`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct HeldBy {
     /// The kind.
@@ -160,8 +161,7 @@ impl HeldBy {
 }
 
 /// What deleting the project takes with it ([`Warning::DeletesProject`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectDeletion {
     /// The project's Namespace.
@@ -184,8 +184,7 @@ pub struct ProjectDeletion {
 }
 
 /// A backup of the project, and whether it goes with it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupDeletion {
     /// What it covers.
@@ -201,8 +200,7 @@ pub struct BackupDeletion {
 }
 
 /// Whether a backup goes with the project.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BackupFate {
     /// It is kept outside the project.
@@ -214,8 +212,7 @@ pub enum BackupFate {
 }
 
 /// A database that goes with the project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseDeletion {
     /// Its kind (`Cluster`).
@@ -225,8 +222,7 @@ pub struct DatabaseDeletion {
 }
 
 /// A volume that goes with the project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeDeletion {
     /// The PersistentVolumeClaim.
@@ -408,7 +404,7 @@ impl<'a> Planner<'a> {
             serde_json::from_value(object.get("metadata").cloned().unwrap_or(Value::Null))
                 .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))?;
         let name = meta.name.clone().unwrap_or_default();
-        refuse_namespace(&name, &meta, deletion, &self.conventions.project_label)?;
+        refuse_namespace(&name, &meta, deletion)?;
         Ok((object, meta))
     }
 }
@@ -489,7 +485,6 @@ fn refuse_namespace(
     name: &str,
     meta: &ObjectMeta,
     deletion: &DeletionInput,
-    project_label: &str,
 ) -> Result<(), PlanError> {
     let label = |key: &str| meta.labels.as_ref().and_then(|l| l.get(key));
     if is_system_namespace(name) {
@@ -511,7 +506,7 @@ fn refuse_namespace(
             format!("{name} holds a platform component; remove the component instead."),
         ));
     }
-    if label(project_label).is_none() {
+    if label(LABEL_PROJECT).is_none() {
         return Err(error(
             ErrorKind::Conflict,
             "not_adopted",

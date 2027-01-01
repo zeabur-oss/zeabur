@@ -39,8 +39,9 @@ pub struct AppState {
     pub resolver: Arc<dyn crate::resolve::Resolve>,
     /// The open terminals of tools pods (see [`crate::tools`]).
     pub tools: Arc<crate::tools::Sessions>,
-    /// Where the issuer lets people manage how they sign in (see [`crate::account`]).
-    pub sign_in: Arc<dyn crate::account::SignInPage>,
+    /// Where the issuer lets people manage how they sign in (see [`crate::account`]);
+    /// `None` where there is no issuer to ask.
+    pub sign_in: Option<crate::account::SignInPage>,
     /// Reads the history stores as the person.
     pub history: crate::history::Reader,
     /// Reads images' configurations from their registries (see [`crate::images`]).

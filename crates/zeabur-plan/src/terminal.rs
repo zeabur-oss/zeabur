@@ -74,9 +74,10 @@ use k8s_openapi::jiff::Timestamp;
 use serde_json::{Value, json};
 use zeabur_model::kernel::digest::{hex, sha256};
 pub use zeabur_model::kernel::names::{
-    Conventions, DEBUG_PREFIX, TOOLS_LABEL, TOOLS_PERSON_ANNOTATION, TOOLS_PERSON_LABEL,
-    TOOLS_PREFIX, TOOLS_PROJECT_ANNOTATION,
+    DEBUG_PREFIX, TOOLS_LABEL, TOOLS_PERSON_ANNOTATION, TOOLS_PERSON_LABEL, TOOLS_PREFIX,
+    TOOLS_PROJECT_ANNOTATION,
 };
+use zeabur_model::kernel::names::{FIELD_MANAGER, LABEL_PROJECT};
 
 use crate::change::{Plan, PlannedObject, Target, Warning, Write};
 use crate::json::{add, test, value_of};
@@ -178,12 +179,6 @@ fn container_state(status: Option<&ContainerStatus>) -> ContainerState {
 /// Zeabur's debug containers in `pod`, in the order they were added.
 #[must_use]
 pub fn debug_containers(pod: &Pod) -> Vec<DebugContainer> {
-    debug_containers_with(pod, &Conventions::ZEABUR)
-}
-
-/// [`debug_containers`], named by the debug prefix of `conventions`.
-#[must_use]
-pub fn debug_containers_with(pod: &Pod, conventions: &Conventions) -> Vec<DebugContainer> {
     let statuses = || {
         pod.status
             .iter()
@@ -192,7 +187,7 @@ pub fn debug_containers_with(pod: &Pod, conventions: &Conventions) -> Vec<DebugC
     pod.spec
         .iter()
         .flat_map(|s| s.ephemeral_containers.iter().flatten())
-        .filter(|c| c.name.starts_with(conventions.debug_prefix.as_ref()))
+        .filter(|c| c.name.starts_with(DEBUG_PREFIX))
         .map(|c| DebugContainer {
             name: c.name.clone(),
             target: c.target_container_name.clone(),
@@ -279,17 +274,14 @@ fn reusable(
     target: &str,
     mounts: &[VolumeMount],
     image: &str,
-    conventions: &Conventions,
 ) -> Option<DebugContainer> {
     let mounted = |c: &DebugContainer| mounts.iter().all(|m| c.mounts.contains(&m.mount_path));
-    debug_containers_with(pod, conventions)
-        .into_iter()
-        .find(|c| {
-            c.usable()
-                && (c.state == ContainerState::Running || c.image == image)
-                && c.target.as_deref() == Some(target)
-                && mounted(c)
-        })
+    debug_containers(pod).into_iter().find(|c| {
+        c.usable()
+            && (c.state == ContainerState::Running || c.image == image)
+            && c.target.as_deref() == Some(target)
+            && mounted(c)
+    })
 }
 
 /// The ephemeral container `name` for `target` in `pod`.
@@ -356,21 +348,6 @@ pub fn debug_container(
     image: &str,
     made_at: &str,
 ) -> Result<Plan, PlanError> {
-    debug_container_with(pod, asked, image, made_at, &Conventions::ZEABUR)
-}
-
-/// [`debug_container`], named by the debug prefix of `conventions`.
-///
-/// # Errors
-///
-/// When the pod has no such container, or has stopped.
-pub fn debug_container_with(
-    pod: &Pod,
-    asked: Option<&str>,
-    image: &str,
-    made_at: &str,
-    conventions: &Conventions,
-) -> Result<Plan, PlanError> {
     let pod_name = pod.metadata.name.clone().unwrap_or_default();
     let target = target_container(pod, asked)?;
     if matches!(
@@ -384,7 +361,7 @@ pub fn debug_container_with(
         ));
     }
     let mounts = debug_mounts(pod, &target);
-    if let Some(reused) = reusable(pod, &target, &mounts, image, conventions) {
+    if let Some(reused) = reusable(pod, &target, &mounts, image) {
         return Ok(Plan {
             objects: Vec::new(),
             impact: Vec::new(),
@@ -397,8 +374,7 @@ pub fn debug_container_with(
     }
     let uid = pod.metadata.uid.as_deref().unwrap_or_default();
     let digest = sha256(format!("{uid}\n{target}\n{made_at}").as_bytes());
-    let prefix = &conventions.debug_prefix;
-    let name = format!("{prefix}{}", hex(digest.get(..3).unwrap_or_default()));
+    let name = format!("{DEBUG_PREFIX}{}", hex(digest.get(..3).unwrap_or_default()));
     let container = debug_spec(pod, &name, image, &target, mounts);
     let existing = pod
         .spec
@@ -539,17 +515,6 @@ pub struct ToolsPod<'a> {
 /// Whether `pod` is a tools pod for `scope` of the person whose [`person_key`] is `key`.
 #[must_use]
 pub fn is_tools_pod_of(pod: &Pod, key: &str, scope: ToolsScope<'_>) -> bool {
-    is_tools_pod_of_with(pod, key, scope, &Conventions::ZEABUR)
-}
-
-/// [`is_tools_pod_of`] by the tools labels of `conventions`.
-#[must_use]
-pub fn is_tools_pod_of_with(
-    pod: &Pod,
-    key: &str,
-    scope: ToolsScope<'_>,
-    conventions: &Conventions,
-) -> bool {
     let label = |name: &str| {
         pod.metadata
             .labels
@@ -561,28 +526,18 @@ pub fn is_tools_pod_of_with(
         .metadata
         .annotations
         .as_ref()
-        .and_then(|a| a.get(&*conventions.tools_project_annotation))
+        .and_then(|a| a.get(TOOLS_PROJECT_ANNOTATION))
         .map(String::as_str);
     let same_project = match scope {
         ToolsScope::Project(wanted) => project == Some(wanted),
         ToolsScope::Cluster => true,
     };
-    label(&conventions.tools_label) == Some(scope.label())
-        && label(&conventions.tools_person_label) == Some(key)
+    label(TOOLS_LABEL) == Some(scope.label())
+        && label(TOOLS_PERSON_LABEL) == Some(key)
         && same_project
 }
 
 /// The tools pod `request` describes, as it is created.
-#[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "write bodies and JSON Patch operations are raw JSON"
-)]
-pub fn tools_pod_body(request: &ToolsPod<'_>) -> Value {
-    tools_pod_body_with(request, &Conventions::ZEABUR)
-}
-
-/// [`tools_pod_body`] under the names and labels of `conventions`.
 #[must_use]
 #[expect(
     clippy::too_many_lines,
@@ -592,35 +547,29 @@ pub fn tools_pod_body(request: &ToolsPod<'_>) -> Value {
     clippy::disallowed_types,
     reason = "write bodies and JSON Patch operations are raw JSON"
 )]
-pub fn tools_pod_body_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Value {
+pub fn tools_pod_body(request: &ToolsPod<'_>) -> Value {
     let key = person_key(request.person);
-    let generate_name = tools_pod_prefix(request, conventions);
+    let generate_name = tools_pod_prefix(request);
     let home = TOOLS_HOME;
     let mut annotations = BTreeMap::from([(
-        conventions.tools_person_annotation.to_string(),
+        TOOLS_PERSON_ANNOTATION.to_owned(),
         request.person.to_owned(),
     )]);
     let mut labels = BTreeMap::from([
         (
             "app.kubernetes.io/name".to_owned(),
-            conventions.tools_prefix.trim_end_matches('-').to_owned(),
+            TOOLS_PREFIX.trim_end_matches('-').to_owned(),
         ),
         (
             "app.kubernetes.io/managed-by".to_owned(),
-            conventions.field_manager.to_string(),
+            FIELD_MANAGER.to_owned(),
         ),
-        (
-            conventions.tools_label.to_string(),
-            request.scope.label().to_owned(),
-        ),
-        (conventions.tools_person_label.to_string(), key),
+        (TOOLS_LABEL.to_owned(), request.scope.label().to_owned()),
+        (TOOLS_PERSON_LABEL.to_owned(), key),
     ]);
     if let ToolsScope::Project(project) = request.scope {
-        annotations.insert(
-            conventions.tools_project_annotation.to_string(),
-            project.to_owned(),
-        );
-        labels.insert(conventions.project_label.to_string(), project.to_owned());
+        annotations.insert(TOOLS_PROJECT_ANNOTATION.to_owned(), project.to_owned());
+        labels.insert(LABEL_PROJECT.to_owned(), project.to_owned());
     }
     let quantities = |map: &BTreeMap<String, String>| {
         map.iter()
@@ -753,26 +702,16 @@ fn drop_all() -> Capabilities {
 }
 
 /// The `generateName` of the tools pod `request` describes.
-fn tools_pod_prefix(request: &ToolsPod<'_>, conventions: &Conventions) -> String {
-    format!(
-        "{}{}-",
-        conventions.tools_prefix,
-        person_key(request.person)
-    )
+fn tools_pod_prefix(request: &ToolsPod<'_>) -> String {
+    format!("{TOOLS_PREFIX}{}-", person_key(request.person))
 }
 
 /// The plan that creates the tools pod `request` describes.
 #[must_use]
 pub fn tools_pod(request: &ToolsPod<'_>) -> Plan {
-    tools_pod_with(request, &Conventions::ZEABUR)
-}
-
-/// [`tools_pod`] under the names and labels of `conventions`.
-#[must_use]
-pub fn tools_pod_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Plan {
-    let body = tools_pod_body_with(request, conventions);
+    let body = tools_pod_body(request);
     // kube-apiserver adds the suffix that makes the name, so the plan names the prefix.
-    let name = tools_pod_prefix(request, conventions);
+    let name = tools_pod_prefix(request);
     let after = shown(&body);
     Plan {
         objects: vec![PlannedObject {
@@ -822,7 +761,6 @@ pub fn tools_pod_reused(namespace: &str, pod: &str) -> Plan {
 #[cfg(test)]
 mod tests {
     use json_patch::PatchOperation;
-    use zeabur_model::kernel::names::LABEL_PROJECT;
 
     use super::*;
 
@@ -1151,37 +1089,13 @@ mod tests {
     }
 
     #[test]
-    fn other_conventions_name_and_label_their_own_pods_and_containers() {
-        let conventions = Conventions {
-            field_manager: "example".into(),
-            debug_prefix: "example-debug-".into(),
-            tools_prefix: "example-tools-".into(),
-            tools_label: "example.com/tools".into(),
-            tools_person_label: "example.com/tools-person".into(),
-            tools_person_annotation: "example.com/person".into(),
-            tools_project_annotation: "example.com/project".into(),
-            ..Conventions::default()
-        };
-        let body = tools_pod_body_with(&tools("alice"), &conventions);
+    fn a_tools_pod_is_named_and_labelled_as_zeaburs_and_names_its_person() {
+        let body = tools_pod_body(&tools("alice"));
         let meta = &body["metadata"];
-        assert!(
-            meta["generateName"]
-                .as_str()
-                .unwrap()
-                .starts_with("example-tools-")
-        );
-        assert_eq!(meta["labels"]["app.kubernetes.io/name"], "example-tools");
-        assert_eq!(meta["labels"]["app.kubernetes.io/managed-by"], "example");
-        assert_eq!(meta["labels"]["example.com/tools"], "true");
-        assert_eq!(meta["annotations"]["example.com/person"], "alice");
-        assert!(meta["labels"].get(TOOLS_LABEL).is_none());
-        let key = person_key("alice");
-        let shop = ToolsScope::Project("shop");
-        let body: Pod = serde_json::from_value(body).unwrap();
-        assert!(is_tools_pod_of_with(&body, &key, shop, &conventions));
-        assert!(!is_tools_pod_of(&body, &key, shop));
-
-        let plan = debug_container_with(&pod(), None, "b", "t", &conventions).unwrap();
-        assert!(added(&plan).name.starts_with("example-debug-"));
+        let prefix = format!("zeabur-tools-{}-", person_key("alice"));
+        assert_eq!(meta["generateName"], prefix);
+        assert_eq!(meta["labels"]["app.kubernetes.io/name"], "zeabur-tools");
+        assert_eq!(meta["labels"]["app.kubernetes.io/managed-by"], "zeabur");
+        assert_eq!(meta["annotations"]["zeabur.com/tools-person"], "alice");
     }
 }

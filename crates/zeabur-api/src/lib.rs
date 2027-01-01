@@ -518,8 +518,9 @@ pub struct Options {
     pub terminal_idle: std::time::Duration,
     /// How domains are looked up for a route's trace.
     pub resolver: Arc<dyn resolve::Resolve>,
-    /// Where the issuer lets people manage how they sign in.
-    pub sign_in: Arc<dyn account::SignInPage>,
+    /// Where the issuer lets people manage how they sign in; `None` where there is no issuer to
+    /// ask.
+    pub sign_in: Option<account::SignInPage>,
     /// Reads the default stores at their Services' addresses: Zeabur runs in the cluster. `None`
     /// reads them through kube-apiserver's service proxy.
     pub store_http: Option<history::StoreHttp>,
@@ -563,7 +564,7 @@ impl Default for Options {
             plan_key: sealing::PlanKey::random().ok().map(Arc::new),
             terminal_idle: pods::exec::IDLE,
             resolver: Arc::new(resolve::System),
-            sign_in: Arc::new(account::Fixed(None)),
+            sign_in: None,
             store_http: None,
             images: None,
             reach: zeabur_http::Reach::Public(Arc::default()),

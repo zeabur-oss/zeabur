@@ -50,7 +50,7 @@ use zeabur_graph::manifest::read_options;
 use zeabur_graph::{ObjectKey, OwnerGraph, Workload};
 use zeabur_model::adapters::group::PART_OF_LABEL;
 use zeabur_model::adapters::label;
-use zeabur_model::kernel::names::REPLICAS;
+use zeabur_model::kernel::names::{LABEL_GROUP, REPLICAS};
 use zeabur_model::kernel::quantity;
 use zeabur_model::{Message, RelationKind, StartCommand, WorkloadKind, WorkloadRef};
 
@@ -432,9 +432,8 @@ impl<'a> Planner<'a> {
         }
         let found = self.editable_workload(reference)?;
         let index = self.working(workload_target(found), workload_json(found)?);
-        let key = self.conventions.group_label.clone();
         let current = self.current(index);
-        let path = pointer(&["metadata", "labels", &key]);
+        let path = pointer(&["metadata", "labels", LABEL_GROUP]);
         let before = current.pointer(&path).cloned();
         // The label holds only what differs from `part-of`: the group `part-of` names needs no
         // label, and no group needs an empty one when `part-of` names a group.
@@ -450,7 +449,7 @@ impl<'a> Planner<'a> {
             (Some(before), Some(target)) => {
                 vec![test(&path, before), replace(&path, json!(target))]
             }
-            (None, Some(target)) => set_key(current, "labels", &key, target),
+            (None, Some(target)) => set_key(current, "labels", LABEL_GROUP, target),
             (Some(before), None) => vec![test(&path, before), remove(&path)],
             (None, None) => vec![],
         };

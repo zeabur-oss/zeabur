@@ -30,6 +30,7 @@ use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use utoipa::ToSchema;
 use zeabur_builder_api::build::{
     Build, BuildSpec, BuildStatus, CommitStatus, Concurrency, EnvVar, EnvVarSource,
     GitHubAppSource, GitSource, NotifyTarget, NotifyType, OutputSpec, SourceKind, SourceSpec,
@@ -68,8 +69,7 @@ const KEEL_NEVER: &str = "never";
 pub const BRANCH_PATTERN: &str = r"^(\.?[A-Za-z0-9_-])+\.?(/(\.?[A-Za-z0-9_-])+\.?)*$";
 
 /// One `Build`'s settings, whatever its source.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildInput {
     /// What it builds.
@@ -78,22 +78,16 @@ pub struct BuildInput {
     pub method: BuildMethod,
     /// The folder inside the repository or upload to build. Left out: its root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "openapi",
-        schema(
-            max_length = 1024,
-            pattern = "^([A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*)?$"
-        )
+    #[schema(
+        max_length = 1024,
+        pattern = "^([A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*)?$"
     )]
     pub directory: Option<String>,
     /// The Dockerfile, relative to the directory, for [`BuildMethod::Dockerfile`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "openapi",
-        schema(
-            max_length = 1024,
-            pattern = "^([A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*)?$"
-        )
+    #[schema(
+        max_length = 1024,
+        pattern = "^([A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*)?$"
     )]
     pub dockerfile: Option<String>,
     /// Variables of the build, kept in the Secret `<name>-build-env`. A `Build` that exists keeps
@@ -103,8 +97,7 @@ pub struct BuildInput {
 }
 
 /// What a `Build` builds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum BuildSource {
     /// A Git repository.
@@ -115,10 +108,7 @@ pub enum BuildSource {
         url: String,
         /// The branch. Left out: the repository's default branch.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(
-            feature = "openapi",
-            schema(pattern = r"^(\.?[A-Za-z0-9_-])+\.?(/(\.?[A-Za-z0-9_-])+\.?)*$")
-        )]
+        #[schema(pattern = r"^(\.?[A-Za-z0-9_-])+\.?(/(\.?[A-Za-z0-9_-])+\.?)*$")]
         branch: Option<String>,
         /// How Zeabur Builder reads the repository.
         access: GitAccess,
@@ -129,19 +119,15 @@ pub enum BuildSource {
 }
 
 /// A [`crate::Change::CreateBuiltService`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BuiltServiceChange {
     /// The service's name, which its `Build`, workload and Service share.
-    #[cfg_attr(
-        feature = "openapi",
-        schema(max_length = 40, pattern = "^[a-z]([-a-z0-9]*[a-z0-9])?$")
-    )]
+    #[schema(max_length = 40, pattern = "^[a-z]([-a-z0-9]*[a-z0-9])?$")]
     pub name: String,
     /// The port the app listens on. Left out: a worker, which takes no connections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(minimum = 1))]
+    #[schema(minimum = 1)]
     pub port: Option<u16>,
     /// A public hostname for the port, with HTTPS where the cluster has an issuer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,8 +148,7 @@ pub struct BuiltServiceChange {
 }
 
 /// A [`crate::Change::SetBuild`]. The `Build` is named after the workload.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SetBuildChange {
     /// The service: a Deployment, StatefulSet or DaemonSet.
@@ -177,8 +162,7 @@ pub struct SetBuildChange {
 }
 
 /// How Zeabur Builder reads a repository. Credentials go in the Secret `<name>-git`.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum GitAccess {
     /// A public repository, over HTTPS.

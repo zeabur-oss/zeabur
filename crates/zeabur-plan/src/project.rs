@@ -48,8 +48,9 @@ use zeabur_model::kernel::builder::{BINDING, BuilderRole, RoleBinding};
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, project_policy};
 use zeabur_model::kernel::names::{
-    ANNOTATION_BUILD_CPU, ANNOTATION_BUILD_MEMORY, ANNOTATION_SKIPPED_SUGGESTIONS, Conventions,
-    admin_only_namespace, is_system_namespace,
+    ANNOTATION_BUILD_CPU, ANNOTATION_BUILD_MEMORY, ANNOTATION_DESCRIPTION, ANNOTATION_DISPLAY_NAME,
+    ANNOTATION_ICON, ANNOTATION_SKIPPED_SUGGESTIONS, LABEL_PROJECT, admin_only_namespace,
+    is_system_namespace,
 };
 use zeabur_model::kernel::quantity;
 use zeabur_model::{
@@ -88,24 +89,14 @@ const ADOPTED: &str = "true";
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn project_namespace(
-    conventions: &Conventions,
-    name: &str,
-    display_name: Option<&str>,
-    level: PodSecurityLevel,
-) -> Value {
-    value_of(&new_namespace(conventions, name, display_name, level))
+pub fn project_namespace(name: &str, display_name: Option<&str>, level: PodSecurityLevel) -> Value {
+    value_of(&new_namespace(name, display_name, level))
 }
 
-fn new_namespace(
-    conventions: &Conventions,
-    name: &str,
-    display_name: Option<&str>,
-    level: PodSecurityLevel,
-) -> Namespace {
+fn new_namespace(name: &str, display_name: Option<&str>, level: PodSecurityLevel) -> Namespace {
     let level = level.as_str();
     let labels = BTreeMap::from([
-        (conventions.project_label.to_string(), ADOPTED.to_owned()),
+        (LABEL_PROJECT.to_owned(), ADOPTED.to_owned()),
         (PodSecurityLevel::ENFORCE.to_owned(), level.to_owned()),
         (PodSecurityLevel::AUDIT.to_owned(), level.to_owned()),
         (
@@ -118,10 +109,7 @@ fn new_namespace(
             name: Some(name.to_owned()),
             labels: Some(labels),
             annotations: display_name.map(|display_name| {
-                BTreeMap::from([(
-                    conventions.display_name_annotation.to_string(),
-                    display_name.to_owned(),
-                )])
+                BTreeMap::from([(ANNOTATION_DISPLAY_NAME.to_owned(), display_name.to_owned())])
             }),
             ..ObjectMeta::default()
         },
@@ -149,14 +137,12 @@ impl Planner<'_> {
     }
 
     fn adopted(&self, index: usize) -> Result<bool, ReadError> {
-        let conventions = self.conventions;
         Ok(meta_of(self.current(index))?
             .labels
-            .is_some_and(|l| l.contains_key(&*conventions.project_label)))
+            .is_some_and(|l| l.contains_key(LABEL_PROJECT)))
     }
 
     pub(crate) fn create_project(&mut self, display_name: Option<&str>) -> Result<(), PlanError> {
-        let conventions = self.conventions;
         let name = self.input.snapshot.namespace.clone();
         if !is_dns_label(&name) {
             return Err(error(
@@ -189,7 +175,6 @@ impl Planner<'_> {
         }
         let display_name = checked_display_name(display_name)?;
         let namespace = to_json(&new_namespace(
-            conventions,
             &name,
             display_name,
             PodSecurityLevel::Baseline,
@@ -266,7 +251,6 @@ impl Planner<'_> {
     }
 
     pub(crate) fn adopt(&mut self) -> Result<(), PlanError> {
-        let conventions = self.conventions;
         let (index, name) = self.namespace_object()?;
         if is_system_namespace(&name) {
             return Err(error(
@@ -288,12 +272,7 @@ impl Planner<'_> {
                 format!("{name} is already a project."),
             ));
         }
-        let operations = set_key(
-            self.current(index),
-            "labels",
-            &conventions.project_label,
-            ADOPTED,
-        );
+        let operations = set_key(self.current(index), "labels", LABEL_PROJECT, ADOPTED);
         self.patch(index, operations)?;
         self.allow_builds(&name)?;
         self.write_last(index);
@@ -314,9 +293,8 @@ impl Planner<'_> {
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
     pub(crate) fn unadopt(&mut self) -> Result<(), PlanError> {
-        let conventions = self.conventions;
         let (index, name) = self.namespace_object()?;
-        let path = pointer(&["metadata", "labels", &conventions.project_label]);
+        let path = pointer(&["metadata", "labels", LABEL_PROJECT]);
         let Some(value) = self.current(index).pointer(&path).cloned() else {
             return Err(error(
                 ErrorKind::Conflict,
@@ -395,10 +373,7 @@ impl Planner<'_> {
         self.set_annotations(
             index,
             name,
-            [(
-                self.conventions.display_name_annotation.as_ref(),
-                display_name,
-            )],
+            [(ANNOTATION_DISPLAY_NAME, display_name)],
             "already has this display name.",
         )
     }
@@ -409,7 +384,6 @@ impl Planner<'_> {
         description: Option<&str>,
         icon: Option<ProjectIcon>,
     ) -> Result<(), PlanError> {
-        let conventions = self.conventions;
         let (index, name) = self.namespace_object()?;
         if !self.adopted(index)? {
             return Err(error(
@@ -438,12 +412,9 @@ impl Planner<'_> {
             index,
             &name,
             [
-                (conventions.display_name_annotation.as_ref(), display_name),
-                (conventions.description_annotation.as_ref(), description),
-                (
-                    conventions.icon_annotation.as_ref(),
-                    icon.map(ProjectIcon::as_str),
-                ),
+                (ANNOTATION_DISPLAY_NAME, display_name),
+                (ANNOTATION_DESCRIPTION, description),
+                (ANNOTATION_ICON, icon.map(ProjectIcon::as_str)),
             ],
             "already has these details.",
         )

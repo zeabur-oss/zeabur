@@ -32,7 +32,6 @@ use utoipa::ToSchema;
     reason = "a module reads any kind through the generic list path"
 )]
 use zeabur_kube::DynamicObject;
-use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::group::group_with;
 pub(crate) use zeabur_model::adapters::images::tag;
 use zeabur_model::kernel::names::LABEL_DATABASE;
@@ -974,7 +973,7 @@ impl Identity {
             name,
             display_name: display_name(metadata),
             provenance: zeabur_graph::provenance(metadata),
-            group: group_with(metadata.labels.as_ref(), &Conventions::ZEABUR).map(str::to_owned),
+            group: group_with(metadata.labels.as_ref()).map(str::to_owned),
             unmanaged: provider.unmanaged,
             errors: Vec::new(),
         }
@@ -1138,7 +1137,7 @@ pub fn labelled<K: Resource>(mut object: K, database: &str) -> K {
 
 /// The name to show in place of an object's own, from its `metadata`.
 pub(crate) fn display_name(metadata: &ObjectMeta) -> Option<String> {
-    zeabur_model::display_name(metadata.annotations.as_ref(), &Conventions::ZEABUR)
+    zeabur_model::display_name(metadata.annotations.as_ref())
 }
 
 /// The last managed write outside the operator's status updates.

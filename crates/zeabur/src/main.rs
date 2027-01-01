@@ -41,7 +41,7 @@ use zeabur_kube::{ClusterEndpoint, UserClient, UserToken};
 
 use crate::components::ComponentsArgs;
 use crate::config::{Args, Config};
-use crate::server::{Auth, Connection, IssuerPage};
+use crate::server::{Auth, Connection};
 
 /// How often sessions that are over are removed.
 const SWEEP: Duration = Duration::from_secs(60);
@@ -133,7 +133,7 @@ fn connect(endpoint: ClusterEndpoint) -> Bind<Connection> {
 async fn serve(args: &Args, config: Config) -> Result<(), String> {
     let endpoint = ClusterEndpoint::in_cluster().map_err(|e| e.to_string())?;
     let issuer_tls = config.issuer_ca.client_config()?;
-    let passkeys = PasskeyEndpoints::new(&config.issuer, &issuer_tls);
+    let passkeys = Arc::new(PasskeyEndpoints::new(&config.issuer, &issuer_tls));
     let oauth = Arc::new(
         OAuthClient::new(ClientConfig {
             issuer: config.issuer.clone(),
@@ -186,7 +186,10 @@ async fn serve(args: &Args, config: Config) -> Result<(), String> {
         config.plan_key,
         config.settings,
         config.allowed_private_hosts,
-        Arc::new(IssuerPage(passkeys)),
+        Some(Arc::new(move || {
+            let passkeys = Arc::clone(&passkeys);
+            Box::pin(async move { passkeys.manage().await })
+        })),
     );
 
     tokio::spawn(async move {

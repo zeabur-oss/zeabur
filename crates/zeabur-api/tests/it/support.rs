@@ -219,7 +219,8 @@ impl TestApi {
 
     /// The issuer's page for sign-in methods is `url`.
     pub(crate) fn with_sign_in(mut self, url: Option<&str>) -> Self {
-        self.options.sign_in = Arc::new(zeabur_api::account::Fixed(url.map(str::to_owned)));
+        let url = url.map(str::to_owned);
+        self.options.sign_in = Some(Arc::new(move || Box::pin(std::future::ready(url.clone()))));
         self
     }
 
