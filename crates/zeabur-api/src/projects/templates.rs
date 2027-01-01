@@ -648,7 +648,8 @@ pub(crate) fn object_key(object: &Value) -> String {
     )
 }
 
-/// Claim only fields a person supplied. Only known [PodSpec] paths merge containers by name.
+/// Claim only fields a person supplied. Only known [PodSpec] paths merge containers and their
+/// variables by name.
 /// [Server-side apply] treats unannotated CRD lists (including MOCO's containers)
 /// as atomic, so a shared claim must match the entire list applied by the catalog.
 ///
@@ -660,6 +661,9 @@ pub(crate) fn object_key(object: &Value) -> String {
     reason = "an apply configuration for any template object"
 )]
 fn changed(base: &Value, edited: &Value) -> Option<Value> {
+    /// The path of a container's variables from the container itself.
+    const CONTAINER: &[&str] = &["env"];
+
     fn diff(base: &Value, edited: &Value, pod_path: Option<&[&str]>) -> Option<Value> {
         if base == edited {
             return None;
@@ -673,8 +677,12 @@ fn changed(base: &Value, edited: &Value) -> Option<Value> {
                     continue;
                 }
                 let old = &base[key];
-                if pod_path == Some(&[])
-                    && matches!(key.as_str(), "containers" | "initContainers")
+                let named = match pod_path {
+                    Some([]) => matches!(key.as_str(), "containers" | "initContainers"),
+                    Some(path) => path == CONTAINER && key == "env",
+                    None => false,
+                };
+                if named
                     && value.as_array().is_some_and(|items| {
                         items
                             .iter()
@@ -689,7 +697,8 @@ fn changed(base: &Value, edited: &Value) -> Option<Value> {
                             .iter()
                             .find(|v| v["name"] == item["name"])
                             .unwrap_or(&Value::Null);
-                        if let Some(mut fields) = diff(previous, item, None) {
+                        let item_path = (key != "env").then_some(CONTAINER);
+                        if let Some(mut fields) = diff(previous, item, item_path) {
                             fields
                                 .as_object_mut()?
                                 .insert("name".to_owned(), item.get("name")?.clone());
@@ -750,7 +759,8 @@ pub(crate) fn complete_atomic_maps(
                 }
             }
         } else if let (Some(items), Some(full)) = (claim.as_array_mut(), body.as_array()) {
-            // Only PodSpec containers have sparse list claims. Never match by index.
+            // Only PodSpec containers and their variables have sparse list claims. Never match by
+            // index.
             for item in items {
                 let Some(name) = item.get("name").and_then(Value::as_str) else {
                     continue;
@@ -944,6 +954,24 @@ mod tests {
         assert_eq!(changed(&Value::Null, &edited), Some(edited.clone()));
         let base = json!({"containers": [{"name": "app", "image": "old"}]});
         assert_eq!(changed(&base, &edited), Some(edited));
+    }
+
+    #[test]
+    fn an_edited_variable_claims_no_other_variable() {
+        let object = |env: Value| {
+            json!({"apiVersion": "apps/v1", "kind": "Deployment", "spec": {"template": {"spec": {
+                "containers": [{"name": "app", "env": env}]}}}})
+        };
+        let base =
+            object(json!([{"name": "DOMAIN", "value": "a.test"}, {"name": "MODE", "value": "x"}]));
+        let edited = object(
+            json!([{"name": "DOMAIN", "value": "a.test"}, {"name": "MODE", "value": "y"},
+            {"name": "ADDED", "value": "1"}]),
+        );
+        assert_eq!(
+            changed(&base, &edited).unwrap()["spec"],
+            object(json!([{"name": "MODE", "value": "y"}, {"name": "ADDED", "value": "1"}]))["spec"]
+        );
     }
 
     #[test]
