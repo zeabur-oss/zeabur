@@ -1,0 +1,10 @@
+description: "An Ingress made again under its name gets a maintenance Ingress of its own, while the one of the Ingress before it is still there."
+operation: mutation.plan
+params:
+  kinds: [{group: traefik.io, kind: Middleware, plural: middlewares, namespaced: true}]
+  request:
+    changes:
+      - op: maintenance
+        route: {kind: Ingress, name: shop}
+        hostname: www.shop.example.test
+        enabled: true

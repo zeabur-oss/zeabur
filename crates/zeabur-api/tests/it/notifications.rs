@@ -14,7 +14,7 @@ pub(crate) mod tests {
     use zeabur_telemetry::Feature;
 
     use crate::common::{app, send};
-    use crate::support::{TestApi, recorder, taken};
+    use crate::support::{TestApi, apply_setting, recorder, taken};
 
     const HOOK: &str = "https://hooks.slack.com/services/T0/B0/very-secret";
     const BASE: &str = "/api/v1/projects/shop/notifications";
@@ -41,16 +41,17 @@ pub(crate) mod tests {
         })
     }
 
+    /// The setting whose plans are at `base`.
+    pub(crate) fn setting(base: &str, request: &Value) -> Value {
+        let project = (base.strip_prefix("/api/v1/projects/"))
+            .and_then(|rest| rest.strip_suffix("/notifications"));
+        json!({"type": "notifications", "project": project, "request": request})
+    }
+
     async fn applied(app: &Router, base: &str, request: &Value) -> (Value, Value) {
         let (status, planned) = send(app, "POST", &format!("{base}/plan"), Some(request)).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        let (status, done) = send(
-            app,
-            "POST",
-            &format!("{base}/apply"),
-            Some(&json!({"request": request, "writes": planned["writes"]})),
-        )
-        .await;
+        let (status, done) = apply_setting(app, setting(base, request), &planned).await;
         assert_eq!(status, StatusCode::OK, "{done}");
         (planned, done)
     }
@@ -222,13 +223,7 @@ pub(crate) mod tests {
                     .find(|o| o.metadata.name.as_deref() == Some("zeabur-notify-ops"));
                 meanwhile(&mut channel.unwrap().metadata);
             });
-            let (status, answer) = send(
-                &app,
-                "POST",
-                &format!("{BASE}/apply"),
-                Some(&json!({"request": remove, "writes": planned["writes"]})),
-            )
-            .await;
+            let (status, answer) = apply_setting(&app, setting(BASE, &remove), &planned).await;
             assert_eq!(status, expected, "{answer}");
         }
     }
@@ -241,24 +236,14 @@ pub(crate) mod tests {
         let mut writes = planned["writes"].clone();
         writes[0]["target"]["namespace"] = json!("other");
         writes[0]["write"]["body"]["metadata"]["namespace"] = json!("other");
-        let (status, problem) = send(
-            &app,
-            "POST",
-            &format!("{BASE}/apply"),
-            Some(&json!({"request": add(), "writes": writes})),
-        )
-        .await;
+        let (status, problem) =
+            apply_setting(&app, setting(BASE, &add()), &json!({"writes": writes})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
         let mut writes = planned["writes"].clone();
         writes[1]["target"] = json!({"apiVersion": "rbac.authorization.k8s.io/v1",
             "kind": "Role", "plural": "roles", "namespace": "shop", "name": "zeabur-notify-ops"});
-        let (status, problem) = send(
-            &app,
-            "POST",
-            &format!("{BASE}/apply"),
-            Some(&json!({"request": add(), "writes": writes})),
-        )
-        .await;
+        let (status, problem) =
+            apply_setting(&app, setting(BASE, &add()), &json!({"writes": writes})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
         assert_eq!(cluster.inspect(|s| s.secret_values.len()).unwrap(), 0);
     }
@@ -411,13 +396,7 @@ pub(crate) mod tests {
         let (_, stale) = send(&app, "POST", &format!("{BASE}/plan"), Some(&stale_request)).await;
         applied(&app, BASE, &json!({"op": "test", "name": "ops"})).await;
         applied(&app, BASE, &json!({"op": "remove", "name": "ops"})).await;
-        let (status, _) = send(
-            &app,
-            "POST",
-            &format!("{BASE}/apply"),
-            Some(&json!({"request": stale_request, "writes": stale["writes"]})),
-        )
-        .await;
+        let (status, _) = apply_setting(&app, setting(BASE, &stale_request), &stale).await;
         assert_ne!(status, StatusCode::OK);
         assert_eq!(
             taken(&seen),

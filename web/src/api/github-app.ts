@@ -61,9 +61,3 @@ export const grantPlanQuery = (body: Schemas.GitHubGrantRequest) =>
   planning(["github-app-grant", body.installationId, body.namespaces], (signal) =>
     zeabur.planGitHubApp(body, { signal }),
   )
-
-export async function applyGitHubApp(
-  planned: Schemas.GitHubAppPlan,
-): Promise<Schemas.GitHubAppApplied> {
-  return await zeabur.applyGitHubApp({ writes: planned.writes })
-}

@@ -456,7 +456,10 @@ fn route_relations(
 ) {
     let name = name_of(&ingress.metadata);
     let (routed, owned) = match crate::maintenance_of(ingress) {
-        Some((owner, _)) => match ingresses.iter().find(|i| name_of(&i.metadata) == owner) {
+        Some((owner, _)) => match ingresses
+            .iter()
+            .find(|i| i.metadata.uid.as_ref() == Some(&owner.uid))
+        {
             Some(owner) => (owner, true),
             None => return,
         },
@@ -574,16 +577,23 @@ fn owner_relations(all: &[Workload<'_>], graph: &OwnerGraph, out: &mut Vec<Relat
     for key in graph.nodes() {
         nodes.entry(local(key)).or_default().push(key);
     }
+    // An owner that is gone while another object has its name: what names it by uid says nothing
+    // about that object.
+    let is_replaced = |key: &ObjectKey| {
+        let named = nodes.get(&local(key));
+        !graph.is_read(key) && named.into_iter().flatten().any(|key| graph.is_read(key))
+    };
     let mut used: BTreeMap<&ObjectKey, Vec<WorkloadRef>> = BTreeMap::new();
     for relation in out.iter() {
-        for &key in nodes.get(&relation.object).into_iter().flatten() {
+        let named = nodes.get(&relation.object).into_iter().flatten();
+        for &key in named.filter(|key| !is_replaced(key)) {
             used.entry(key).or_default().push(relation.workload.clone());
         }
     }
     let mut found = Vec::new();
     for (&key, workloads) in &used {
         let top = graph.root(key);
-        if top == key || placed.contains(top) || graph.database(top).is_some() {
+        if top == key || placed.contains(top) || is_replaced(top) || graph.database(top).is_some() {
             continue;
         }
         found.extend(

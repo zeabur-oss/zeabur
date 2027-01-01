@@ -93,7 +93,7 @@ pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
         .map(endpoint);
     let mut maintained: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (owner, hosts) in snapshot.ingresses.iter().filter_map(crate::maintenance_of) {
-        maintained.entry(owner).or_default().extend(hosts);
+        maintained.entry(&owner.uid).or_default().extend(hosts);
     }
     let routes = snapshot
         .ingresses
@@ -101,7 +101,8 @@ pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
         .filter(|o| crate::maintenance_of(o).is_none())
         .filter(|o| owned(attribution.of::<Ingress>(name_of(&o.metadata))))
         .map(|o| {
-            let hosts = maintained.remove(name_of(&o.metadata));
+            let uid = o.metadata.uid.as_deref();
+            let hosts = uid.and_then(|uid| maintained.remove(uid));
             route(o, hosts.unwrap_or_default())
         });
     let owners = crate::owners(snapshot, &graph, &services);

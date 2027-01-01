@@ -5,7 +5,6 @@
 //! |---|---|
 //! | `GET /api/v1/cluster/s3-destinations` | the destinations, without their keys, and what the person may do with them |
 //! | `POST /api/v1/cluster/s3-destinations/plan` | what saving or removing a destination writes; writes nothing |
-//! | `POST /api/v1/cluster/s3-destinations/apply` | writes those writes, as the plan returned them |
 //!
 //! A destination is two objects named after it in the namespace [`NAMESPACE`], both labelled
 //! [`LABEL`]: a ConfigMap with the endpoint, the bucket, the region, the folder and the CA
@@ -32,7 +31,6 @@
 
 use std::collections::BTreeMap;
 
-use axum::extract::State;
 use json_patch::PatchOperation;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -50,7 +48,7 @@ use zeabur_plan::{Change, PlanRequest, Write};
 
 use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem, to_json};
 use crate::extract::Json;
-use crate::handlers::{AppState, Person};
+use crate::handlers::Person;
 use crate::writes::ClusterWrite;
 
 /// The namespace the destinations are kept in.
@@ -173,22 +171,6 @@ pub enum CopyKept {
     Denied,
     /// Its annotation [`KEYS`] is missing, so the keys that hold the copy are not known.
     UnknownKeys,
-}
-
-/// A plan to carry out.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct S3DestinationsApply {
-    /// The request the plan was made from.
-    pub request: S3DestinationsPlanRequest,
-    /// The writes the plan returned.
-    pub writes: Vec<ClusterWrite>,
-}
-
-/// What an apply wrote.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct S3DestinationsApplied {
-    /// The objects written, `Kind/name`.
-    pub written: Vec<String>,
 }
 
 fn namespaces() -> ResourceRef {
@@ -853,43 +835,6 @@ pub(crate) async fn plan(
         kept_copies: kept,
         copies_unknown,
     }))
-}
-
-/// Why `write` is not one a destinations plan makes, if it is not: a Namespace other than
-/// [`NAMESPACE`], an object outside it other than the patch of a copy of the keys, or a kind a
-/// destination is not made of.
-fn out_of_scope(write: &ClusterWrite) -> Option<&'static str> {
-    let target = &write.target;
-    let fits = if target.resource.is("", "namespaces") {
-        target.name == NAMESPACE && matches!(write.write, Write::Create { .. })
-    } else if target.namespace == NAMESPACE {
-        (target.resource.is("", "configmaps") || target.resource.is("", "secrets"))
-            && matches!(
-                write.write,
-                Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. }
-            )
-    } else {
-        target.resource.is("", "secrets") && matches!(write.write, Write::Patch { .. })
-    };
-    (!fits).then_some("a destinations plan does not make that write")
-}
-
-/// Carries out a destinations plan: checks each write is one a destination is made of, then writes.
-#[utoipa::path(post, path = "/api/v1/cluster/s3-destinations/apply", tag = "cluster",
-    operation_id = "applyS3Destinations", request_body = S3DestinationsApply,
-    responses((status = 200, body = S3DestinationsApplied),
-              Problems<400>,
-              Problems<403>,
-              Problems<409>,
-              Problems<422>))]
-pub(crate) async fn apply(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Json(apply): Json<S3DestinationsApply>,
-) -> Result<Json<S3DestinationsApplied>, ApiError> {
-    crate::writes::in_scope(&apply.writes, out_of_scope)?;
-    let written = crate::writes::apply(&state, &cluster, apply.writes).await?;
-    Ok(Json(S3DestinationsApplied { written }))
 }
 
 #[cfg(test)]

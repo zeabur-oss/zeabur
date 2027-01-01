@@ -23,13 +23,14 @@ use zeabur_plan::{FieldManager, Write};
 
 use crate::cluster::components::{component_settings, helm_value};
 use crate::cluster::github_app::NAMESPACE;
+use crate::cluster::require_admin;
 use crate::error::{ApiError, get_read, list_read, read_problem};
 use crate::handlers::AppState;
 use crate::writes::ClusterWrite;
 
 /// The component that installs Zeabur Builder, and its chart release.
 const BUILDER: &str = "zeabur-builder";
-const RELEASE: &str = "builder";
+pub(in crate::cluster) const RELEASE: &str = "builder";
 
 /// Who installed Zeabur Builder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,20 +195,27 @@ pub(super) async fn settings_write(
     .await
 }
 
-/// Whether `write` is one that [`settings_write`] makes.
-pub(super) fn is_settings(write: &ClusterWrite) -> bool {
-    let target = &write.target;
-    target.resource.is("helm.cattle.io", "helmchartconfigs")
-        && target.namespace == CHART_NAMESPACE
-        && target.name == RELEASE
-        && matches!(
-            write.write,
-            Write::Create {
-                field_manager: Some(FieldManager::Settings),
-                ..
-            } | Write::Apply {
-                field_manager: FieldManager::Settings,
-                ..
-            }
-        )
+/// Whether `write` is one that [`settings_write`] makes of the settings.
+pub(in crate::cluster) const fn is_settings(write: &ClusterWrite) -> bool {
+    matches!(
+        write.write,
+        Write::Create {
+            field_manager: Some(FieldManager::Settings),
+            ..
+        } | Write::Apply {
+            field_manager: FieldManager::Settings,
+            ..
+        }
+    )
+}
+
+/// Refuses `writes` that change the settings of a chart, for anyone but an administrator.
+pub(in crate::cluster) async fn check_settings(
+    cluster: &dyn Cluster,
+    writes: &[ClusterWrite],
+) -> Result<(), ApiError> {
+    if !(writes.iter()).any(|w| w.target.resource.is("helm.cattle.io", "helmchartconfigs")) {
+        return Ok(());
+    }
+    require_admin(cluster, "a node for builds", "it changes Zeabur Builder.").await
 }

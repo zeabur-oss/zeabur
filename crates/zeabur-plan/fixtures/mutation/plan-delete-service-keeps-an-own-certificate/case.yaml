@@ -1,0 +1,9 @@
+description: "A person can make the certificate Secret of a route themselves and give it the name `<route>-tls`. Deleting the service with what Zeabur made keeps that Secret, because cert-manager did not fill it, and offers it."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: web
+        owned: true

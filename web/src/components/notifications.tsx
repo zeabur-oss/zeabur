@@ -9,7 +9,7 @@ import WarningIcon from "~icons/ph/warning"
 
 import { shownData, isStatus, type Schemas } from "@/api/client"
 import {
-  applyNotifications,
+  applySetting,
   notificationsQuery,
   notificationsPlanQuery,
   queryClient,
@@ -132,8 +132,8 @@ function useChange(project?: string) {
   const refresh = () => void refreshQuery(notificationsQuery(project))
   return useMutation({
     mutationFn: async (request: Request) => {
-      const { writes } = await queryClient.query(notificationsPlanQuery(project, request))
-      return await applyNotifications(project, { request, writes })
+      const plan = await queryClient.query(notificationsPlanQuery(project, request))
+      return await applySetting({ type: "notifications", project, request }, plan)
     },
     onSuccess: (_, request) => {
       if (request.op === "add") toast.success(t("notify.added", request.name))
@@ -640,7 +640,7 @@ function PlanDialog({
   const plan = useQuery(notificationsPlanQuery(project, request))
   const apply = useMutation({
     mutationFn: (planned: Schemas.NotificationsPlan) =>
-      applyNotifications(project, { request, writes: planned.writes }),
+      applySetting({ type: "notifications", project, request }, planned),
     onSuccess: () => {
       refresh()
       onClose()

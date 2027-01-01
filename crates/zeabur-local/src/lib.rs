@@ -363,7 +363,7 @@ mod tests {
         let cookie = session_cookie(&answer);
         // The server asks for the body once the handler reads it, and the body never comes.
         let request = format!(
-            "POST /api/v1/cluster/store-fences/zeabur-log-store/apply HTTP/1.1\r\n\
+            "POST /api/v1/cluster/settings/apply HTTP/1.1\r\n\
              Host: {authority}\r\nOrigin: http://{authority}\r\nCookie: {cookie}\r\n\
              Zeabur-Request: 1\r\n\
              Content-Type: application/json\r\nContent-Length: 2\r\n\

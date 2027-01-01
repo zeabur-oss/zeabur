@@ -2,7 +2,7 @@
 //!
 //! When the ingress controller has no ready replica, every public domain it serves stops
 //! answering; when a node stops reporting, every pod on it is lost. Shown service by service,
-//! that is many unrelated problems, each of which reads as the service's own. [`problems`] tells
+//! that is many unrelated problems, each of which reads as the service's own. [`Causes`] tells
 //! the cause once, with its fault ([`Fault`](zeabur_model::Fault): a component, fixed by its owner, or the cluster,
 //! fixed by an administrator) and the services and domains it reaches.
 //!
@@ -281,64 +281,100 @@ pub fn node_states(nodes: &[Node]) -> Vec<NodeState> {
         .collect()
 }
 
-/// One project, as the person read it.
-#[derive(Debug, Clone, Copy)]
-pub struct Reach<'a> {
-    /// The project, its services' diagnoses filled in.
-    pub project: &'a Project,
-    /// The namespace as read: its Ingresses and pods.
-    pub snapshot: &'a Snapshot,
-    /// What keeps the addresses of a service from working ([`crate::trace_diagnoses`]), by the
-    /// service's id.
-    pub addresses: &'a BTreeMap<String, Vec<Diagnosis>>,
+/// Components of one kind that are down, and what they reach.
+#[derive(Debug)]
+struct Down<'a> {
+    kind: ComponentKind,
+    workloads: Vec<&'a Component>,
+    services: BTreeSet<AffectedService>,
+    domains: BTreeSet<String>,
 }
 
-/// A cause in the cluster, with the diagnoses it explains.
-struct Cause {
-    problem: ListedProblem,
-    explained: Explained,
+/// Nodes that are all silent or all not ready, and the services that have a pod on one of them.
+#[derive(Debug)]
+struct Lost<'a> {
+    nodes: Vec<&'a NodeState>,
+    services: BTreeSet<AffectedService>,
 }
 
 /// Diagnoses a node explains: the service's id and the place in its diagnoses.
-type Explained = BTreeSet<(String, usize)>;
+#[derive(Debug, Default)]
+pub struct Explained(BTreeSet<(String, usize)>);
 
-/// What is wrong with `components`, `nodes` and the services of `projects`, each cause once, in
-/// no order: see [`rank`].
+/// The components and nodes that are down, each cause once, and the services and domains it
+/// reaches.
 ///
-/// `classes` are the `IngressClasses`, to tell which controller an Ingress belongs to. A component
-/// or node that serves gives none.
-#[must_use]
-pub fn problems(
-    components: &[Component],
-    nodes: &[NodeState],
-    classes: &[IngressClassFact],
-    projects: &[Reach<'_>],
-) -> Vec<ListedProblem> {
-    // cert-manager's controller and webhook are one component, and so are two ingress controllers.
-    let mut down: BTreeMap<ComponentKind, Vec<&Component>> = BTreeMap::new();
-    for component in components.iter().filter(|c| c.down()) {
-        down.entry(component.kind).or_default().push(component);
+/// It takes one project at a time and keeps nothing of it but those names, so a caller can drop
+/// each project before it reads the next.
+#[derive(Debug)]
+pub struct Causes<'a> {
+    classes: &'a [IngressClassFact],
+    components: Vec<Down<'a>>,
+    nodes: Vec<Lost<'a>>,
+}
+
+impl<'a> Causes<'a> {
+    /// Those of `components` and `nodes`, before any project.
+    ///
+    /// `classes` are the `IngressClasses`, to tell which controller an Ingress belongs to. A
+    /// component or node that serves gives none.
+    #[must_use]
+    pub fn new(
+        components: &'a [Component],
+        nodes: &'a [NodeState],
+        classes: &'a [IngressClassFact],
+    ) -> Self {
+        // cert-manager's controller and webhook are one component, and so are two ingress
+        // controllers.
+        let mut down: BTreeMap<ComponentKind, Vec<&Component>> = BTreeMap::new();
+        for component in components.iter().filter(|c| c.down()) {
+            down.entry(component.kind).or_default().push(component);
+        }
+        let (silent, not_ready): (Vec<_>, Vec<_>) = nodes
+            .iter()
+            .filter(|n| !n.ready)
+            .partition(|n| n.status == "Unknown");
+        let lost = |nodes: Vec<&'a NodeState>| {
+            (!nodes.is_empty()).then(|| Lost {
+                nodes,
+                services: BTreeSet::new(),
+            })
+        };
+        Self {
+            classes,
+            components: down
+                .into_iter()
+                .map(|(kind, workloads)| Down {
+                    kind,
+                    workloads,
+                    services: BTreeSet::new(),
+                    domains: BTreeSet::new(),
+                })
+                .collect(),
+            nodes: lost(silent).into_iter().chain(lost(not_ready)).collect(),
+        }
     }
-    let mut out: Vec<ListedProblem> = down
-        .into_iter()
-        .filter_map(|(kind, workloads)| component_down(kind, &workloads, classes, projects))
-        .collect();
-    let (silent, not_ready): (Vec<&NodeState>, Vec<&NodeState>) = nodes
-        .iter()
-        .filter(|n| !n.ready)
-        .partition(|n| n.status == "Unknown");
-    let mut explained = Explained::new();
-    for cause in nodes_not_ready(&silent, projects)
-        .into_iter()
-        .chain(nodes_not_ready(&not_ready, projects))
-    {
-        explained.extend(cause.explained);
-        out.push(cause.problem);
+
+    /// Adds what the causes reach in `project`, read from `snapshot`, and says which diagnoses of
+    /// its services they explain.
+    pub fn add(&mut self, project: &Project, snapshot: &Snapshot) -> Explained {
+        for down in &mut self.components {
+            down.add(project, snapshot, self.classes);
+        }
+        let mut explained = Explained::default();
+        for lost in &mut self.nodes {
+            lost.add(project, snapshot, &mut explained);
+        }
+        explained
     }
-    for reach in projects {
-        out.extend(of_services(reach, &explained));
+
+    /// The problem of each cause, in no order: see [`rank`].
+    #[must_use]
+    pub fn finish(self) -> Vec<ListedProblem> {
+        let components = self.components.into_iter().filter_map(Down::problem);
+        let nodes = self.nodes.into_iter().filter_map(Lost::problem);
+        components.chain(nodes).collect()
     }
-    out
 }
 
 /// Sorts `problems` as a person should read them: what stops a service first, what every service
@@ -423,24 +459,30 @@ pub fn has_problems(service: &Service) -> bool {
         && !zeabur_graph::OwnerGraph::is_owned_job(&service.workload)
 }
 
-/// The problems of a project's own services, without the diagnoses in `explained`. What keeps an
-/// address from working is left out when a component causes it: that component's problem has it.
-fn of_services(reach: &Reach<'_>, explained: &Explained) -> Vec<ListedProblem> {
-    let project = reach.project;
+/// The problems of the `services` of `project`, in no order: see [`rank`]. With each service comes
+/// what keeps its addresses from working ([`crate::trace_diagnoses`]).
+///
+/// The diagnoses in `explained` are left out, and so is what a component causes: that component's
+/// problem has it.
+#[must_use]
+pub fn service_problems(
+    project: &str,
+    services: &[(Service, Vec<Diagnosis>)],
+    explained: &Explained,
+) -> Vec<ListedProblem> {
     let mut found: BTreeMap<String, ListedProblem> = BTreeMap::new();
-    for service in &project.services {
+    for (service, addresses) in services {
         if !has_problems(service) {
             continue;
         }
         let own = service.diagnoses.iter().enumerate();
-        let own = own.filter(|(at, _)| !explained.contains(&(service.id.clone(), *at)));
-        let addresses = reach.addresses.get(&service.id).into_iter().flatten();
-        let addresses = addresses.filter(|d| d.caused_by.is_none());
+        let own = own.filter(|(at, _)| !explained.0.contains(&(service.id.clone(), *at)));
+        let addresses = addresses.iter().filter(|d| d.caused_by.is_none());
         for diagnosis in own.map(|(_, d)| d).chain(addresses) {
             let key = cause_key(diagnosis);
             let problem = found.entry(key.clone()).or_insert_with(|| ListedProblem {
-                id: format!("projects/{}/problems/{key}", project.namespace),
-                project: Some(project.namespace.clone()),
+                id: format!("projects/{project}/problems/{key}"),
+                project: Some(project.to_owned()),
                 since: None,
                 diagnosis: diagnosis.clone(),
                 also: Vec::new(),
@@ -581,10 +623,10 @@ fn reaches(component: &Component, ingress: &Ingress, classes: &[IngressClassFact
     }
 }
 
-fn affected(project: &Project, service: &Service) -> AffectedService {
+fn affected(project: &str, service: &Service) -> AffectedService {
     AffectedService {
         id: service.id.clone(),
-        project: project.namespace.clone(),
+        project: project.to_owned(),
         kind: service.workload.kind,
         name: service.workload.name.clone(),
         health: service.status.health,
@@ -614,26 +656,14 @@ fn reaches_service(
     }
 }
 
-/// The one problem of `workloads`, which are all of `kind` and down, with what any of them
-/// reaches; `None` without one. It explains no diagnosis: a route its controller refuses was
-/// refused while the controller ran.
-fn component_down(
-    kind: ComponentKind,
-    workloads: &[&Component],
-    classes: &[IngressClassFact],
-    projects: &[Reach<'_>],
-) -> Option<ListedProblem> {
-    let first = workloads.first()?;
-    let mut services = BTreeSet::new();
-    let mut domains = BTreeSet::new();
-    for reach in projects {
-        let project = reach.project;
+impl Down<'_> {
+    fn add(&mut self, project: &Project, snapshot: &Snapshot, classes: &[IngressClassFact]) {
         let mut routed: BTreeSet<&str> = BTreeSet::new();
-        for ingress in &reach.snapshot.ingresses {
-            if !workloads.iter().any(|c| reaches(c, ingress, classes)) {
+        for ingress in &snapshot.ingresses {
+            if !self.workloads.iter().any(|c| reaches(c, ingress, classes)) {
                 continue;
             }
-            domains.extend(hosts(ingress, kind));
+            self.domains.extend(hosts(ingress, self.kind));
             if let Some(name) = ingress.metadata.name.as_deref() {
                 routed.insert(name);
             }
@@ -644,51 +674,63 @@ fn component_down(
             .map(|c| (c.from.kind, c.from.name.as_str()))
             .collect();
         for service in &project.services {
-            if reaches_service(kind, service, &routed, &callers) {
-                services.insert(affected(project, service));
+            if reaches_service(self.kind, service, &routed, &callers) {
+                self.services.insert(affected(&project.namespace, service));
             }
         }
     }
-    let workload = &first.workload;
-    let sentence = |part: &str| {
-        Message::new(&format!(
-            "diagnosis.componentDown.{part}.{}",
-            kind.sentence()
-        ))
-        .with("workload", &workload.name)
-        .with("namespace", workload.namespace.clone().unwrap_or_default())
-        .with("desired", first.desired.to_string())
-        .with("domains", domains.len().to_string())
-        .with("services", services.len().to_string())
-    };
-    let evidence = workloads
-        .iter()
-        .map(|component| {
-            component
-                .workload
-                .clone()
-                .with_field("status.readyReplicas".to_owned())
-                .with_value(component.ready.to_string())
+
+    /// It explains no diagnosis: a route its controller refuses was refused while the controller
+    /// ran.
+    fn problem(self) -> Option<ListedProblem> {
+        let Self {
+            kind,
+            workloads,
+            services,
+            domains,
+        } = self;
+        let first = workloads.first()?;
+        let workload = &first.workload;
+        let sentence = |part: &str| {
+            Message::new(&format!(
+                "diagnosis.componentDown.{part}.{}",
+                kind.sentence()
+            ))
+            .with("workload", &workload.name)
+            .with("namespace", workload.namespace.clone().unwrap_or_default())
+            .with("desired", first.desired.to_string())
+            .with("domains", domains.len().to_string())
+            .with("services", services.len().to_string())
+        };
+        let evidence = workloads
+            .iter()
+            .map(|component| {
+                component
+                    .workload
+                    .clone()
+                    .with_field("status.readyReplicas".to_owned())
+                    .with_value(component.ready.to_string())
+            })
+            .collect();
+        let diagnosis = of_cluster(
+            DiagnosisKind::ComponentDown,
+            kind.severity(),
+            Some(kind.name().to_owned()),
+            evidence,
+            sentence,
+        );
+        Some(ListedProblem {
+            id: kind.problem(),
+            project: None,
+            diagnosis,
+            also: Vec::new(),
+            names_one: false,
+            services: services.into_iter().collect(),
+            nodes: Vec::new(),
+            domains: domains.into_iter().collect(),
+            since: workloads.iter().filter_map(|c| c.since).min(),
         })
-        .collect();
-    let diagnosis = of_cluster(
-        DiagnosisKind::ComponentDown,
-        kind.severity(),
-        Some(kind.name().to_owned()),
-        evidence,
-        sentence,
-    );
-    Some(ListedProblem {
-        id: kind.problem(),
-        project: None,
-        diagnosis,
-        also: Vec::new(),
-        names_one: false,
-        services: services.into_iter().collect(),
-        nodes: Vec::new(),
-        domains: domains.into_iter().collect(),
-        since: workloads.iter().filter_map(|c| c.since).min(),
-    })
+    }
 }
 
 /// Whether `diagnosis` has a cause that no node gives: a memory limit, a setting or an image. It
@@ -735,22 +777,16 @@ fn node_of(pod: &k8s_openapi::api::core::v1::Pod) -> Option<&str> {
     pod.spec.as_ref()?.node_name.as_deref()
 }
 
-/// The one problem of `nodes`, which are all silent or all not ready, with the services that have
-/// a pod on one of them.
-fn nodes_not_ready(nodes: &[&NodeState], projects: &[Reach<'_>]) -> Option<Cause> {
-    let first = nodes.first()?;
-    let down: BTreeSet<&str> = nodes.iter().map(|n| n.name.as_str()).collect();
-    let mut services = BTreeSet::new();
-    let mut explained = Explained::new();
-    for reach in projects {
-        let on_them: BTreeSet<&str> = reach
-            .snapshot
+impl Lost<'_> {
+    fn add(&mut self, project: &Project, snapshot: &Snapshot, explained: &mut Explained) {
+        let down: BTreeSet<&str> = self.nodes.iter().map(|n| n.name.as_str()).collect();
+        let on_them: BTreeSet<&str> = snapshot
             .pods
             .iter()
             .filter(|pod| node_of(pod).is_some_and(|name| down.contains(name)))
             .filter_map(|pod| pod.metadata.name.as_deref())
             .collect();
-        for service in &reach.project.services {
+        for service in &project.services {
             let there: BTreeSet<&str> = service
                 .pods
                 .iter()
@@ -761,50 +797,53 @@ fn nodes_not_ready(nodes: &[&NodeState], projects: &[Reach<'_>]) -> Option<Cause
                 .diagnoses
                 .iter()
                 .enumerate()
-                .filter(|(_, d)| nodes_explain(d, nodes, &there))
+                .filter(|(_, d)| nodes_explain(d, &self.nodes, &there))
                 .map(|(at, _)| at)
                 .collect();
             if !there.is_empty() || !symptoms.is_empty() {
-                services.insert(affected(reach.project, service));
-                explained.extend(symptoms.into_iter().map(|at| (service.id.clone(), at)));
+                self.services.insert(affected(&project.namespace, service));
+                explained
+                    .0
+                    .extend(symptoms.into_iter().map(|at| (service.id.clone(), at)));
             }
         }
     }
-    let evidence = nodes
-        .iter()
-        .map(|node| {
-            ObjectReference::complete("v1", "Node", None, &node.name)
-                .with_field("status.conditions[type=Ready]".to_owned())
-                .with_value(node.status.clone())
-        })
-        .collect();
-    let affected = nodes
-        .iter()
-        .map(|node| AffectedNode {
-            name: node.name.clone(),
-            percent: None,
-            since: node.since,
-        })
-        .collect();
-    let name = if first.status == "Unknown" {
-        "nodeSilent"
-    } else {
-        "nodeNotReady"
-    };
-    let problem = node_problem(
-        DiagnosisKind::NodeNotReady,
-        name,
-        DiagnosisSeverity::Fail,
-        affected,
-        evidence,
-    )?;
-    Some(Cause {
-        problem: ListedProblem {
-            services: services.into_iter().collect(),
+
+    fn problem(self) -> Option<ListedProblem> {
+        let nodes = self.nodes;
+        let name = if nodes.first()?.status == "Unknown" {
+            "nodeSilent"
+        } else {
+            "nodeNotReady"
+        };
+        let evidence = nodes
+            .iter()
+            .map(|node| {
+                ObjectReference::complete("v1", "Node", None, &node.name)
+                    .with_field("status.conditions[type=Ready]".to_owned())
+                    .with_value(node.status.clone())
+            })
+            .collect();
+        let affected = nodes
+            .iter()
+            .map(|node| AffectedNode {
+                name: node.name.clone(),
+                percent: None,
+                since: node.since,
+            })
+            .collect();
+        let problem = node_problem(
+            DiagnosisKind::NodeNotReady,
+            name,
+            DiagnosisSeverity::Fail,
+            affected,
+            evidence,
+        )?;
+        Some(ListedProblem {
+            services: self.services.into_iter().collect(),
             ..problem
-        },
-        explained,
-    })
+        })
+    }
 }
 
 #[cfg(test)]
@@ -926,22 +965,32 @@ mod tests {
         problem.services.iter().map(|s| s.name.as_str()).collect()
     }
 
+    fn problems(
+        components: &[Component],
+        nodes: &[NodeState],
+        classes: &[IngressClassFact],
+        project: &Project,
+        snapshot: &Snapshot,
+        addresses: &BTreeMap<String, Vec<Diagnosis>>,
+    ) -> Vec<ListedProblem> {
+        let mut causes = Causes::new(components, nodes, classes);
+        let explained = causes.add(project, snapshot);
+        let services: Vec<_> = project
+            .services
+            .iter()
+            .map(|s| (s.clone(), addresses.get(&s.id).cloned().unwrap_or_default()))
+            .collect();
+        let own = service_problems(&project.namespace, &services, &explained);
+        causes.finish().into_iter().chain(own).collect()
+    }
+
     fn ranked(
         components: &[Component],
         nodes: &[NodeState],
         project: &Project,
         snapshot: &Snapshot,
     ) -> Vec<ListedProblem> {
-        let mut found = problems(
-            components,
-            nodes,
-            &[],
-            &[Reach {
-                project,
-                snapshot,
-                addresses: &BTreeMap::new(),
-            }],
-        );
+        let mut found = problems(components, nodes, &[], project, snapshot, &BTreeMap::new());
         rank(&mut found);
         found
     }
@@ -1094,13 +1143,8 @@ mod tests {
                 spec.ingress_class_name = Some("nginx".to_owned());
             }
         }
-        let reach = [Reach {
-            project: &project,
-            snapshot: &other,
-            addresses: &BTreeMap::new(),
-        }];
         for order in [[traefik.clone(), nginx.clone()], [nginx, traefik]] {
-            let found = problems(&order, &[], &classes, &reach);
+            let found = problems(&order, &[], &classes, &project, &other, &BTreeMap::new());
             assert_eq!(found.len(), 1);
             assert_eq!(names(&found[0]), ["web"]);
             assert_eq!(found[0].diagnosis.evidence.len(), 2);
@@ -1307,12 +1351,7 @@ mod tests {
             (id("b"), vec![missing("b.example.test", "b"), by_component]),
         ]);
         let (project, snapshot) = (failing(vec![vec![], vec![]]), shop());
-        let reach = Reach {
-            project: &project,
-            snapshot: &snapshot,
-            addresses: &addresses,
-        };
-        let found = problems(&[], &[], &[], &[reach]);
+        let found = problems(&[], &[], &[], &project, &snapshot, &addresses);
         let told: Vec<(&str, Vec<&str>, bool)> = found
             .iter()
             .map(|p| {
@@ -1351,11 +1390,9 @@ mod tests {
             &[down(ComponentKind::IngressController)],
             &[],
             &classes,
-            &[Reach {
-                project: &project,
-                snapshot: &snapshot,
-                addresses: &BTreeMap::new(),
-            }],
+            &project,
+            &snapshot,
+            &BTreeMap::new(),
         );
         assert_eq!(found[0].domains, Vec::<String>::new());
         assert_eq!(found[0].services, []);
