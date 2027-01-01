@@ -4,7 +4,7 @@ import FolderIcon from "~icons/ph/folder-simple"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 
 import { isStatus, toProblem, isUnread } from "@/api/client"
-import { projectsQuery } from "@/api/queries"
+import { projectsQuery } from "@/api/queries/projects"
 import { EmptyPage } from "@/components/empty-page"
 import { NewProjectButton } from "@/components/new-project"
 import { OtherServices } from "@/components/other-services"

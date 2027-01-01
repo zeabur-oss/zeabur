@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 
 import { ApiError } from "@/api/client"
-import { gitRepositoryQuery } from "@/api/queries"
+import { gitRepositoryQuery } from "@/api/queries/create"
 import { namesLogin, urlProblem } from "@/model/git-service"
 
 const SETTLE_MS = 300

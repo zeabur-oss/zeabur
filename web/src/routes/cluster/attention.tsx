@@ -6,7 +6,9 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
-import { capabilitiesQuery, clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { capabilitiesQuery, upgradesQuery } from "@/api/queries/cluster"
+import { clusterProblemsQuery } from "@/api/queries/problems"
+import { nodesQuery } from "@/api/queries/nodes"
 import {
   eolItem,
   skewItem,

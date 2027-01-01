@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import { nodesQuery } from "@/api/queries"
+import { nodesQuery } from "@/api/queries/nodes"
 import { AmountInput } from "@/components/amount-input"
 import { PlaceField } from "@/components/disks/place-field"
 import { FormField } from "@/components/form-field"

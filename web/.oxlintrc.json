@@ -46,7 +46,7 @@
           {
             "name": "@tanstack/react-query",
             "importNames": ["useQueryClient"],
-            "message": "A query key is built only in web/src/api. Use the query options and helpers of web/src/api/queries.ts (`refresh`, `refreshProject`, `cached`)."
+            "message": "A query key is built only in web/src/api. Use the query options and helpers of web/src/api (the queries in queries/, `refresh` and `refreshProject` in query-client.ts)."
           },
           {
             "name": "@/i18n/en",

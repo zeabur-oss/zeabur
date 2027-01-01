@@ -1,5 +1,6 @@
 import { createRoute, lazyRouteComponent, redirect } from "@tanstack/react-router"
-import { clusterQuery, traceQuery } from "@/api/queries"
+import { clusterQuery } from "@/api/queries/cluster"
+import { traceQuery } from "@/api/queries/networking"
 import { serviceServersQuery } from "@/api/service-servers"
 import { workloadRef } from "@/lib/objects"
 import { objectsLink } from "@/lib/place"

@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router"
 
 import { isStatus, type Schemas } from "@/api/client"
 import { membersQuery } from "@/api/members"
-import { clusterBackupsQuery } from "@/api/queries"
+import { clusterBackupsQuery } from "@/api/queries/backups"
 import { useT, type Translate } from "@/i18n"
 import { verdictWords } from "@/model/backup-verdict"
 import { accessToFix } from "@/model/home-access"

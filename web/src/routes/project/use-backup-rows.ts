@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { unreadWhy, isUnread, type Schemas, shownData } from "@/api/client"
-import { databaseBackupsQuery, projectVolumeRestoresQuery } from "@/api/queries"
+import { databaseBackupsQuery } from "@/api/queries/databases"
+import { projectVolumeRestoresQuery } from "@/api/queries/backups"
 import { useBackups } from "@/components/backups"
 import { mergeErrors } from "@/lib/status"
 import { backupRows, mayHaveStored, withStored } from "@/model/project-backups"

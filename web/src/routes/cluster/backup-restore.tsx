@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { backupHoldsQuery } from "@/api/queries"
+import { backupHoldsQuery } from "@/api/queries/backups"
 import { rules } from "@/api/rules"
 import { FormField, NameField } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"

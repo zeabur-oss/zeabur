@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
 
 import { reading } from "@/api/client"
-import { queryClient } from "@/api/queries"
+import { queryClient } from "@/api/query-client"
 
 /** A query on the page that failed after it once worked, so its data is old. */
 const isStale = (query: ReturnType<typeof queries.getAll>[number]): boolean => {

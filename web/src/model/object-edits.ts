@@ -1,6 +1,6 @@
 // The objects a person edits as YAML before one review of them all.
 import type { Schemas } from "@/api/client"
-import type { ObjectAddress } from "@/api/queries"
+import type { ObjectAddress } from "@/api/queries/objects"
 import { sameRef, type Ref } from "@/lib/objects"
 import { documentsOf, lineOf } from "@/model/create"
 import { isYamlWarning, type YamlProblem } from "@/model/yaml-check"

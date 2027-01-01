@@ -11,7 +11,7 @@ import StackIcon from "~icons/ph/stack"
 import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
-import { taskRunsQuery } from "@/api/queries"
+import { taskRunsQuery } from "@/api/queries/deployments"
 import { ActButton, ActItem, allowed, type Act } from "@/components/act"
 import { diagnosisCopy } from "@/components/diagnoses"
 import { RefreshItem } from "@/components/freshness"

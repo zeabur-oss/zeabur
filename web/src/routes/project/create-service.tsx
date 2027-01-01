@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { shownData, unreadWhy } from "@/api/client"
-import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
+import { deployedTemplatesQuery, templatesQuery } from "@/api/queries/create"
 import { EntryTile, useChoose } from "@/components/add/entry-tile"
 import {
   addEntries,

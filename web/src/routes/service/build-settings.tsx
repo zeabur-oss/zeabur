@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Fragment, useState } from "react"
 
-import { creatableQuery } from "@/api/queries"
+import { creatableQuery } from "@/api/queries/objects"
 import { FormField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"

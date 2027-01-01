@@ -3,7 +3,7 @@ import { queryOptions, skipToken } from "@tanstack/react-query"
 
 import { type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { queryClient, reviewOnce } from "@/api/queries"
+import { queryClient, reviewOnce } from "@/api/query-client"
 
 export const accountQuery = queryOptions({
   queryKey: ["account"],

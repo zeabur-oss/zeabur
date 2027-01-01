@@ -1,15 +1,11 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
 import { membersQuery } from "@/api/members"
-import {
-  clusterBackupsQuery,
-  clusterProblemsQuery,
-  clusterQuery,
-  nodesQuery,
-  projectsQuery,
-  projectsUsageQuery,
-  queryClient,
-  upgradesQuery,
-} from "@/api/queries"
+import { clusterBackupsQuery } from "@/api/queries/backups"
+import { clusterProblemsQuery } from "@/api/queries/problems"
+import { clusterQuery, upgradesQuery } from "@/api/queries/cluster"
+import { nodesQuery } from "@/api/queries/nodes"
+import { projectsQuery, projectsUsageQuery } from "@/api/queries/projects"
+import { queryClient } from "@/api/query-client"
 import { ensure, load } from "@/routes/load"
 import { rootRoute } from "@/routes/root"
 

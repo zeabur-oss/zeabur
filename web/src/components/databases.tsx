@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { databasesQuery } from "@/api/queries"
+import { databasesQuery } from "@/api/queries/databases"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"

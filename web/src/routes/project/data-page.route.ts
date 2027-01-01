@@ -1,6 +1,8 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
 
-import { backupsQuery, databaseBackupsQuery, storageQuery } from "@/api/queries"
+import { backupsQuery } from "@/api/queries/backups"
+import { databaseBackupsQuery } from "@/api/queries/databases"
+import { storageQuery } from "@/api/queries/storage"
 import { ensure, load, loadProject } from "@/routes/load"
 import { rootRoute } from "@/routes/root"
 import { dataSearch } from "@/routes/search"

@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { namespaceQuery } from "@/api/queries"
+import { namespaceQuery } from "@/api/queries/projects"
 
 export function useProjectSummary(name: string): Schemas.ProjectNamespace | undefined {
   return useQuery(namespaceQuery(name)).data

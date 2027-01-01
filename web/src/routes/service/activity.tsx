@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { isUnread, shownData, type Schemas } from "@/api/client"
-import { releasesQuery, taskRunsQuery } from "@/api/queries"
+import { releasesQuery, taskRunsQuery } from "@/api/queries/deployments"
 import { Activity, useStops, type Happened } from "@/components/activity"
 import { buildReadHint } from "@/components/refused"
 import { More } from "@/components/bits"

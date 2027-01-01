@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import { isStatus, isUnread, type Schemas } from "@/api/client"
-import { componentUsersQuery } from "@/api/queries"
+import { componentUsersQuery } from "@/api/queries/components"
 import { Entry, FoldedRows, Sheet } from "@/components/section"
 import { useT, type Translate } from "@/i18n"
 import { claimObjectLink, databaseLink, objectStorageLink, serviceLink } from "@/lib/place"

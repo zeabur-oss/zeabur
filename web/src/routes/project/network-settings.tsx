@@ -3,7 +3,7 @@ import { useState } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { projectsQuery } from "@/api/queries"
+import { projectsQuery } from "@/api/queries/projects"
 import { useGates } from "@/components/gate"
 import { useDeploy } from "@/components/plan/deploy"
 import { bounded } from "@/components/plan/groups"

@@ -3,7 +3,7 @@ import { queryOptions } from "@tanstack/react-query"
 
 import { isStatus, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { CLUSTER_POLL, refresh, reviewOnce } from "@/api/queries"
+import { CLUSTER_POLL, refresh, reviewOnce } from "@/api/query-client"
 
 export type ClusterToolsPlan = Schemas.ClusterToolsPlan
 

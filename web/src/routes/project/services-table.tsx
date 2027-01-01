@@ -4,7 +4,7 @@ import { getRouteApi, Link, useNavigate, type LinkProps } from "@tanstack/react-
 import { useState, type ReactNode } from "react"
 import DatabaseIcon from "~icons/ph/database"
 
-import { usageQuery } from "@/api/queries"
+import { usageQuery } from "@/api/queries/usage"
 import { Segmented } from "@/components/bits"
 import { DatabaseState } from "@/components/databases"
 import { NothingFound } from "@/components/empty-page"

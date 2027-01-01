@@ -6,7 +6,11 @@ import { useNavigate } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 
 import { isStatus, toProblem, type Schemas, isUnread } from "@/api/client"
-import { backupProjectsQuery, clusterBackupsQuery, deletedBackupProjectsQuery } from "@/api/queries"
+import {
+  backupProjectsQuery,
+  clusterBackupsQuery,
+  deletedBackupProjectsQuery,
+} from "@/api/queries/backups"
 import { useOpenComponent } from "@/components/component-installs"
 import { gateOf, type Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"

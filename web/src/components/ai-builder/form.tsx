@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
 import { refreshAiBuilder, type AiPlan, type AiRequest } from "@/api/ai-builder"
-import { applySetting } from "@/api/queries"
+import { applySetting } from "@/api/queries/settings"
 import * as zeabur from "@/api/zeabur"
 import { ProjectsField } from "@/components/ai-builder/projects-field"
 import { PlanLines } from "@/components/ai-builder/review"

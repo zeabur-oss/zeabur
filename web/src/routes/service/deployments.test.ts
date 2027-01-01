@@ -11,7 +11,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import type { Schemas } from "@/api/client"
-import { buildsQuery, releasesQuery, serviceTimelineQuery } from "@/api/queries"
+import { buildsQuery, releasesQuery, serviceTimelineQuery } from "@/api/queries/deployments"
 import { releasesOf } from "@/model/changes"
 import { projectBuilds, service } from "@/test/fixtures"
 import { DeploymentsTab } from "@/routes/service/deployments"

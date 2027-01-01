@@ -10,7 +10,10 @@ import {
   deleteClusterTools,
   refreshClusterTools,
 } from "@/api/cluster-tools"
-import { databasesQuery, debugQuery, projectQuery, refresh, toolsQuery } from "@/api/queries"
+import { databasesQuery } from "@/api/queries/databases"
+import { debugQuery, toolsQuery } from "@/api/queries/pods"
+import { projectQuery } from "@/api/queries/projects"
+import { refresh } from "@/api/query-client"
 import { ClusterToolsDialog } from "@/components/cluster-tools"
 import { ConnectRow, RowText } from "@/components/dock/row"
 import { Session } from "@/components/dock/session"

@@ -5,7 +5,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
-import { logsQuery } from "@/api/queries"
+import { logsQuery } from "@/api/queries/logs"
 import { EmptyLine } from "@/components/empty-page"
 import { OverviewPart } from "@/components/overview-card"
 import { LoadingRows } from "@/components/page"

@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 
 import type { Problem, Schemas } from "@/api/client"
-import { changedRecently } from "@/api/queries"
+import { changedRecently } from "@/api/query-client"
 import { carryOut } from "@/components/plan/outcome"
 import { stopped } from "@/components/plan/shell"
 import { echoT, fetching, plannedObject } from "@/test/fixtures"

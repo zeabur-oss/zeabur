@@ -1,6 +1,6 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
 import { accountQuery } from "@/api/members"
-import { whoamiQuery } from "@/api/queries"
+import { whoamiQuery } from "@/api/queries/session"
 import { ensure, load } from "@/routes/load"
 import { rootRoute } from "@/routes/root"
 

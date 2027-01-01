@@ -15,7 +15,7 @@ import TerminalWindowIcon from "~icons/ph/terminal-window"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { databaseBackupsQuery } from "@/api/queries"
+import { databaseBackupsQuery } from "@/api/queries/databases"
 import { ActButton, allowed, type Act } from "@/components/act"
 import { EngineVersion } from "@/components/databases"
 import { useGate, type Gate } from "@/components/gate"
@@ -30,18 +30,16 @@ import { useNameEdit, type NameEdit } from "@/components/rename"
 import { BarState } from "@/components/status"
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
+import { backsUp, backupsOn } from "@/model/database-backups"
 import {
-  backsUp,
-  backupsOn,
   databaseRef,
   deleteDatabase,
   databaseEventObjects,
   dbWord,
-  exportTool,
-  exportUrl,
   restartDatabase,
   type Database,
 } from "@/model/databases"
+import { exportTool, exportUrl } from "@/model/database-access"
 import { useEventsAbout } from "@/components/events"
 import { DatabaseBackups } from "@/routes/database/backups"
 import { useBackUpNow } from "@/components/database-backup/now"

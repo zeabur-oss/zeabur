@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { backupsQuery } from "@/api/queries"
+import { backupsQuery } from "@/api/queries/backups"
 import { Ago } from "@/components/bits"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"

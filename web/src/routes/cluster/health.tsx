@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { shownData, isStatus, isUnreachable, toProblem, type Schemas, isUnread } from "@/api/client"
-import { clusterHealthQuery } from "@/api/queries"
+import { clusterHealthQuery } from "@/api/queries/cluster"
 import { Ago } from "@/components/bits"
 import { Sheet } from "@/components/section"
 import { Problem } from "@/components/problem"

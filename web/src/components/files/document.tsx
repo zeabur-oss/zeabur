@@ -7,7 +7,7 @@ import DownloadIcon from "~icons/ph/download-simple"
 import TrashIcon from "~icons/ph/trash"
 
 import { toProblem, type Problem as ProblemBody } from "@/api/client"
-import { queryClient } from "@/api/queries"
+import { queryClient } from "@/api/query-client"
 import { Contents } from "@/components/files/contents"
 import { fromEditor, isDos, toEditor } from "@/components/files/entries"
 import type { DocumentProps } from "@/components/files/source"

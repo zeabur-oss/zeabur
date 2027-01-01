@@ -9,7 +9,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import PlusIcon from "~icons/ph/plus"
 
 import { isUnread, shownData, type Schemas } from "@/api/client"
-import { creatableQuery } from "@/api/queries"
+import { creatableQuery } from "@/api/queries/objects"
 import { Hint } from "@/components/bits"
 import { usePlanner } from "@/components/plan/planner"
 import { StatusDot } from "@/components/status"

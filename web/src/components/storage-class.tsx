@@ -2,7 +2,7 @@ import type { ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { storageQuery } from "@/api/queries"
+import { storageQuery } from "@/api/queries/storage"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
 import { missingRights, Refused, UnreadList } from "@/components/refused"

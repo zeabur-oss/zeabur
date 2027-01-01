@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { type Schemas } from "@/api/client"
-import { volumesQuery } from "@/api/queries"
+import { volumesQuery } from "@/api/queries/storage"
 import { useAsOf } from "@/components/freshness"
 import type { Figure } from "@/components/numbers/numbers"
 import { useKept } from "@/components/numbers/use-kept"

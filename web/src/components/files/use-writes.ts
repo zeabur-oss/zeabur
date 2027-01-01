@@ -3,7 +3,7 @@ import { toast } from "sonner"
 
 import { ApiError, toProblem, type Problem } from "@/api/client"
 import type { Listed } from "@/api/file-pages"
-import { queryClient } from "@/api/queries"
+import { queryClient } from "@/api/query-client"
 import { freeName, goingTo, placed, type Answer, type Names } from "@/components/files/entries"
 import type { FileSource } from "@/components/files/source"
 import { useSize, type Upload } from "@/components/files/uploads"

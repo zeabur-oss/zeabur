@@ -4,13 +4,13 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { useEffect, useId, useState, type ReactNode } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
+import { applySetting } from "@/api/queries/settings"
 import {
-  applySetting,
   nodeDrainQuery,
   nodeMaintenancePlanQuery,
   nodesQuery,
   refreshNodes,
-} from "@/api/queries"
+} from "@/api/queries/nodes"
 import { Command } from "@/components/bits"
 import { useClusterTools } from "@/components/open-terminal"
 import { LoadingRows } from "@/components/page"

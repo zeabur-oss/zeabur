@@ -11,7 +11,7 @@ import PlugsConnectedIcon from "~icons/ph/plugs-connected"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
 import { isUnread } from "@/api/client"
-import { objectStorageQuery } from "@/api/queries"
+import { objectStorageQuery } from "@/api/queries/databases"
 import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"

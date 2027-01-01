@@ -3,7 +3,7 @@
 import { queryOptions } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { POLL, queryClient, reviewOnce } from "@/api/queries"
+import { POLL, queryClient, reviewOnce } from "@/api/query-client"
 import * as zeabur from "@/api/zeabur"
 
 /** Read again while a removal is under way. */
