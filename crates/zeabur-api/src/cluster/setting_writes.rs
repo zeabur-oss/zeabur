@@ -272,7 +272,12 @@ async fn table(
                 row(config_maps(), own(), one(name), changes),
                 row(secrets(), own(), one(name), changes),
                 // The copies of the keys that other settings and projects use.
-                row(secrets(), Is::Any, Is::Any, patches),
+                row(
+                    secrets(),
+                    Is::Like(|namespace| namespace != s3_destinations::NAMESPACE),
+                    Is::Any,
+                    patches,
+                ),
             ]
         }
         ClusterSetting::StoreFence { name } => vec![exactly::<NetworkPolicy>(
