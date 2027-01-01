@@ -29,15 +29,6 @@ const flag = z.catch(
 
 const instant = z.iso.datetime()
 
-/** Events had a tab, and before that a view of Deployments. Their old addresses open them on Logs. */
-const placeOf = <Tab extends string>(
-  tab: Tab | "events" | undefined,
-  mode?: string,
-): { tab?: Tab | "logs"; source?: "events" } =>
-  tab === "events" || (tab === "deployments" && mode === "events")
-    ? { tab: "logs", source: "events" }
-    : { tab }
-
 /** What Files shows of a replica. */
 interface FilesSearch {
   /** The container whose files or logs show; the replica's first when absent. */
@@ -75,9 +66,8 @@ const openFile = ({ container, path, file }: FilesSearch): FilesSearch =>
 function ofTab(
   tab: ServiceTab,
   { previous, container, path, file, domain, route, ...list }: ServiceSearch,
-  source?: "events",
 ): ServiceSearch | undefined {
-  if (tab === "logs") return { ...list, source: source ?? list.source, previous, container }
+  if (tab === "logs") return { ...list, previous, container }
   if (tab === "files") return openFile({ container, path, file })
   return tab === "networking" ? openDomain({ domain, route }) : undefined
 }
@@ -87,8 +77,8 @@ const openDomain = ({ domain, route }: Pick<ServiceSearch, "domain" | "route">) 
 
 export const serviceSearch = z.pipe(
   z.object({
-    tab: choice([...serviceTabs, "events"]),
-    mode: choice(["findings", "yaml", "events"]),
+    tab: choice(serviceTabs),
+    mode: choice(["findings", "yaml"]),
     pod: text,
     previous: flag,
     range: choice(ranges),
@@ -117,17 +107,14 @@ export const serviceSearch = z.pipe(
       undefined,
     ),
   }),
-  z.transform(({ tab: asked, mode, pod, range, split, ...given }): ServiceSearch => {
-    const { tab, source } = placeOf(asked, mode)
-    return {
-      ...(tab ? ofTab(tab, given, source) : undefined),
-      tab: tab === "overview" ? undefined : tab,
-      mode: modeIn(tab, mode),
-      pod,
-      range,
-      split,
-    }
-  }),
+  z.transform(({ tab, mode, pod, range, split, ...given }): ServiceSearch => ({
+    ...(tab ? ofTab(tab, given) : undefined),
+    tab: tab === "overview" ? undefined : tab,
+    mode: modeIn(tab, mode),
+    pod,
+    range,
+    split,
+  })),
 )
 
 /** The search of a project's data page: Disks when `tab` is absent. */
@@ -151,14 +138,13 @@ interface StoreSearch<Tab> {
 }
 
 function storeFields<Tab extends string>(
-  asked: Tab | "events" | undefined,
+  tab: Tab | undefined,
   given: Omit<StoreSearch<Tab>, "tab">,
-): StoreSearch<Tab | "logs"> {
-  const { tab, source } = placeOf(asked)
+): StoreSearch<Tab> {
   const logs = tab === "logs"
   return {
     tab: tab === "overview" ? undefined : tab,
-    source: logs ? (source ?? given.source) : undefined,
+    source: logs ? given.source : undefined,
     pod: keepsPod(tab) ? given.pod : undefined,
     previous: logs ? given.previous : undefined,
   }
@@ -172,7 +158,7 @@ const storeGiven = {
 
 export const databaseSearch = z.pipe(
   z.object({
-    tab: choice([...databaseTabs, "events"]),
+    tab: choice(databaseTabs),
     ...storeGiven,
     container: text,
     path: text,
@@ -198,7 +184,7 @@ interface ObjectStorageSearch extends StoreSearch<ObjectStorageTab> {
 
 export const objectStorageSearch = z.pipe(
   z.object({
-    tab: choice([...objectStorageTabs, "events"]),
+    tab: choice(objectStorageTabs),
     ...storeGiven,
     bucket: text,
     prefix: text,

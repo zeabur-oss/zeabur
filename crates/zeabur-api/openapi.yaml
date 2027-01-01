@@ -10491,15 +10491,6 @@ components:
       - succeeded
       - failed
       - unknown
-    BuilderUpdate:
-      type: object
-      description: The update Zeabur Builder needs before an installation can be granted.
-      required:
-      - needed
-      properties:
-        needed:
-          type: string
-          description: The oldest version that reads the grants.
     BuiltServiceChange:
       type: object
       description: A [`crate::Change::CreateBuiltService`].
@@ -18625,13 +18616,6 @@ components:
           oneOf:
           - $ref: "#/components/schemas/GitHubAppView"
             description: The App; absent when there is none, or when the person may not read its Secret.
-          - type: "null"
-        builderUpdate:
-          oneOf:
-          - $ref: "#/components/schemas/BuilderUpdate"
-            description: >-
-              Set when the Zeabur Builder in the cluster is too old for the grants Zeabur
-              writes.
           - type: "null"
         canChange:
           $ref: "#/components/schemas/AccessReview"

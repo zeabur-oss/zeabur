@@ -65,11 +65,6 @@ test("a Developer deploys a public repository from Git", async ({ page, browser 
     await signInAdmin(page, adminLink)
     developerLink = await invite(page, "e2e-git-developer", [{ project, role: "developer" }])
   })
-  await test.step("Zeabur reads from its Deployment that this Zeabur Builder takes grants by UID", async () => {
-    const answer = await page.request.get(`${zeabur}/api/v1/cluster/github-app`)
-    expect(answer.ok()).toBe(true)
-    expect(await answer.json()).not.toHaveProperty("builderUpdate")
-  })
   const developer = await member(browser, developerLink, "e2e-git-developer", zeabur)
   const made: string[] = []
   try {
