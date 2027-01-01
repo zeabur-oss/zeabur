@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use k8s_openapi::api::core::v1::Service;
 use k8s_openapi::api::networking::v1::Ingress;
-use zeabur_graph::{Controller, controller_of};
+use zeabur_graph::{Controller, OwnerGraph, controller_of};
 use zeabur_model::{HttpRouteExt as _, LocalObjectRef, RelationKind};
 
 use crate::change::{Target, Write};
@@ -150,8 +150,16 @@ impl Planner<'_> {
                         workloads.insert(workload.clone());
                     }
                 }
-                // A pod of what is gone, until the garbage collector deletes it.
-                Controller::Other(uid) => other_pod |= !is_deleted(done, uid.as_deref()),
+                // A pod of what is gone, until the garbage collector deletes it: another owner can
+                // keep it.
+                Controller::Other(uid) => {
+                    let pods = &self.input.snapshot.pods;
+                    let pod = pods
+                        .iter()
+                        .find(|p| p.metadata.name.as_ref() == Some(&used.pod));
+                    let kept = pod.is_none_or(|p| OwnerGraph::references(&p.metadata).len() > 1);
+                    other_pod |= kept || !is_deleted(done, uid.as_deref());
+                }
             }
         }
         workloads.retain(|workload| {

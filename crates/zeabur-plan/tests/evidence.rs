@@ -493,7 +493,8 @@ mod tests {
     }
 
     /// Given flags left to delete and a pod that reads it, whose controller is gone or of
-    /// `OpenKruise`, then the pod counts as another user unless this plan deleted that controller.
+    /// `OpenKruise`, then the pod counts as another user unless this plan deleted that controller
+    /// and nothing else owns the pod.
     #[test]
     fn the_rest_of_a_deletion_knows_the_pods_of_a_workload_of_any_kind() {
         let reads_flags = json!({"containers": [container(&json!({"envFrom": [
@@ -506,18 +507,26 @@ mod tests {
         let mut kruise = Target::of::<StatefulSet>("web");
         kruise.api_version = "apps.kruise.io/v1beta1".to_owned();
         for target in [kruise, Target::of::<Job>("web")] {
-            let owners = json!([{"apiVersion": target.api_version, "kind": target.kind,
-                "name": "web", "uid": "web-uid", "controller": true}]);
-            let snapshot = snapshot(vec![
-                object("ConfigMap", "flags"),
-                pod("web-0", &owners, &json!({"app": "web"}), &reads_flags),
-            ]);
-            let used = ["web-uid", "another-uid"].map(|uid| {
+            let web = json!({"apiVersion": target.api_version, "kind": target.kind,
+                "name": "web", "uid": "web-uid", "controller": true});
+            let other = json!({"apiVersion": "v1", "kind": "ConfigMap",
+                "name": "keeper", "uid": "keeper-uid"});
+            let used = [
+                (json!([web]), "web-uid"),
+                (json!([web]), "another-uid"),
+                (json!([web, other]), "web-uid"),
+            ]
+            .map(|(owners, uid)| {
+                let snapshot = snapshot(vec![
+                    object("ConfigMap", "flags"),
+                    pod("web-0", &owners, &json!({"app": "web"}), &reads_flags),
+                ]);
                 let input = Input::new(&snapshot, "2026-12-19T00:00:00Z");
                 let deleted = delete(Some(uid));
                 used_since(input, &[(&target, &deleted)], &[(&flags.0, &flags.1)])
             });
-            assert_eq!(used, [Ok(None), Ok(Some(0))], "{}", target.api_version);
+            let expected = [Ok(None), Ok(Some(0)), Ok(Some(0))];
+            assert_eq!(used, expected, "{}", target.api_version);
         }
     }
 
