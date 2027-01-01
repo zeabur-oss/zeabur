@@ -2963,13 +2963,16 @@ mod tests {
             request.params.continue_token = Some("1".to_owned());
             let last = cluster.list_page(&request).await.unwrap();
             let last: Value = serde_json::from_slice(&last.body).unwrap();
-            let name = |page: &Value| match form {
-                ListForm::Table => page["rows"][0]["object"]["metadata"]["name"].clone(),
-                ListForm::Object | ListForm::Metadata => {
-                    page["items"][0]["metadata"]["name"].clone()
-                }
+            let (rows, metadata) = match form {
+                ListForm::Table => ("rows", "/object/metadata/name"),
+                ListForm::Object | ListForm::Metadata => ("items", "/metadata/name"),
             };
-            assert_eq!((name(&first), name(&last)), (json!("b"), json!("d")));
+            let names = |page: &Value| -> Vec<Option<Value>> {
+                let objects = page[rows].as_array().unwrap().iter();
+                objects.map(|o| o.pointer(metadata).cloned()).collect()
+            };
+            assert_eq!(names(&first), [Some(json!("b"))], "{form:?}");
+            assert_eq!(names(&last), [Some(json!("d"))], "{form:?}");
             assert_eq!(first["metadata"]["continue"], "1", "{form:?}");
             assert_eq!(last["metadata"]["continue"], Value::Null, "{form:?}");
         }
