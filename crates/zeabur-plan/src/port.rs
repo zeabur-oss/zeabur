@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use k8s_openapi::api::core::v1::{Container, Probe, Service as KubeService};
+use k8s_openapi::api::core::v1::{Container, ContainerPort, Probe, Service as KubeService};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde_json::json;
@@ -168,9 +168,13 @@ impl Planner<'_> {
             })
             .collect();
         if moved.is_empty() {
+            let port = ContainerPort {
+                container_port: to,
+                ..ContainerPort::default()
+            };
             operations.push(match declared {
-                Some(_) => add(&format!("{at}/ports/-"), json!({"containerPort": to})),
-                None => add(&format!("{at}/ports"), json!([{"containerPort": to}])),
+                Some(_) => add(&format!("{at}/ports/-"), to_json(&port)?),
+                None => add(&format!("{at}/ports"), to_json(&[port])?),
             });
         }
         self.patch(index, operations)?;

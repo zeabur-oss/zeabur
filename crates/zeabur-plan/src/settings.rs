@@ -40,8 +40,8 @@ use std::collections::BTreeMap;
 use base64::Engine as _;
 use json_patch::PatchOperation;
 use k8s_openapi::api::core::v1::{
-    Container, PersistentVolumeClaim, PersistentVolumeClaimSpec, PodSpec, Probe,
-    ResourceRequirements, Volume, VolumeMount, VolumeResourceRequirements,
+    Container, PersistentVolumeClaim, PersistentVolumeClaimSpec, PersistentVolumeClaimVolumeSource,
+    PodSpec, Probe, ResourceRequirements, Volume, VolumeMount, VolumeResourceRequirements,
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -514,9 +514,19 @@ impl<'a> Planner<'a> {
         let claim_name = self.add_claim(reference, volume)?;
         let spec_pointer = spec_of(&container_pointer);
         let current = self.current(index);
-        let volume_entry =
-            json!({"name": volume.name, "persistentVolumeClaim": {"claimName": claim_name}});
-        let mount_entry = json!({"name": volume.name, "mountPath": volume.mount_path});
+        let volume_entry = Volume {
+            name: volume.name.clone(),
+            persistent_volume_claim: Some(PersistentVolumeClaimVolumeSource {
+                claim_name,
+                ..PersistentVolumeClaimVolumeSource::default()
+            }),
+            ..Volume::default()
+        };
+        let mount_entry = VolumeMount {
+            name: volume.name.clone(),
+            mount_path: volume.mount_path.clone(),
+            ..VolumeMount::default()
+        };
         let mut operations = vec![test(
             &format!("{container_pointer}/name"),
             json!(target.name),
@@ -526,9 +536,15 @@ impl<'a> Planner<'a> {
                 .pointer(&format!("{spec_pointer}/volumes"))
                 .is_some()
             {
-                add(&format!("{spec_pointer}/volumes/-"), volume_entry)
+                add(
+                    &format!("{spec_pointer}/volumes/-"),
+                    to_json(&volume_entry)?,
+                )
             } else {
-                add(&format!("{spec_pointer}/volumes"), json!([volume_entry]))
+                add(
+                    &format!("{spec_pointer}/volumes"),
+                    to_json(&[volume_entry])?,
+                )
             },
         );
         operations.push(
@@ -536,11 +552,14 @@ impl<'a> Planner<'a> {
                 .pointer(&format!("{container_pointer}/volumeMounts"))
                 .is_some()
             {
-                add(&format!("{container_pointer}/volumeMounts/-"), mount_entry)
+                add(
+                    &format!("{container_pointer}/volumeMounts/-"),
+                    to_json(&mount_entry)?,
+                )
             } else {
                 add(
                     &format!("{container_pointer}/volumeMounts"),
-                    json!([mount_entry]),
+                    to_json(&[mount_entry])?,
                 )
             },
         );

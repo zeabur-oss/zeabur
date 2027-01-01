@@ -1,11 +1,32 @@
-//! Traefik's `Middleware`, which Zeabur writes whole.
-//!
-//! k8s-openapi has no type for it, so it declares only the fields Zeabur writes.
+//! Objects Zeabur writes whole that k8s-openapi has no type for.
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::Serialize;
+use zeabur_model::GATEWAY_GROUP;
 
-/// A Traefik `Middleware`.
+/// A Gateway API `HTTPRoute`. [`zeabur_model::http_route::HttpRoute`] is one as the cluster serves
+/// it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NewHttpRoute<S> {
+    api_version: String,
+    kind: &'static str,
+    metadata: ObjectMeta,
+    spec: S,
+}
+
+impl<S> NewHttpRoute<S> {
+    pub(crate) fn new(metadata: ObjectMeta, spec: S) -> Self {
+        Self {
+            api_version: format!("{GATEWAY_GROUP}/v1"),
+            kind: "HTTPRoute",
+            metadata,
+            spec,
+        }
+    }
+}
+
+/// A Traefik `Middleware`, with only the fields Zeabur writes.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Middleware {

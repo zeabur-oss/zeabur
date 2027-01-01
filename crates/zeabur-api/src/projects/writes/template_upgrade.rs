@@ -32,6 +32,7 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef};
 use zeabur_model::kernel::names::CATALOG_FIELD_MANAGER;
 use zeabur_plan::{
@@ -276,23 +277,23 @@ fn generated_secret(
     name: &str,
     missing: &BTreeMap<String, Random>,
 ) -> Value {
-    let mut body = json!({
-        "apiVersion": "v1",
-        "kind": Secret::KIND,
-        "metadata": {"name": name, "namespace": project, "labels": labels},
-        "type": "Opaque",
-    });
-    zeabur_catalog::templates::annotate(&mut body, annotations);
-    if !missing.is_empty()
-        && let Some(fields) = body.as_object_mut()
-    {
-        let values: serde_json::Map<String, Value> = missing
-            .keys()
-            .map(|key| (key.clone(), json!(FILLED_AT_APPLY)))
-            .collect();
-        fields.insert("stringData".to_owned(), Value::Object(values));
-    }
-    body
+    json!(Secret {
+        metadata: ObjectMeta {
+            name: Some(name.to_owned()),
+            namespace: Some(project.to_owned()),
+            labels: Some(labels.clone()),
+            annotations: Some(annotations.clone()),
+            ..ObjectMeta::default()
+        },
+        type_: Some("Opaque".to_owned()),
+        string_data: (!missing.is_empty()).then(|| {
+            missing
+                .keys()
+                .map(|key| (key.clone(), FILLED_AT_APPLY.to_owned()))
+                .collect()
+        }),
+        ..Secret::default()
+    })
 }
 
 /// Whether the Secret `found` holds `key`.
