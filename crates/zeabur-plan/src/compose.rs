@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
     reason = "interpolate arbitrary Compose YAML before decoding each service"
 )]
 use serde_json::Value;
+use utoipa::ToSchema;
 use zeabur_model::adapters::images::repository_name;
 
 use crate::plan::{ErrorKind, PlanError, error};
@@ -41,8 +42,7 @@ pub const SERVICE_NAME_MAX: usize = 40;
 pub const MAX_REPLICAS: u64 = 20;
 
 /// A Compose file to convert.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposeRequest {
     /// The Compose file, YAML.
@@ -54,8 +54,7 @@ pub struct ComposeRequest {
 }
 
 /// A [`crate::Change::Compose`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposeChange {
     /// The Compose file, YAML.
@@ -83,8 +82,7 @@ impl ComposeChange {
 }
 
 /// What a Compose file becomes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Conversion {
     /// The services, by Compose name.
@@ -98,8 +96,7 @@ pub struct Conversion {
 }
 
 /// One Compose service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposeService {
     /// Its Kubernetes name, a DNS label.
@@ -139,8 +136,7 @@ pub struct ComposeService {
 }
 
 /// The operator-managed counterpart of a database or object-storage image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum Counterpart {
     /// `postgres`: CloudNativePG.
@@ -171,8 +167,7 @@ impl Counterpart {
 }
 
 /// What an operator makes in place of a service's image.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedService {
     /// The port services reach it on.
@@ -187,8 +182,7 @@ pub struct ManagedService {
 }
 
 /// A variable of a service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposeVariable {
     /// Its name.
@@ -201,8 +195,7 @@ pub struct ComposeVariable {
 }
 
 /// How a variable points at a database service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Refers {
     /// The database service, by Kubernetes name.
@@ -212,8 +205,7 @@ pub struct Refers {
 }
 
 /// What a variable that points at a database holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum Part {
     /// A connection URL with the database's scheme (`postgres://…@db:5432/app`).
@@ -231,8 +223,7 @@ pub enum Part {
 }
 
 /// A volume of a service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposeVolume {
     /// Its name, a DNS label; the claim is `<service>-<name>`.
@@ -244,8 +235,7 @@ pub struct ComposeVolume {
 }
 
 /// A field of a service that is left out, or a difference to know of.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Finding {
     /// `privileged: true`.

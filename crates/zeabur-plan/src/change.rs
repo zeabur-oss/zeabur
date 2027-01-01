@@ -1,10 +1,7 @@
 //! What a person asks to change, and what a plan says about it.
-#![cfg_attr(
-    feature = "openapi",
-    expect(
-        clippy::large_unopt_stack_frames,
-        reason = "the derived schema of `Change` builds every variant in one function"
-    )
+#![expect(
+    clippy::large_unopt_stack_frames,
+    reason = "the derived schema of `Change` builds every variant in one function"
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +14,7 @@ use serde::{Deserialize, Serialize};
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
+use utoipa::ToSchema;
 use zeabur_model::kernel::object::{ObjectTarget, api_group};
 use zeabur_model::{
     GapRule, ImagePolicy, LocalObjectRef, PodSecurityLevel, ProjectIcon, StartCommand,
@@ -24,9 +22,7 @@ use zeabur_model::{
 };
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
-#[cfg(feature = "openapi")]
-use crate::checks::ProbeFields;
-use crate::checks::{ProbeRequest, ResourceRef, VolumeRequest};
+use crate::checks::{ProbeFields, ProbeRequest, ResourceRef, VolumeRequest};
 use crate::compose::ComposeChange;
 use crate::image_service::ImageServiceChange;
 use crate::rules::{EnvEdit, FieldChange, SecretValueFrom};
@@ -39,8 +35,7 @@ use crate::servers::ServersChange;
 type RawObject = Value;
 
 /// Which new images Keel moves a workload to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Update {
     /// None: the person deploys each image.
@@ -67,8 +62,7 @@ pub enum Update {
 // `zeabur-api` resolves `PageServer` and `Template` into other changes before the planner sees
 // them. The planner rejects them.
 /// One change a person asks for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Change {
     /// Set or remove environment variables of one container of a workload.
@@ -281,7 +275,7 @@ pub enum Change {
         probe: ProbeKind,
         /// The fields to change; absent to remove the probe.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "openapi", schema(value_type = Option<ProbeFields>))]
+        #[schema(value_type = Option<ProbeFields>)]
         set: Option<ProbeRequest>,
     },
     /// Set what a container runs in place of its image's own command, or go back to that command.
@@ -317,7 +311,7 @@ pub enum Change {
         workload: WorkloadRef,
         /// The display name. Omit it or leave it blank to follow the workload's app label again.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "openapi", schema(max_length = 64))]
+        #[schema(max_length = 64)]
         display_name: Option<String>,
     },
     /// Set the name shown for what an operator runs, a database or an object store: the
@@ -331,7 +325,7 @@ pub enum Change {
         name: String,
         /// The display name. Omit it or leave it blank to show the object's name again.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "openapi", schema(max_length = 64))]
+        #[schema(max_length = 64)]
         display_name: Option<String>,
     },
     /// Have Stakater Reloader replace a workload's pods when a ConfigMap or Secret it reads
@@ -464,7 +458,7 @@ pub enum Change {
         /// The object: `apiVersion`, `kind`, `metadata.name`, and its fields. Left out when
         /// `yaml` gives it.
         #[serde(default, skip_serializing_if = "RawObject::is_null")]
-        #[cfg_attr(feature = "openapi", schema(value_type = Option<zeabur_model::object_schema::KubeObject>))]
+        #[schema(value_type = Option<zeabur_model::object_schema::KubeObject>)]
         object: RawObject,
         /// The object as one YAML document, as a person wrote it; a problem with it names the
         /// line.
@@ -573,7 +567,7 @@ pub enum Change {
     CreateProject {
         /// The name to show instead of the namespace's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "openapi", schema(max_length = 64))]
+        #[schema(max_length = 64)]
         display_name: Option<String>,
     },
     /// Set the project's details, the Namespace's `zeabur.com/display-name`,
@@ -582,11 +576,11 @@ pub enum Change {
     Details {
         /// The name to show instead of the namespace's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "openapi", schema(max_length = 64))]
+        #[schema(max_length = 64)]
         display_name: Option<String>,
         /// What the project is.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "openapi", schema(max_length = 500))]
+        #[schema(max_length = 500)]
         description: Option<String>,
         /// Its icon.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -629,10 +623,7 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         container: Option<String>,
         /// The CronJob's name.
-        #[cfg_attr(
-            feature = "openapi",
-            schema(max_length = 52, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
-        )]
+        #[schema(max_length = 52, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")]
         name: String,
         /// When it runs, a cron expression such as `0 3 * * *`.
         schedule: String,
@@ -645,11 +636,11 @@ pub enum Change {
         #[serde(default)]
         concurrency: TaskConcurrency,
         /// How many succeeded runs to keep.
-        #[cfg_attr(feature = "openapi", schema(minimum = 0, maximum = 100))]
+        #[schema(minimum = 0, maximum = 100)]
         #[serde(default = "three")]
         keep_succeeded: i32,
         /// How many failed runs to keep.
-        #[cfg_attr(feature = "openapi", schema(minimum = 0, maximum = 100))]
+        #[schema(minimum = 0, maximum = 100)]
         #[serde(default = "one")]
         keep_failed: i32,
     },
@@ -681,11 +672,11 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         concurrency: Option<TaskConcurrency>,
         /// How many succeeded runs to keep.
-        #[cfg_attr(feature = "openapi", schema(minimum = 0, maximum = 100))]
+        #[schema(minimum = 0, maximum = 100)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keep_succeeded: Option<i32>,
         /// How many failed runs to keep.
-        #[cfg_attr(feature = "openapi", schema(minimum = 0, maximum = 100))]
+        #[schema(minimum = 0, maximum = 100)]
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keep_failed: Option<i32>,
         /// Stop starting runs on schedule (`spec.suspend`), or start again.
@@ -1019,8 +1010,7 @@ impl Change {
 }
 
 /// Values of a Secret that another one copies.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretValues {
     /// The Secret they are read from, in the project.
@@ -1030,15 +1020,14 @@ pub struct SecretValues {
 }
 
 /// The Secret of a [`Change::CopyS3Keys`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CopyS3KeysChange {
     /// The destination's name.
     pub destination: String,
     /// The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
     /// keys, nothing else.
-    #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
+    #[schema(value_type = zeabur_model::object_schema::KubeObject)]
     pub object: RawObject,
     /// The key the access key ID goes under.
     pub access_key_id: String,
@@ -1063,8 +1052,7 @@ const fn one() -> i32 {
 }
 
 /// A [`Change::LabelVolume`]. A key the claim has already is set to the new value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LabelVolumeChange {
     /// The claim.
@@ -1078,8 +1066,7 @@ pub struct LabelVolumeChange {
 }
 
 /// A [`Change::Redirect`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RedirectChange {
     /// The route.
@@ -1095,8 +1082,7 @@ pub struct RedirectChange {
 }
 
 /// A [`Change::EnvImport`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvImportChange {
     /// The workload.
@@ -1114,8 +1100,7 @@ pub struct EnvImportChange {
 }
 
 /// A [`Change::BuildOptions`]. A field left out stays as it is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildOptionsChange {
     /// The `Build`.
@@ -1123,22 +1108,16 @@ pub struct BuildOptionsChange {
     /// The build context inside the repository or folder, `spec.source.contextDir`. Empty: its
     /// root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "openapi",
-        schema(
-            max_length = 1024,
-            pattern = "^([A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*)?$"
-        )
+    #[schema(
+        max_length = 1024,
+        pattern = "^([A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*)?$"
     )]
     pub context_dir: Option<String>,
     /// The Dockerfile, relative to the context, `spec.source.dockerfile`. Empty: `Dockerfile`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(
-        feature = "openapi",
-        schema(
-            max_length = 1024,
-            pattern = "^([A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*)?$"
-        )
+    #[schema(
+        max_length = 1024,
+        pattern = "^([A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*)?$"
     )]
     pub dockerfile: Option<String>,
     /// The build variables to set or remove, `spec.env`. A `value` goes in the `Build`'s Secret,
@@ -1151,8 +1130,7 @@ pub struct BuildOptionsChange {
 }
 
 /// Whether a build may use the results of earlier ones, a `BuildRun`'s `spec.cachePolicy`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 pub enum CachePolicy {
     /// Use the build cache and the saved plan.
     #[default]
@@ -1162,8 +1140,7 @@ pub enum CachePolicy {
 }
 
 /// How Zeabur Builder builds a folder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BuildMethod {
     /// Railpack picks the language.
@@ -1188,8 +1165,7 @@ impl BuildMethod {
 }
 
 /// A variable and its value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NameValue {
     /// The variable's name.
@@ -1199,8 +1175,7 @@ pub struct NameValue {
 }
 
 /// A [`Change::PublicPort`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicPortChange {
     /// The workload.
@@ -1214,7 +1189,7 @@ pub struct PublicPortChange {
     /// The port on the internet: the `port` of the `LoadBalancer` Service. Without it, the
     /// Service port. A close ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 65535))]
+    #[schema(minimum = 1, maximum = 65535)]
     pub external: Option<i32>,
     /// Close the port instead: delete the `LoadBalancer` Service that opened it.
     #[serde(default)]
@@ -1222,8 +1197,7 @@ pub struct PublicPortChange {
 }
 
 /// A [`Change::BasicAuth`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BasicAuthChange {
     /// The Ingress.
@@ -1234,8 +1208,7 @@ pub struct BasicAuthChange {
 }
 
 /// The user of a [`Change::BasicAuth`]. Zeabur keeps only a bcrypt hash of the password.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BasicAuthUser {
     /// The user name; no colon.
@@ -1254,8 +1227,7 @@ impl std::fmt::Debug for BasicAuthUser {
 
 /// A [`Change::ErrorPageHtml`] or [`Change::PageServer`]: the HTML of each page. A page left out
 /// keeps its HTML.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorPageHtml {
     /// `502.html`: the workload sent no valid answer.
@@ -1273,8 +1245,7 @@ pub struct ErrorPageHtml {
 }
 
 /// A [`Change::Template`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateChange {
     /// Save the rendered base and patches as a versioned installation.
@@ -1297,13 +1268,12 @@ pub struct TemplateChange {
     /// It is the person's own setting: the saved release does not hold it, and an upgrade keeps
     /// it. A template without a main service takes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(max_length = 64))]
+    #[schema(max_length = 64)]
     pub display_name: Option<String>,
 }
 
 /// A [`Change::CreateObjectStorage`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NewObjectStorage {
     /// The store's name.
@@ -1323,8 +1293,7 @@ pub struct NewObjectStorage {
 /// A field that another manager owns with another value is one the person changed, in Zeabur or
 /// with `kubectl`. The plan lists it as a conflict of its object and keeps it: the apply leaves the
 /// field out. A field `take` lists gets the template's value: the apply is forced.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateUpgrade {
     /// The active installation revision whose saved settings the person asks to read.
@@ -1349,8 +1318,7 @@ pub struct TemplateUpgrade {
 }
 
 /// The fields of one object that Zeabur takes over.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TakeOver {
     /// The object's kind.
@@ -1370,8 +1338,7 @@ pub struct TakeOver {
 /// manager [ssa-conflicts]. A forced apply takes the field over.
 ///
 /// [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FieldConflict {
     /// The field, as kube-apiserver names it, such as `.spec.version`.
@@ -1390,8 +1357,7 @@ pub struct FieldConflict {
 }
 
 /// A [`Change::IpAllow`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct IpAllowChange {
     /// The Ingress.
@@ -1404,8 +1370,7 @@ pub struct IpAllowChange {
 }
 
 /// A [`Change::EgressLimit`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EgressLimitChange {
     /// The workload.
@@ -1419,8 +1384,7 @@ pub struct EgressLimitChange {
 }
 
 /// A [`Change::ErrorPages`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorPagesChange {
     /// The Ingress.
@@ -1430,8 +1394,7 @@ pub struct ErrorPagesChange {
 }
 
 /// A [`Change::Maintenance`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MaintenanceChange {
     /// The route.
@@ -1445,8 +1408,7 @@ pub struct MaintenanceChange {
 /// The probes of a container [k8s-probes].
 ///
 /// [k8s-probes]: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ProbeKind {
     /// Restarts the container when it fails.
@@ -1470,8 +1432,7 @@ impl ProbeKind {
 }
 
 /// Text or base64-encoded file contents.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum FileContent {
     /// UTF-8 text.
@@ -1487,8 +1448,7 @@ impl std::fmt::Debug for FileContent {
 }
 
 /// A ConfigMap or a Secret.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub enum DataKind {
     /// `v1` `ConfigMap`.
     ConfigMap,
@@ -1497,8 +1457,7 @@ pub enum DataKind {
 }
 
 /// One requested change to a ConfigMap or Secret key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DataEdit {
     /// Set a key, new or not.
@@ -1542,8 +1501,7 @@ impl DataEdit {
 }
 
 /// A [`Change::AddDomain`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AddDomainChange {
     /// The workload.
@@ -1568,8 +1526,7 @@ impl AddDomainChange {
 }
 
 /// The kind of route a new hostname goes on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DomainRoute {
     /// An Ingress.
@@ -1584,8 +1541,7 @@ pub enum DomainRoute {
 }
 
 /// A Gateway, or one of its listeners, that a new `HTTPRoute` attaches to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GatewayParent {
     /// The Gateway's namespace.
@@ -1598,8 +1554,7 @@ pub struct GatewayParent {
 }
 
 /// A [`Change::Certificate`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CertificateChange {
     /// The route; only an Ingress names its certificates.
@@ -1611,8 +1566,7 @@ pub struct CertificateChange {
 }
 
 /// Where the certificate of a hostname comes from.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum CertificateSource {
     /// cert-manager issues and renews it through this `ClusterIssuer`.
@@ -1639,8 +1593,7 @@ impl std::fmt::Debug for CertificateSource {
 }
 
 /// A route object: an Ingress or a Gateway API `HTTPRoute`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct RouteRef {
     /// `Ingress` or `HTTPRoute`.
     pub kind: RouteKind,
@@ -1649,8 +1602,7 @@ pub struct RouteRef {
 }
 
 /// The kinds of route object.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub enum RouteKind {
     /// `networking.k8s.io/v1` `Ingress`.
     Ingress,
@@ -1660,8 +1612,7 @@ pub enum RouteKind {
 }
 
 /// What a person asks to change, as one plan.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanRequest {
     /// The changes, applied in order.
@@ -1669,10 +1620,9 @@ pub struct PlanRequest {
 }
 
 /// The object a planned write addresses.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "openapi", schema(as = PlanTarget))]
+#[schema(as = PlanTarget)]
 pub struct Target {
     /// `apiVersion`.
     pub api_version: String,
@@ -1748,8 +1698,7 @@ impl From<ObjectTarget> for Target {
 }
 
 /// The field manager a create or an apply names.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub enum FieldManager {
     /// `zeabur`: every write Zeabur makes, a person's edits included.
     #[default]
@@ -1792,16 +1741,15 @@ impl FieldManager {
 ///
 /// Creations and patches go as the field manager `zeabur`, unless a create or an apply names
 /// another. The review tries this write and the apply sends it, unchanged but for its [`Fill`]s.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[cfg_attr(feature = "openapi", schema(as = PlannedWrite))]
+#[schema(as = PlannedWrite)]
 pub enum Write {
     /// A new object; it fails if one of that name exists by then.
     #[serde(rename_all = "camelCase")]
     Create {
         /// The object, `apiVersion`, `kind` and `metadata` included.
-        #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
+        #[schema(value_type = zeabur_model::object_schema::KubeObject)]
         body: RawObject,
         /// The manager that applies the object again later, and so owns its fields from the
         /// start; `zeabur` creates every other one with a `POST`.
@@ -1830,7 +1778,7 @@ pub enum Write {
         uid: Option<String>,
         /// The patch: `stringData` for the keys the apply fills in, the labels and annotations
         /// it sets, and the `resourceVersion` of the object as read.
-        #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+        #[schema(value_type = Object)]
         body: RawObject,
     },
     /// A `DELETE`, refused (`409`) unless the object still has this `uid` and, when given,
@@ -1859,7 +1807,7 @@ pub enum Write {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         uid: Option<String>,
         /// The object, `apiVersion`, `kind` and `metadata` included.
-        #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
+        #[schema(value_type = zeabur_model::object_schema::KubeObject)]
         body: RawObject,
         /// The field manager; `zeabur` when left out.
         #[serde(default, skip_serializing_if = "FieldManager::is_zeabur")]
@@ -1879,9 +1827,8 @@ pub enum Write {
 }
 
 /// The managers that own a field a write touches.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "openapi", schema(as = PlanFieldOwners))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = PlanFieldOwners)]
 pub struct FieldOwners {
     /// The field.
     pub path: String,
@@ -1892,8 +1839,7 @@ pub struct FieldOwners {
 }
 
 /// One object a plan writes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlannedObject {
     /// The object.
@@ -1901,11 +1847,11 @@ pub struct PlannedObject {
     /// The object as it is, without `managedFields` and with Secret values redacted; absent
     /// when the write creates it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(value_type = Option<zeabur_model::object_schema::KubeObject>))]
+    #[schema(value_type = Option<zeabur_model::object_schema::KubeObject>)]
     pub before: Option<RawObject>,
     /// The object as it will be, the same way; absent when the write deletes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(value_type = Option<zeabur_model::object_schema::KubeObject>))]
+    #[schema(value_type = Option<zeabur_model::object_schema::KubeObject>)]
     pub after: Option<RawObject>,
     /// `before` as YAML, written as the object's YAML view writes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1939,11 +1885,11 @@ pub struct PlannedObject {
     /// The object as read, unredacted and with `managedFields`: for the dry run only, never sent;
     /// `None` for a creation.
     #[serde(skip)]
-    #[cfg_attr(feature = "openapi", schema(ignore))]
+    #[schema(ignore)]
     pub raw_before: Option<RawObject>,
     /// The write needs an earlier one made first, so the plan does not dry-run it; never sent.
     #[serde(skip)]
-    #[cfg_attr(feature = "openapi", schema(ignore))]
+    #[schema(ignore)]
     pub waits: bool,
     /// The Secret values the apply fills in; the write holds a stand-in for each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1951,7 +1897,7 @@ pub struct PlannedObject {
     /// The plan did not read the object, so the dry run that gives `before`, `after` and
     /// `changes` ([`PlannedObject::answered`]) reads it first.
     #[serde(skip)]
-    #[cfg_attr(feature = "openapi", schema(ignore))]
+    #[schema(ignore)]
     pub after_from_dry_run: bool,
     /// For a template's upgrade: the fields another manager owns with another value than the
     /// template's. The write's `take` lists those it takes over; it leaves the others out.
@@ -2051,8 +1997,7 @@ impl PlannedObject {
 }
 
 /// A random value: `bytes` random bytes, then encoded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Random {
     /// How many random bytes, 12 to 64.
@@ -2062,8 +2007,7 @@ pub struct Random {
 }
 
 /// The encoding of a random value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum RandomEncoding {
     /// Unpadded base64url.
@@ -2076,8 +2020,7 @@ pub enum RandomEncoding {
 ///
 /// It is a value of a Secret's `stringData` that the server makes or reads as the person, or the
 /// `uid` of an object an earlier write makes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fill {
     /// The value typed for a Secret key in the editor.
@@ -2128,8 +2071,7 @@ pub enum Fill {
 }
 
 /// The keys of an S3 destination a [`Fill`] copies.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct S3Keys {
     /// The destination's name.
@@ -2270,8 +2212,7 @@ impl Write {
 }
 
 /// Capabilities of one container.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ContainerCapabilities {
     /// The container.
@@ -2281,10 +2222,9 @@ pub struct ContainerCapabilities {
 }
 
 /// Something a person should know before applying.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[cfg_attr(feature = "openapi", schema(as = PlanWarning))]
+#[schema(as = PlanWarning)]
 pub enum Warning {
     /// Restart these workloads to pick up a changed ConfigMap or Secret in environment
     /// variables or mounts that use `subPath` or `subPathExpr`.
@@ -2700,8 +2640,7 @@ pub enum Warning {
 }
 
 /// An object of the project, by kind and name.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 pub struct ObjectName {
     /// The kind.
     pub kind: String,
@@ -2719,8 +2658,7 @@ impl ObjectName {
 }
 
 /// A connection between two services of the project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ConnectionRef {
     /// The caller.
     pub from: WorkloadRef,
@@ -2729,8 +2667,7 @@ pub struct ConnectionRef {
 }
 
 /// What a plan will do.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     /// The objects it writes, in the order it writes them.
@@ -2742,8 +2679,7 @@ pub struct Plan {
 }
 
 /// Why an object a deleted service uses stays.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum KeptReason {
     /// Other workloads, or pods of no workload, use it too.
@@ -2767,8 +2703,7 @@ pub enum KeptReason {
 }
 
 /// Why the old pods do not wait until the changed command works.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum CommandUnprovenReason {
     /// The workload's strategy stops them before the new ones run.
@@ -2778,8 +2713,7 @@ pub enum CommandUnprovenReason {
 }
 
 /// Why a new hostname gets no HTTPS.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum HttpOnlyReason {
     /// The chart names no `ClusterIssuer` (`domains.clusterIssuer`) and the Ingress no issuer.

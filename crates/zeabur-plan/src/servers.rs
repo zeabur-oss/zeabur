@@ -14,6 +14,7 @@ use k8s_openapi::api::core::v1::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use utoipa::ToSchema;
 use zeabur_model::kernel::object::api_group;
 use zeabur_model::node_match::HOSTNAME;
 use zeabur_model::tolerations::{self, restricts, tolerated, toleration_lists};
@@ -26,8 +27,7 @@ use crate::plan::{ErrorKind, PlanError, Planner, error};
 use crate::reservation::{adjusted, set};
 
 /// The nodes a service may use.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ServerChoice {
     /// Every node, those that join later too.
@@ -56,8 +56,7 @@ pub enum ServerChoice {
 }
 
 /// What a pod does when none of the chosen nodes can take it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum Otherwise {
     /// It waits for one of them.
@@ -383,8 +382,7 @@ pub fn with_choice(
 }
 
 /// The nodes of a service that chooses them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ServersChange {
     /// The kind of the service: a workload, or a database of an operator.

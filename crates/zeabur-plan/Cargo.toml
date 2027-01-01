@@ -12,16 +12,12 @@ readme = "README.md"
 [lints]
 workspace = true
 
-[features]
-# `utoipa::ToSchema` for plans and changes, for the API's OpenAPI document.
-openapi = ["dep:utoipa", "json-patch/utoipa"]
-
 [dependencies]
 zeabur-graph.workspace = true
 zeabur-model.workspace = true
 base64.workspace = true
 bcrypt.workspace = true
-json-patch.workspace = true
+json-patch = { workspace = true, features = ["utoipa"] }
 k8s-openapi.workspace = true
 zeabur-builder-api.workspace = true
 serde.workspace = true
@@ -31,7 +27,7 @@ serde_json.workspace = true
 sha2.workspace = true
 strum.workspace = true
 thiserror.workspace = true
-utoipa = { workspace = true, optional = true }
+utoipa.workspace = true
 
 [dev-dependencies]
 zeabur-test-support.workspace = true
