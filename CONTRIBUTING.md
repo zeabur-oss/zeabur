@@ -238,6 +238,10 @@ machine or VM with Docker running, Nix with flakes, and permission to use Docker
 uses port 443. Do not point anything at a production cluster: the tests create and delete
 namespaces, service accounts and RBAC.
 
+On macOS with a local Docker runtime, only `up --profile bare` and the Rust cluster tests
+(`binary(kubernetes)`) are supported. Run the other profiles, whose images are built on Linux, and the
+browser tests on Linux or GitHub.
+
 ```sh
 git clone https://github.com/zeabur-oss/zeabur && cd zeabur
 nix run .#dev-cluster -- up       # prints the URL, a one-time setup link and the CA

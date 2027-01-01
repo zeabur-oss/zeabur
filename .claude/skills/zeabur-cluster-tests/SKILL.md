@@ -10,6 +10,9 @@ metadata:
 Run cluster tests on a disposable Linux machine or VM, never on the cluster you use. Sync with `rsync -a --delete --exclude target --exclude
 node_modules --exclude web/dist ./ host:zeabur/`.
 
+On macOS with a local Docker runtime, `up --profile bare` and `binary(kubernetes)` also run. The other
+profiles and the browser tests need Linux or GitHub.
+
 ## Cluster
 ```sh
 nix run .#dev-cluster -- up [--profile bare|full] [--identity-src ../identity]

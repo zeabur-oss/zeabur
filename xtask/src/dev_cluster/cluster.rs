@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::env;
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use k8s_openapi::api::core::v1::ConfigMap;
@@ -91,7 +92,10 @@ pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
                 "--kubeconfig-update-default=false",
                 "--kubeconfig-switch-context=false",
             ])
-            .args(["--registry-create", REGISTRY_CONTAINER])
+            .args(["--api-port", "127.0.0.1:random"])
+            // k3d ignores an IP address here, but not a host name.
+            .arg("--registry-create")
+            .arg(format!("{REGISTRY_CONTAINER}:localhost:random"))
             .arg("--registry-config")
             .arg(registries)
             .arg("--volume")
@@ -104,12 +108,44 @@ pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
             .run()
             .inspect_err(|_| report_port_443(dev))
             .map_err(|e| format!("creating the cluster: {e}"))?;
+        if cfg!(target_os = "macos") {
+            point_host_name_at_this_machine(dev)?;
+        }
     }
     let kubeconfig = dev
         .cmd("k3d", QUICK)
         .args(["kubeconfig", "get", NAME])
         .read()?;
     dev.write("kubeconfig", &kubeconfig).map(drop)
+}
+
+/// Gives `host.k3d.internal` the address at which Docker's containers reach this machine.
+///
+/// k3d takes the gateway of the cluster's network unless it knows the Docker runtime. On macOS that
+/// gateway is the VM Docker runs in. This changes the two files k3d writes the name to: the node's
+/// `/etc/hosts`, and the manifest of `CoreDNS` for the pods, which k3s applies again by itself.
+fn point_host_name_at_this_machine(dev: &DevCluster) -> Result<(), String> {
+    let hosts = dev
+        .cmd("docker", QUICK)
+        .args(["run", "--rm", "--add-host", "machine:host-gateway"])
+        .args([images::BUSYBOX, "cat", "/etc/hosts"])
+        .read()?;
+    let ip: Ipv4Addr = hosts
+        .lines()
+        .filter_map(|line| line.split_once(char::is_whitespace))
+        .filter(|(_, name)| name.trim() == "machine")
+        .find_map(|(ip, _)| ip.parse().ok())
+        .ok_or_else(|| format!("Docker gave no IPv4 address for host-gateway: {hosts}"))?;
+    // Docker mounts /etc/hosts, so `sed -i` cannot replace it.
+    dev.cmd("docker", QUICK)
+        .args(["exec", NODE, "sh", "-ec"])
+        .arg(format!(
+            r#"for file in /etc/hosts /var/lib/rancher/k3s/server/manifests/coredns.yaml; do
+                 changed=$(sed -E 's/[0-9.]+ host\.k3d\.internal/{ip} host.k3d.internal/' "$file")
+                 printf '%s\n' "$changed" >"$file"
+               done"#
+        ))
+        .quiet()
 }
 
 /// Prints the sockets on this machine's port 443 and the containers, since k3d says only that the
