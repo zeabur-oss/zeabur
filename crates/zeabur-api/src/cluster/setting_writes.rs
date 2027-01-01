@@ -402,7 +402,8 @@ pub(crate) async fn apply(
     let rows = table(&state, cluster.as_ref(), &setting).await?;
     writes::in_scope(&writes, |write| {
         let planned = rows.iter().any(|row| row.takes(write));
-        (!planned).then_some("Zeabur does not plan it for this setting")
+        (!planned)
+            .then_some("Zeabur does not plan it for this setting; make a new plan and review it")
     })?;
     drop(rows);
     backups::check_location_owner(cluster.as_ref(), &writes).await?;

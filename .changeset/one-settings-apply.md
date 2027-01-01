@@ -1,16 +1,16 @@
 ---
-default: patch
+default: major
 ---
 
 # One API address applies every reviewed cluster setting
 
-A script that applies a reviewed plan for a cluster setting or a notification channel now sends it to `POST /api/v1/cluster/settings/apply`, and names the setting in the request:
+**BREAKING:** scripts that apply a reviewed plan for a cluster setting or a notification channel must be updated. They now send it to `POST /api/v1/cluster/settings/apply`, and name the setting in the request:
 
 ```json
 {"setting": {"type": "nodeLabels", "node": "vps-3"}, "writes": []}
 ```
 
-`writes` are the ones the plan returned. The answer is always `200` with the objects written. The addresses that end in `/plan` stay the same. These addresses are gone:
+`writes` are the ones the plan returned. The answer is always `200` with the objects written. The addresses that end in `/plan` stay the same, and the panel and `zeaburctl` work as before. These addresses are gone:
 
 - `/api/v1/cluster/ai-builder/apply`
 - `/api/v1/cluster/backups/apply`

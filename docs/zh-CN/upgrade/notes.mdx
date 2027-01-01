@@ -91,7 +91,7 @@ export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/
 
 ### 修改调用 HTTP API 的脚本
 
-只有自己编写脚本，把变更发送到 `/api/v1/projects/<project>/plan` 和 `apply` 时才要做。下面几个字段改用 Kubernetes 的名称和结构：
+只有自己编写脚本来检查或应用变更时才要做。发送到 `/api/v1/projects/<project>/plan` 和 `apply` 的变更，下面几个字段改用 Kubernetes 的名称和结构：
 
 | 变更 | v0.3 | v0.4.0 |
 | --- | --- | --- |
@@ -107,6 +107,14 @@ export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/
 `createImageService` 和 `buildOptions` 的变量也改用同样的 `valueFrom`，但只能读取 Secret。`buildOptions` 的 `value` 现在会存入构建读取的 Secret `<build>-build-env`。其他类型的 `probe` 使用 `tcpSocket`、`grpc` 或 `exec`。通过 `/api/v1/projects/<project>/images/inspect` 读取镜像时，也改填 `pull`。
 
 每个变量都要填写 `value` 或 `valueFrom` 其中一个。需要空变量时，填写 `"value": ""`。这些变更中有填错或无法识别的字段时，会收到 `400`，`detail` 会写明是哪个字段。
+
+应用集群设置或通知渠道的计划时，脚本统一改为发送到 `/api/v1/cluster/settings/apply`。请写明是哪个设置，并附上计划返回的 `writes`：
+
+```json
+{"setting": {"type": "nodeLabels", "node": "vps-3"}, "writes": []}
+```
+
+以 `/plan` 结尾的地址不变，各项设置自己的 `apply` 地址已经移除。
 
 ## v0.3.0 → v0.3.2
 
