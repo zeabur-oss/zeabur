@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router"
 import { createContext, useContext, useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { projectAlertsQuery } from "@/api/queries"
+import { projectAlertsQuery } from "@/api/queries/alerts"
 import { PodAlertsDrawer } from "@/components/alert-details"
 import { Behavior } from "@/components/findings"
 import { useT } from "@/i18n"

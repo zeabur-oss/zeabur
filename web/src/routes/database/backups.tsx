@@ -30,8 +30,8 @@ import {
   ownBackups,
   removeBackupSummary,
   type BackupTarget,
-  type Database,
-} from "@/model/databases"
+} from "@/model/database-backups"
+import { type Database } from "@/model/databases"
 import { earlierPlace, restorePoints } from "@/model/database-restore"
 import {
   BackupSettings,

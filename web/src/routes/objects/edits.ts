@@ -4,7 +4,7 @@ import { useQueries, useQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 
 import type { Problem, Schemas } from "@/api/client"
-import { kindSchemaQuery, objectsQuery } from "@/api/queries"
+import { kindSchemaQuery, objectsQuery } from "@/api/queries/objects"
 import { usePlanner } from "@/components/plan/planner"
 import { useT, writeSentence, type Translate } from "@/i18n"
 import type { KindSchema } from "@/model/kind-schema"

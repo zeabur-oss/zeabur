@@ -4,15 +4,10 @@ import { useId, useState, type ReactNode } from "react"
 
 import { TrimmedInput } from "@/components/form-field"
 import { toProblem } from "@/api/client"
-import {
-  capabilitiesQuery,
-  clusterQuery,
-  composeConversionQuery,
-  creatableQuery,
-  databasesQuery,
-  objectStorageQuery,
-  templatesQuery,
-} from "@/api/queries"
+import { capabilitiesQuery, clusterQuery } from "@/api/queries/cluster"
+import { composeConversionQuery, templatesQuery } from "@/api/queries/create"
+import { creatableQuery } from "@/api/queries/objects"
+import { databasesQuery, objectStorageQuery } from "@/api/queries/databases"
 import { useCheck, type Check } from "@/components/add/check"
 import { CreateForm, madeDomain } from "@/components/add/create-form"
 import type { Made } from "@/components/add/deploy-layout"
@@ -36,13 +31,8 @@ import {
   type KeptReason,
   type Managed,
 } from "@/model/compose"
-import {
-  creatable,
-  engineName,
-  missingTemplate,
-  unfinishedRequirement,
-  type TemplateFor,
-} from "@/model/databases"
+import { creatable, engineName } from "@/model/databases"
+import { missingTemplate, unfinishedRequirement, type TemplateFor } from "@/model/database-create"
 import {
   hostProblem,
   servedPortProblem,

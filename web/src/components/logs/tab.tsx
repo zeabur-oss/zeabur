@@ -7,7 +7,7 @@ import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 import WarningIcon from "~icons/ph/warning"
 
 import { toProblem, type Schemas, isUnread } from "@/api/client"
-import { followUrl, logHistoryQuery, logsQuery, type LogOptions } from "@/api/queries"
+import { followUrl, logHistoryQuery, logsQuery, type LogOptions } from "@/api/queries/logs"
 import { Ago } from "@/components/bits"
 import { EmptyPage } from "@/components/empty-page"
 import { Problem } from "@/components/problem"

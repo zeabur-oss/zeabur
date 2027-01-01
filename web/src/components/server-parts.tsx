@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
-import { nodesQuery } from "@/api/queries"
+import { nodesQuery } from "@/api/queries/nodes"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"

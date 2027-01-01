@@ -5,7 +5,7 @@ import PlusIcon from "~icons/ph/plus"
 import TrashIcon from "~icons/ph/trash"
 
 import { reading, type Schemas } from "@/api/client"
-import { scalingQuery } from "@/api/queries"
+import { scalingQuery } from "@/api/queries/usage"
 import { FormField } from "@/components/form-field"
 import { usePages } from "@/components/gate"
 import { FactValue, OverviewFact } from "@/components/overview-card"

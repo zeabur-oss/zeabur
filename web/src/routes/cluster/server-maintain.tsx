@@ -10,7 +10,7 @@ import {
   nodeMaintenancePlanQuery,
   nodesQuery,
   refreshNodes,
-} from "@/api/queries"
+} from "@/api/queries/nodes"
 import { Command } from "@/components/bits"
 import { useClusterTools } from "@/components/open-terminal"
 import { LoadingRows } from "@/components/page"

@@ -6,7 +6,7 @@ import CubeIcon from "~icons/ph/cube"
 import PlusIcon from "~icons/ph/plus"
 
 import { isUnread, reading } from "@/api/client"
-import { creatableQuery } from "@/api/queries"
+import { creatableQuery } from "@/api/queries/objects"
 import { Ago } from "@/components/bits"
 import { EmptyLine, EmptyPage, NothingFound } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"

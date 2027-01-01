@@ -3,7 +3,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { applyStoreFence, clusterGapsQuery, refresh, storeFencePlanQuery } from "@/api/queries"
+import { applyStoreFence, clusterGapsQuery, storeFencePlanQuery } from "@/api/queries/gaps"
+import { refresh } from "@/api/query-client"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
 

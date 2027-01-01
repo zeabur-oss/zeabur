@@ -2,20 +2,14 @@ import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test"
 import { QueryClient, QueryObserver } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import {
-  ZEABUR_EVERY,
-  buildsQuery,
-  eventsAboutQuery,
-  imageInspectionQuery,
-  projectQuery,
-  queryClient,
-  refreshFollowers,
-  soon,
-  starting,
-  volumeRestoresQuery,
-  withoutOwnedJobs,
-  zeaburQuery,
-} from "@/api/queries"
+import { ZEABUR_EVERY, zeaburQuery } from "@/api/queries/cluster"
+import { buildsQuery } from "@/api/queries/deployments"
+import { eventsAboutQuery } from "@/api/queries/events"
+import { imageInspectionQuery } from "@/api/queries/create"
+import { projectQuery, withoutOwnedJobs } from "@/api/queries/projects"
+import { queryClient, refreshFollowers, soon } from "@/api/query-client"
+import { starting } from "@/api/queries/databases"
+import { volumeRestoresQuery } from "@/api/queries/backups"
 import {
   buildRun,
   database,

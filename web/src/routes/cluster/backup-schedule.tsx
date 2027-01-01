@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useId } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { backupProjectsQuery } from "@/api/queries"
+import { backupProjectsQuery } from "@/api/queries/backups"
 import { ObjectName } from "@/components/backups"
 import { Ago } from "@/components/bits"
 import { FormField, NumberInput } from "@/components/form-field"

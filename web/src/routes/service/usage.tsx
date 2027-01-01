@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import WarningIcon from "~icons/ph/warning"
 
-import { historyQuery, usageQuery } from "@/api/queries"
+import { historyQuery, usageQuery } from "@/api/queries/usage"
 import { Hint, Segmented } from "@/components/bits"
 import { GroupRow } from "@/components/group"
 import { Refused } from "@/components/refused"

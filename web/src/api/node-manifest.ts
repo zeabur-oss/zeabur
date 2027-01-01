@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query"
 
-import { reviewOnce } from "@/api/queries"
+import { reviewOnce } from "@/api/query-client"
 import * as zeabur from "@/api/zeabur"
 
 /** One node as YAML, read each time it is opened. */

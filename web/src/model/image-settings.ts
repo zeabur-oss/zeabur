@@ -1,5 +1,5 @@
 import type { Schemas } from "@/api/client"
-import type { ObjectAddress } from "@/api/queries"
+import type { ObjectAddress } from "@/api/queries/objects"
 import { pullSecretsYaml } from "@/model/pull-secrets"
 
 /** The images of a service's containers and the Secrets its pods pull them with. */

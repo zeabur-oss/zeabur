@@ -2,7 +2,8 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { unreadWhy, isUnread, type Schemas, shownData } from "@/api/client"
-import { configMapsQuery, objectQuery, projectQuery } from "@/api/queries"
+import { configMapsQuery, objectQuery } from "@/api/queries/objects"
+import { projectQuery } from "@/api/queries/projects"
 import { useDraft } from "@/components/plan/draft"
 import { useT, type Translate } from "@/i18n"
 import { useProjectSummary } from "@/lib/project-name"

@@ -4,7 +4,7 @@ import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { projectQuery } from "@/api/queries"
+import { projectQuery } from "@/api/queries/projects"
 import * as zeabur from "@/api/zeabur"
 import { Activity, useStops, type Happened } from "@/components/activity"
 import { Ago, More } from "@/components/bits"
@@ -31,16 +31,10 @@ import { formatAgo, formatDayTime } from "@/lib/format"
 import { backupStanding, backupTrouble } from "@/model/backup-standing"
 import { outcomeHealth } from "@/model/backup-state"
 import { workloadsOf } from "@/model/database-parts"
-import {
-  amountsOf,
-  asksForBackups,
-  backsUp,
-  backupsOn,
-  lastRun,
-  storageFixed,
-  withoutPassword,
-  type Database,
-} from "@/model/databases"
+import { amountsOf, storageFixed } from "@/model/database-settings"
+import { asksForBackups, backsUp, backupsOn, lastRun } from "@/model/database-backups"
+import { withoutPassword } from "@/model/database-access"
+import { type Database } from "@/model/databases"
 import type { Event, Service } from "@/model/service"
 import { canGrow } from "@/model/storage"
 import type { DatabaseTab } from "@/lib/page-places"

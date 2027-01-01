@@ -12,9 +12,8 @@ import {
   applyNotifications,
   notificationsQuery,
   notificationsPlanQuery,
-  queryClient,
-  refresh as refreshQuery,
-} from "@/api/queries"
+} from "@/api/queries/alerts"
+import { queryClient, refresh as refreshQuery } from "@/api/query-client"
 import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { OpenComponentButton } from "@/components/component-installs"
 import { Fact, Facts } from "@/components/section"

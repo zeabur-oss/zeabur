@@ -6,7 +6,7 @@ import { useState } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnread, type Schemas } from "@/api/client"
-import { clusterSecurityQuery } from "@/api/queries"
+import { clusterSecurityQuery } from "@/api/queries/security"
 import { PodAlertsDrawer } from "@/components/alert-details"
 import { Ago } from "@/components/bits"
 import { useComponentEntries, useSummaryOf } from "@/components/component-entries"

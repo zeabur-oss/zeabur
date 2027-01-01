@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { projectQuery } from "@/api/queries"
+import { projectQuery } from "@/api/queries/projects"
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { FormField, TrimmedInput } from "@/components/form-field"

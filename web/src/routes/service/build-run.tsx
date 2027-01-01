@@ -5,7 +5,7 @@ import { Link, useParams } from "@tanstack/react-router"
 import { useState } from "react"
 
 import { toProblem, isUnread } from "@/api/client"
-import { logsQuery } from "@/api/queries"
+import { logsQuery } from "@/api/queries/logs"
 import { Segmented } from "@/components/bits"
 import { RunPhases } from "@/components/build-phases"
 import { BuildsNotAllowed } from "@/components/builds-not-allowed"

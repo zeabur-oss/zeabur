@@ -3,7 +3,7 @@
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { newTime } from "@/lib/backup-time"
-import { targetProblems, type BackupTarget, type TargetProblem } from "@/model/databases"
+import { targetProblems, type BackupTarget, type TargetProblem } from "@/model/database-backups"
 import { providerState, type ProviderState } from "@/lib/status"
 
 type Change = Schemas.Change

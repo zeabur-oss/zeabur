@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { projectsQuery } from "@/api/queries"
+import { projectsQuery } from "@/api/queries/projects"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { Problem } from "@/components/problem"
 import { useI18n, useT, type Translate } from "@/i18n"

@@ -3,7 +3,7 @@ import { useId, useState, type ReactNode } from "react"
 
 import { isUnread } from "@/api/client"
 import { membersQuery, type MemberChange } from "@/api/members"
-import { projectNamesQuery } from "@/api/queries"
+import { projectNamesQuery } from "@/api/queries/projects"
 import { FilterField } from "@/components/filter-field"
 import { useProjectMention } from "@/components/members/member-plan"
 import { Problem } from "@/components/problem"

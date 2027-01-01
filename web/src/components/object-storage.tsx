@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
-import { objectStorageQuery } from "@/api/queries"
+import { objectStorageQuery } from "@/api/queries/databases"
 import { useOpenAdd } from "@/components/add/open-add"
 import { GateTip, useGate } from "@/components/gate"
 import { StatusPill } from "@/components/status"

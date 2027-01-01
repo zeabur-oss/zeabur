@@ -1,7 +1,8 @@
 // How a database's backups stand, in words, from what the server concluded.
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
-import { backsUp, lastRun, type Database } from "@/model/databases"
+import { backsUp, lastRun } from "@/model/database-backups"
+import { type Database } from "@/model/databases"
 import type { Health } from "@/model/service"
 
 /** The headline: how far back the data can come, or why it cannot. */

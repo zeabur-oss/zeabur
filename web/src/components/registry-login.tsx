@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-import { secretKeysQuery } from "@/api/queries"
+import { secretKeysQuery } from "@/api/queries/objects"
 import { FormField } from "@/components/form-field"
 import { useT } from "@/i18n"
 import { loginComplete, newLogin, registrySecrets, type PullLogin } from "@/model/image-settings"

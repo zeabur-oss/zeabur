@@ -2,7 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { traceQuery, uptimeQuery } from "@/api/queries"
+import { traceQuery, uptimeQuery } from "@/api/queries/networking"
 import { checkFromBrowser, useBrowserChecks } from "@/components/browser-check"
 import { hasTls } from "@/components/route-trace"
 import { traceOf, type DomainEntry } from "@/model/domains"

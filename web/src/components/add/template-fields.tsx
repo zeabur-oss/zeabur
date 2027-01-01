@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
-import { secretKeysQuery } from "@/api/queries"
-import { clusterQuery } from "@/api/queries"
+import { secretKeysQuery } from "@/api/queries/objects"
+import { clusterQuery } from "@/api/queries/cluster"
 import { rules } from "@/api/rules"
 import type { DeployedTemplate } from "@/api/zeabur"
 import { useCheck } from "@/components/add/check"

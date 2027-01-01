@@ -5,7 +5,7 @@ import ListBulletsIcon from "~icons/ph/list-bullets"
 import TreeStructureIcon from "~icons/ph/tree-structure"
 
 import { type Schemas } from "@/api/client"
-import { projectQuery } from "@/api/queries"
+import { projectQuery } from "@/api/queries/projects"
 import { Segmented } from "@/components/bits"
 import { useDatabases } from "@/components/databases"
 import { CreateServiceButton } from "@/components/add/menu"

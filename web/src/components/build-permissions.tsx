@@ -5,8 +5,8 @@ import {
   applyBuildPermissions,
   buildPermissionsPlanQuery,
   clusterGapsQuery,
-  refresh,
-} from "@/api/queries"
+} from "@/api/queries/gaps"
+import { refresh } from "@/api/query-client"
 import { PlanDiffs, PlanFrame } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
 

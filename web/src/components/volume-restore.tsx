@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { reading, type Schemas } from "@/api/client"
-import { volumeRestoresQuery } from "@/api/queries"
+import { volumeRestoresQuery } from "@/api/queries/backups"
 import { rules } from "@/api/rules"
 import * as zeabur from "@/api/zeabur"
 import { GateTip, useGate } from "@/components/gate"

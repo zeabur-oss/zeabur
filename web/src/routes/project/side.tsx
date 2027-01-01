@@ -10,7 +10,7 @@ import LockSimpleIcon from "~icons/ph/lock-simple"
 import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 
 import { shownData, type Reading, type Schemas } from "@/api/client"
-import { projectChangesQuery } from "@/api/queries"
+import { projectChangesQuery } from "@/api/queries/projects"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { Ago } from "@/components/bits"

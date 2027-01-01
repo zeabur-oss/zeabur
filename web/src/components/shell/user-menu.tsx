@@ -9,14 +9,9 @@ import SignOutIcon from "~icons/ph/sign-out"
 import SunIcon from "~icons/ph/sun"
 import UserCircleIcon from "~icons/ph/user-circle"
 
-import {
-  capabilitiesQuery,
-  clusterNameQuery,
-  clusterQuery,
-  sessionQuery,
-  whoamiQuery,
-  zeaburQuery,
-} from "@/api/queries"
+import { capabilitiesQuery, clusterQuery, zeaburQuery } from "@/api/queries/cluster"
+import { clusterNameQuery } from "@/api/queries/settings"
+import { sessionQuery, whoamiQuery } from "@/api/queries/session"
 import { signOut } from "@/auth/session"
 import { usePages } from "@/components/gate"
 import { clusterPages } from "@/model/pages"

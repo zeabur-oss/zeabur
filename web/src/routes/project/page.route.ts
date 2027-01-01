@@ -1,10 +1,8 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
-import {
-  eventsQuery,
-  projectAlertsQuery,
-  projectGapsQuery,
-  projectProblemsQuery,
-} from "@/api/queries"
+import { eventsQuery } from "@/api/queries/events"
+import { projectAlertsQuery } from "@/api/queries/alerts"
+import { projectGapsQuery } from "@/api/queries/gaps"
+import { projectProblemsQuery } from "@/api/queries/problems"
 import { ensure, load, loadProject } from "@/routes/load"
 import { projectSearch } from "@/routes/search"
 import { rootRoute } from "@/routes/root"

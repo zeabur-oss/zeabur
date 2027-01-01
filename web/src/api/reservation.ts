@@ -3,7 +3,7 @@
 import { queryOptions } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { refresh, reviewOnce } from "@/api/queries"
+import { refresh, reviewOnce } from "@/api/query-client"
 import * as zeabur from "@/api/zeabur"
 
 export const reservationQuery = (node: string) =>

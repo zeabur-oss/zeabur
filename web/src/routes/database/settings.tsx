@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { usageQuery } from "@/api/queries"
+import { usageQuery } from "@/api/queries/usage"
 import * as zeabur from "@/api/zeabur"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
@@ -35,17 +35,19 @@ import { unreadAsWhole } from "@/lib/status"
 import { dimensionOf } from "@/model/compute-edit"
 import {
   amountsOf,
-  commands,
-  databaseAddress,
-  databaseRef,
   dragonflyLeastMemory,
-  engineName,
-  memberChoices,
-  operatorName,
   resourcesOf,
   shapeForm,
   storageFixed,
   type Amounts,
+} from "@/model/database-settings"
+import {
+  commands,
+  databaseAddress,
+  databaseRef,
+  engineName,
+  memberChoices,
+  operatorName,
   type Database,
 } from "@/model/databases"
 import type { Choice } from "@/model/service-servers"

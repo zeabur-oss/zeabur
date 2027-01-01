@@ -5,11 +5,8 @@ import WarningIcon from "~icons/ph/warning"
 
 import { isUnread, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import {
-  refresh as refreshQuery,
-  s3DestinationsPlanQuery,
-  s3DestinationsQuery,
-} from "@/api/queries"
+import { refresh as refreshQuery } from "@/api/query-client"
+import { s3DestinationsPlanQuery, s3DestinationsQuery } from "@/api/queries/backups"
 import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { FormField } from "@/components/form-field"
 import { GateTip, gateOf, useGateReason } from "@/components/gate"

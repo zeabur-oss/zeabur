@@ -2,7 +2,7 @@
 // other tools.
 import { ConnectedServices, ConnectionDetails, FromComputer, Step } from "@/components/connection"
 import { useT } from "@/i18n"
-import { portForward } from "@/model/databases"
+import { portForward } from "@/model/database-access"
 import { connectable, type ObjectStorage } from "@/model/object-storage"
 import { Credentials } from "@/routes/object-storage/credentials"
 import { Keys } from "@/routes/object-storage/keys"

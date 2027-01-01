@@ -9,7 +9,7 @@ import ShieldCheckIcon from "~icons/ph/shield-check"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
 import type { Schemas } from "@/api/client"
-import { projectAttacksQuery } from "@/api/queries"
+import { projectAttacksQuery } from "@/api/queries/security"
 import { More } from "@/components/bits"
 import { Behavior } from "@/components/findings"
 import { OverviewPart } from "@/components/overview-card"

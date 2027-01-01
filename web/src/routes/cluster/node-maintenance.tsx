@@ -9,7 +9,7 @@ import TrashIcon from "~icons/ph/trash"
 import WrenchIcon from "~icons/ph/wrench"
 
 import type { Schemas } from "@/api/client"
-import { applyNodeMaintenance, nodeMaintenancePlanQuery, refreshNodes } from "@/api/queries"
+import { applyNodeMaintenance, nodeMaintenancePlanQuery, refreshNodes } from "@/api/queries/nodes"
 import { PlanFrame } from "@/components/cluster-plan"
 import { useClusterGate } from "@/components/gate"
 import { useT } from "@/i18n"

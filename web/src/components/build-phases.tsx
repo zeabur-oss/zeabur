@@ -9,7 +9,7 @@ import MinusCircleIcon from "~icons/ph/minus-circle"
 import XCircleIcon from "~icons/ph/x-circle"
 
 import { isUnread } from "@/api/client"
-import { buildPhasesQuery } from "@/api/queries"
+import { buildPhasesQuery } from "@/api/queries/deployments"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { cn } from "@/lib/utils"

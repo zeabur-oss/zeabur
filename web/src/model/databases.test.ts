@@ -13,32 +13,37 @@ import {
   backupFieldsUnknown,
   backupsSummary,
   backupsNotes,
+  newBackupTarget,
+  asksForBackups,
+  ownBackups,
+  targetProblems,
+} from "@/model/database-backups"
+import {
   commands,
-  connectionUri,
-  createDatabase,
   databaseAddress,
   deleteDatabase,
   databaseEventObjects,
+  operatorName,
+  creatable,
+  type Database,
+} from "@/model/databases"
+import { connectionUri, outside } from "@/model/database-access"
+import {
+  createDatabase,
   nameProblem,
-  newBackupTarget,
   newDatabase,
-  outside,
-  dragonflyLeastMemory,
-  amountsOf,
-  shapeForm,
   startingResources,
   missingTemplate,
   memberOptions,
   unfinishedRequirement,
   versionChoices,
-  operatorName,
-  creatable,
-  asksForBackups,
-  ownBackups,
+} from "@/model/database-create"
+import {
+  dragonflyLeastMemory,
+  amountsOf,
+  shapeForm,
   storageProblem,
-  targetProblems,
-  type Database,
-} from "@/model/databases"
+} from "@/model/database-settings"
 import { echoT, objectKind, objectList, objectSummary, pod } from "@/test/fixtures"
 
 const templates = [postgresTemplate(), ...engineTemplates()]

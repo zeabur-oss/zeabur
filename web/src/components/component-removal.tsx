@@ -4,7 +4,7 @@ import { useState } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
-import { componentPlanQuery, componentUsersQuery } from "@/api/queries"
+import { componentPlanQuery, componentUsersQuery } from "@/api/queries/components"
 import { useSummaryOf } from "@/components/component-entries"
 import { Conflicts } from "@/components/component-notices"
 import { ComponentSteps } from "@/components/component-steps"

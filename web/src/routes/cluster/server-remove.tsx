@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { applyNodeMaintenance, nodeMaintenancePlanQuery, refreshNodes } from "@/api/queries"
+import { applyNodeMaintenance, nodeMaintenancePlanQuery, refreshNodes } from "@/api/queries/nodes"
 import { Command } from "@/components/bits"
 import { PlanFrame } from "@/components/cluster-plan"
 import { Consequence, Frame } from "@/components/members/frame"

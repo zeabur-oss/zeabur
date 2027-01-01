@@ -6,7 +6,8 @@ import { ActButton, type Act } from "@/components/act"
 import { useGate } from "@/components/gate"
 import { useDraftPlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
-import { backUpNowSummary, backupFieldsUnknown, type Database } from "@/model/databases"
+import { backUpNowSummary, backupFieldsUnknown } from "@/model/database-backups"
+import { type Database } from "@/model/databases"
 
 /** Backups are known to be off, so starting them overwrites none that could not be read. */
 export const startable = (database: Database) =>

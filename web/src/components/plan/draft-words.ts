@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { projectPlanQuery } from "@/api/queries"
+import { projectPlanQuery } from "@/api/queries/projects"
 import type { Draft, SaidEdit } from "@/components/plan/draft"
 import { replacementKey } from "@/model/replace-effects"
 import { bounded } from "@/components/plan/groups"

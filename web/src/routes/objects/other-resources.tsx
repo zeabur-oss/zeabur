@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { placementQuery } from "@/api/queries"
+import { placementQuery } from "@/api/queries/objects"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"

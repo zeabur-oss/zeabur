@@ -6,8 +6,8 @@ import {
   applyClusterBackups,
   clusterBackupsPlanQuery,
   clusterBackupsQuery,
-  refresh,
-} from "@/api/queries"
+} from "@/api/queries/backups"
+import { refresh } from "@/api/query-client"
 import { ClusterWriteLines, PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { useT } from "@/i18n"
 import { writeThing } from "@/model/cluster-backups"

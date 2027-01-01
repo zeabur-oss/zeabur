@@ -7,7 +7,7 @@ import ArchiveIcon from "~icons/ph/archive"
 import WarningIcon from "~icons/ph/warning"
 
 import { reading, type Schemas } from "@/api/client"
-import { databaseBackupsQuery } from "@/api/queries"
+import { databaseBackupsQuery } from "@/api/queries/databases"
 import * as zeabur from "@/api/zeabur"
 import { CoverageState, lastOf, useBackups, type Coverage } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
@@ -19,7 +19,7 @@ import { Button, buttonVariants } from "@zeabur-oss/design-system/components/but
 import { Card } from "@zeabur-oss/design-system/components/card"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
-import { backUpNowSummary } from "@/model/databases"
+import { backUpNowSummary } from "@/model/database-backups"
 import {
   backupFates,
   dataFate,

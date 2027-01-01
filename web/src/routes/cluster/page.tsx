@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { shownData } from "@/api/client"
-import { clusterAlertsQuery, clusterGapsQuery, clusterHealthQuery } from "@/api/queries"
+import { clusterAlertsQuery } from "@/api/queries/alerts"
+import { clusterGapsQuery } from "@/api/queries/gaps"
+import { clusterHealthQuery } from "@/api/queries/cluster"
 import { useStaleSince } from "@/api/stale"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { UnreadKinds, Unusable } from "@/components/refused"

@@ -1,5 +1,5 @@
 import { createRoute, lazyRouteComponent, redirect } from "@tanstack/react-router"
-import { clusterQuery, upgradesQuery } from "@/api/queries"
+import { clusterQuery, upgradesQuery } from "@/api/queries/cluster"
 import { ensure, load } from "@/routes/load"
 import { gitHubAppContinueSearch, gitHubAppSearch } from "@/routes/search"
 import { route as layout } from "@/routes/cluster/layout.route"
