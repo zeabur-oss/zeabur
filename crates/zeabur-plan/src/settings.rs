@@ -898,12 +898,7 @@ impl<'a> Planner<'a> {
             ));
         }
         let named = test(&format!("{slot}/name"), json!(name));
-        self.patch(
-            index,
-            std::iter::once(named)
-                .chain(changes.into_iter().flatten())
-                .collect(),
-        )
+        self.patch(index, std::iter::once(named).chain(changes).collect())
     }
 
     #[expect(
@@ -1141,7 +1136,7 @@ impl<'a> Planner<'a> {
         }
         let mut operations = edit_operations(self.current(index), &wanted);
         if keys == Some(DataKind::Secret) {
-            as_string_data(&mut operations);
+            operations = as_string_data(operations);
         }
         if operations.is_empty() {
             return Err(error(
@@ -1150,15 +1145,13 @@ impl<'a> Planner<'a> {
                 "The edited copy is the same as the object.",
             ));
         }
-        let changes_keys = operations.iter().flatten().any(|operation| {
+        let changes_keys = operations.iter().any(|operation| {
             let field = operation.path().tokens().next();
             field.is_some_and(|field| {
                 ["data", "stringData", "binaryData"].contains(&&*field.decoded())
             })
         });
-        for operation in operations {
-            self.patch(index, operation)?;
-        }
+        self.patch(index, operations)?;
         if let Some(data_kind) = keys
             && changes_keys
         {
@@ -1213,27 +1206,25 @@ fn object_of(yaml: &str) -> Result<Value, PlanError> {
     })
 }
 
-/// A Secret edit's `data` values as one `add` of `/stringData`, in the first operation that sets
-/// one: the write carries the values the person typed as text, and kube-apiserver folds them into
+/// A Secret edit's `data` values as one `add` of `/stringData`, where the first of them was set:
+/// the write carries the values the person typed as text, and kube-apiserver folds them into
 /// `data` [k8s-secret]. A value that is not UTF-8 text stays in `data`.
 ///
 /// [k8s-secret]: https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/secret-v1/
-fn as_string_data(operations: &mut [Vec<PatchOperation>]) {
+fn as_string_data(operations: Vec<PatchOperation>) -> Vec<PatchOperation> {
     let mut string_data = Map::new();
     let mut first = None;
-    for (at, operation) in operations.iter_mut().enumerate() {
-        let moved = string_data.len();
-        *operation = std::mem::take(operation)
-            .into_iter()
-            .filter_map(|patch| without_text_values(patch, &mut string_data))
-            .collect();
-        if string_data.len() > moved {
-            first.get_or_insert(at);
+    let mut out = Vec::new();
+    for operation in operations {
+        out.extend(without_text_values(operation, &mut string_data));
+        if first.is_none() && !string_data.is_empty() {
+            first = Some(out.len());
         }
     }
-    if let Some(operation) = first.and_then(|at| operations.get_mut(at)) {
-        operation.push(add("/stringData", Value::Object(string_data)));
+    if let Some(at) = first {
+        out.insert(at, add("/stringData", Value::Object(string_data)));
     }
+    out
 }
 
 /// `patch` without the `data` values it sets that are UTF-8 text, which go to `string_data`;

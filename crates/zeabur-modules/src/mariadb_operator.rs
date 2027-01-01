@@ -56,7 +56,7 @@ use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason,
 use self::crd::{Backup, ConditionStatus, MariaDB, MariaDbSpec, S3};
 use crate::backups::{Location, Recorded, Run, Schedule, Target, TargetKind, stored_and_newest};
 use crate::databases::{
-    self, AppUser, Backups, Connection, Database, DatabaseRead, Details, Engine, Overview,
+    self, AppUser, Backups, Connection, Database, DatabaseRead, Details, Engine, Objects, Overview,
     RestoreStage, State, Store,
 };
 use crate::{Module, NotReadable, Read, filled, try_parsed};
@@ -379,7 +379,7 @@ fn read_backups(
 ///
 /// # Errors
 ///
-/// When the `MariaDB` or one of its backup Jobs does not read as its kind.
+/// When the `MariaDB` or one of the project's Jobs does not read as its kind.
 #[expect(
     clippy::disallowed_types,
     reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
@@ -387,18 +387,14 @@ fn read_backups(
 pub fn database(
     namespace: &str,
     object: &DynamicObject,
-    backups: &[DynamicObject],
-    jobs: &[DynamicObject],
+    with: &Objects,
 ) -> Result<DatabaseRead, NotReadable> {
     let server = try_parsed::<MariaDB>(object)?;
     let spec = &server.spec;
     let name = object.metadata.name.clone().unwrap_or_default();
-    let jobs = jobs
-        .iter()
-        .map(try_parsed)
-        .collect::<Result<Vec<Job>, _>>()?;
+    let jobs = with.jobs()?;
     let (copy, failure) =
-        databases::restore_job(&jobs, &format!("{name}-restore"), &object.metadata);
+        databases::restore_job(jobs, &format!("{name}-restore"), &object.metadata);
     let members = spec.replicas.unwrap_or(1);
     let state = state(&server);
     let ready = if state == State::Ready { members } else { 0 };
@@ -442,7 +438,7 @@ pub fn database(
             restored: databases::restored(&object.metadata, state, copy),
             ..Details::default()
         },
-        backups: read_backups(namespace, &name, state, backups, &jobs),
+        backups: read_backups(namespace, &name, state, with.of(&BACKUPS), jobs),
     })
 }
 
@@ -741,10 +737,32 @@ mod tests {
                 "metadata": {"name": "maria", "namespace": "shop"},
                 "spec": spec
             }));
-            let error = super::database("shop", &server, &[], &[]).unwrap_err();
+            let error = super::database("shop", &server, &Objects::default()).unwrap_err();
             assert_eq!(
                 (error.kind.as_str(), error.name.as_str()),
                 ("MariaDB", "maria")
+            );
+        }
+    }
+
+    #[test]
+    fn a_job_that_does_not_read_is_the_error_of_each_server() {
+        let mut with = Objects::default();
+        let job = object(serde_json::json!({
+            "apiVersion": "batch/v1", "kind": "Job",
+            "metadata": {"name": "nightly-1", "namespace": "shop"},
+            "spec": {"backoffLimit": "six"}
+        }));
+        with.insert(databases::JOBS, vec![job]);
+        for name in ["one", "two"] {
+            let server = object(serde_json::json!({
+                "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+                "metadata": {"name": name, "namespace": "shop"}, "spec": {}
+            }));
+            let error = super::database("shop", &server, &with).unwrap_err();
+            assert_eq!(
+                (error.kind.as_str(), error.name.as_str()),
+                ("Job", "nightly-1")
             );
         }
     }

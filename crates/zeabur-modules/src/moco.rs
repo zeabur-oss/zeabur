@@ -66,7 +66,7 @@ use crate::backups::{
 };
 use crate::databases::{
     self, AppUser, ArchiveBreak, ArchiveBreakReason, Backups, Connection, Database, DatabaseRead,
-    Details, Engine, Overview, RecoveryWindow, RestoreCause, State, Store,
+    Details, Engine, Objects, Overview, RecoveryWindow, RestoreCause, State, Store,
 };
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
@@ -478,7 +478,7 @@ pub fn explain_restore(database: &mut Database, log: &str) {
 ///
 /// # Errors
 ///
-/// When the `MySQLCluster` or one of its backup Jobs does not read as its kind.
+/// When the `MySQLCluster` or one of the project's Jobs does not read as its kind.
 #[expect(
     clippy::too_many_lines,
     reason = "one object's fields, read top to bottom"
@@ -490,8 +490,7 @@ pub fn explain_restore(database: &mut Database, log: &str) {
 pub fn database(
     namespace: &str,
     object: &DynamicObject,
-    policies: &[DynamicObject],
-    jobs: &[DynamicObject],
+    with: &Objects,
 ) -> Result<DatabaseRead, NotReadable> {
     let cluster = try_parsed::<MySQLCluster>(object)?;
     let spec = &cluster.spec;
@@ -499,7 +498,8 @@ pub fn database(
     let name = object.metadata.name.clone().unwrap_or_default();
     let named = filled(spec.backup_policy_name.as_ref());
     // Only this cluster's own policy, so another cluster's unreadable one does not hide this one.
-    let (policies, gaps): (Vec<_>, Vec<_>) = policies
+    let (policies, gaps): (Vec<_>, Vec<_>) = with
+        .of(&BACKUP_POLICIES)
         .iter()
         .filter(|p| {
             let wanted = named.is_some() && named.as_deref() == p.metadata.name.as_deref();
@@ -513,16 +513,13 @@ pub fn database(
         })
         .map(read_policy)
         .unzip();
-    let jobs = jobs
-        .iter()
-        .map(try_parsed)
-        .collect::<Result<Vec<Job>, _>>()?;
+    let jobs = with.jobs()?;
     let members = spec.replicas.unwrap_or(1);
-    let (job, failure) = databases::restore_job(&jobs, &restore_job(&name), &object.metadata);
+    let (job, failure) = databases::restore_job(jobs, &restore_job(&name), &object.metadata);
     let (state, job_problem) = if job == Outcome::Failed {
         (State::Failed, failure)
     } else {
-        with_setup(state(&cluster, members), &name, &jobs)
+        with_setup(state(&cluster, members), &name, jobs)
     };
     let copy = if status.is_some_and(|s| s.restored_time.is_some()) {
         Outcome::Succeeded
@@ -601,7 +598,7 @@ pub fn database(
             last_backup.as_ref(),
             state,
             &policies,
-            &jobs,
+            jobs,
             gaps.into_iter().flatten().collect(),
         ),
     })
@@ -914,7 +911,7 @@ mod tests {
         let mut none = cluster(&serde_json::json!({}));
         none.data.as_object_mut().unwrap().remove("spec");
         for object in [broken, bare, none] {
-            let error = super::database("shop", &object, &[], &[]).unwrap_err();
+            let error = super::database("shop", &object, &Objects::default()).unwrap_err();
             assert_eq!(
                 (error.kind.as_str(), error.name.as_str()),
                 ("MySQLCluster", "mysql")
@@ -1045,8 +1042,9 @@ mod tests {
                          "labels": {"zeabur.com/database": "other"}},
             "spec": {}
         }));
-        let db = super::database("shop", &cluster(&serde_json::json!({})), &[other], &[]);
-        assert!(db.is_ok());
+        let mut with = Objects::default();
+        with.insert(BACKUP_POLICIES, vec![other]);
+        assert!(super::database("shop", &cluster(&serde_json::json!({})), &with).is_ok());
     }
 
     #[test]

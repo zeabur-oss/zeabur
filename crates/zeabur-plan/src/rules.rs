@@ -458,9 +458,8 @@ fn is_noise(path: &str) -> bool {
         ]
         .iter()
         .any(|noise| {
-            path == *noise
-                || path.starts_with(&format!("{noise}."))
-                || path.starts_with(&format!("{noise}["))
+            path.strip_prefix(noise)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
         })
 }
 

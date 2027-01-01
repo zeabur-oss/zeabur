@@ -516,15 +516,12 @@ pub fn restorable(
     volumes: &[Volume],
 ) -> Findings {
     // `findings` names a schedule that does not read.
-    let (schedules, _) = self::schedules(schedules).partial();
+    let (schedules, _) = each::<K8upSchedule>(schedules).partial();
     let (read, unread) = each::<Snapshot>(snapshots.unwrap_or_default()).partial();
     let mut out = Findings::default();
     let mut without = Vec::new();
     for volume in volumes {
-        let Some(from) = position_of(&schedules, &volume.name)
-            .and_then(|at| schedules.get(at))
-            .and_then(destination)
-        else {
+        let Some(from) = schedule_of(&schedules, &volume.name).and_then(destination) else {
             continue;
         };
         let target = Target {
@@ -670,23 +667,11 @@ pub struct RestoreView {
     clippy::disallowed_types,
     reason = "takes the generic list (`crate::Reading::Objects`)"
 )]
-fn each<'a, K>(objects: impl IntoIterator<Item = &'a DynamicObject>) -> Listed<K, NotReadable>
+pub fn each<'a, K>(objects: impl IntoIterator<Item = &'a DynamicObject>) -> Listed<K, NotReadable>
 where
     K: kube::Resource + serde::de::DeserializeOwned,
 {
     objects.into_iter().map(try_parsed).collect()
-}
-
-/// The `Schedule`s among `objects`.
-///
-/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
-/// does not read is named.
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the generic list (`crate::Reading::Objects`)"
-)]
-pub fn schedules(objects: &[DynamicObject]) -> Listed<K8upSchedule, NotReadable> {
-    each(objects)
 }
 
 /// The name of the `Schedule`, Secret and `PodConfig` that Zeabur makes to back `claim` up alone.
@@ -715,19 +700,13 @@ pub fn covering_schedule(schedules: Vec<K8upSchedule>, volume: &Volume) -> Optio
 
 /// The `Schedule` made for `claim` alone, else one whose backups select the claim's label.
 #[must_use]
-pub fn schedule_of(schedules: Vec<K8upSchedule>, claim: &str) -> Option<K8upSchedule> {
-    let at = position_of(&schedules, claim)?;
-    schedules.into_iter().nth(at)
-}
-
-/// Where in `schedules` the one of `claim` is; see [`schedule_of`].
-fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
+pub fn schedule_of<'a>(schedules: &'a [K8upSchedule], claim: &str) -> Option<&'a K8upSchedule> {
     let own = schedule_name(claim);
     let by_name = schedules
         .iter()
-        .position(|s| s.metadata.name.as_deref() == Some(own.as_str()));
+        .find(|s| s.metadata.name.as_deref() == Some(own.as_str()));
     let by_label = || {
-        schedules.iter().position(|s| {
+        schedules.iter().find(|s| {
             schedule_selectors(s).iter().any(|selector| {
                 selector
                     .match_labels
@@ -747,31 +726,24 @@ fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
 /// Without a schedule it is the one `noted` on the claim ([`REPOSITORY_ANNOTATION`]), or the newest
 /// snapshot's. The newest one is not there when the backups moved and stopped before the first one
 /// in the new repository.
-///
-/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
-/// does not read is named.
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the generic list (`crate::Reading::Objects`)"
-)]
+#[must_use]
 pub fn snapshots(
-    objects: &[DynamicObject],
+    read: &[Snapshot],
     schedule: Option<&K8upSchedule>,
     noted: Option<&str>,
     claim: &str,
     created_at: Option<Timestamp>,
-) -> Listed<SnapshotView, NotReadable> {
-    let (read, unread) = each::<Snapshot>(objects).partial();
+) -> Vec<SnapshotView> {
     let kept_at = schedule.map_or_else(
         || {
             noted.map(str::to_owned).or_else(|| {
-                let newest = taken_of(&read, claim).max_by_key(|o| o.spec.date.0);
+                let newest = taken_of(read, claim).max_by_key(|o| o.spec.date.0);
                 newest.map(|o| o.spec.repository.clone())
             })
         },
         destination,
     );
-    let mut out: Vec<SnapshotView> = taken_of(&read, claim)
+    let mut out: Vec<SnapshotView> = taken_of(read, claim)
         .map(|o| SnapshotView {
             elsewhere: kept_at.as_ref() != Some(&o.spec.repository),
             before_claim: !existed(created_at, Some(o.spec.date.0)),
@@ -781,7 +753,7 @@ pub fn snapshots(
         })
         .collect();
     out.sort_by_key(|s| std::cmp::Reverse(s.taken_at));
-    Listed::new(out, unread)
+    out
 }
 
 /// A claim's backups in one repository, from its `Snapshot`s (see "Stored backups").
@@ -1660,17 +1632,17 @@ mod tests {
             "spec": {"backup": {"labelSelectors": 3}}
         }));
         let all = [broken, by_selector, schedule(json!({}))];
-        let (read, unread) = schedules(&all).partial();
-        let found = schedule_of(read.clone(), "cache");
+        let (read, unread) = each(&all).partial();
+        let found = schedule_of(&read, "cache");
         assert_eq!(
-            found.and_then(|s| s.metadata.name).as_deref(),
+            found.and_then(|s| s.metadata.name.as_deref()),
             Some("shared")
         );
         assert_eq!(unread.len(), 1);
         assert_eq!(unread[0].name, "broken");
-        let own = schedule_of(read, "uploads");
+        let own = schedule_of(&read, "uploads");
         assert_eq!(
-            own.and_then(|s| s.metadata.name).as_deref(),
+            own.and_then(|s| s.metadata.name.as_deref()),
             Some("uploads-backup")
         );
     }
@@ -1806,7 +1778,7 @@ mod tests {
         let own = schedule(json!({"backup": {"schedule": "0 3 * * *",
             "labelSelectors": [{"matchLabels": {VOLUME_LABEL: "uploads"}}]}}));
         let covering = |all: &[DynamicObject], volume: &Volume| {
-            covering_schedule(schedules(all).partial().0, volume).and_then(|s| s.metadata.name)
+            covering_schedule(each(all).partial().0, volume).and_then(|s| s.metadata.name)
         };
         let uploads = claim("uploads");
         let all = [
@@ -1841,19 +1813,14 @@ mod tests {
                          "paths": ["/data/uploads"]}
             }))
         };
-        let (listed, unread) = snapshots(
-            &[
-                at("old", "2026-10-01T03:00:00Z"),
-                at("new", "2026-10-02T03:00:00Z"),
-                at("bad", "yesterday"),
-                snapshot("earlier", "s3:https://other/b", json!(["/data/uploads"])),
-            ],
-            Some(&schedule),
-            None,
-            "uploads",
-            None,
-        )
+        let (read, unread) = each(&[
+            at("old", "2026-10-01T03:00:00Z"),
+            at("new", "2026-10-02T03:00:00Z"),
+            at("bad", "yesterday"),
+            snapshot("earlier", "s3:https://other/b", json!(["/data/uploads"])),
+        ])
         .partial();
+        let listed = snapshots(&read, Some(&schedule), None, "uploads", None);
         let listed: Vec<_> = listed
             .iter()
             .map(|s| (s.id.as_str(), s.repository.as_str(), s.elsewhere))

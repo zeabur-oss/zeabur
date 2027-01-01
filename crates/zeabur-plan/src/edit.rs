@@ -187,15 +187,14 @@ fn merged(
 }
 
 /// The operations that turn `current`, the object as read, into `edited`, the object as the
-/// person wrote it: one group per change, after a `test` of the metadata field it is the first
-/// to change.
+/// person wrote it, with a `test` of each metadata field before its first change.
 #[must_use]
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn edit_operations(current: &Value, edited: &Value) -> Vec<Vec<PatchOperation>> {
+pub fn edit_operations(current: &Value, edited: &Value) -> Vec<PatchOperation> {
     let wanted = kept(current, edited);
     let json_patch::Patch(diff) = json_patch::diff(current, &wanted);
     let generation = current
@@ -204,17 +203,14 @@ pub fn edit_operations(current: &Value, edited: &Value) -> Vec<Vec<PatchOperatio
     let mut tested = BTreeSet::new();
     let mut out = Vec::new();
     for operation in diff {
-        let path = operation.path();
-        let mut operations = Vec::new();
         if generation
-            && let Some(field) = metadata_field(path.as_str())
+            && let Some(field) = metadata_field(operation.path().as_str())
             && tested.insert(field.clone())
             && let Some(value) = current.pointer(&field)
         {
-            operations.push(test(&field, value.clone()));
+            out.push(test(&field, value.clone()));
         }
-        operations.push(operation);
-        out.push(operations);
+        out.push(operation);
     }
     out
 }
@@ -227,10 +223,7 @@ pub fn edit_operations(current: &Value, edited: &Value) -> Vec<Vec<PatchOperatio
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 pub fn guarded_edit(current: &Value, edited: &Value) -> Option<Vec<PatchOperation>> {
-    let mut operations: Vec<_> = edit_operations(current, edited)
-        .into_iter()
-        .flatten()
-        .collect();
+    let mut operations = edit_operations(current, edited);
     (!operations.is_empty()).then(|| {
         if let Some(test) = crate::plan::precondition(Some(current), &operations) {
             operations.insert(0, test);
@@ -255,11 +248,7 @@ mod tests {
     use crate::json::{apply_patch, replace};
 
     fn patched(current: &Value, edited: &Value) -> Value {
-        let operations: Vec<PatchOperation> = edit_operations(current, edited)
-            .into_iter()
-            .flatten()
-            .collect();
-        apply_patch(current, &operations).unwrap()
+        apply_patch(current, &edit_operations(current, edited)).unwrap()
     }
 
     /// A small Deployment-like object: keyed containers with keyed env, and an unkeyed list.
@@ -334,8 +323,7 @@ mod tests {
                 }
             }
             let paths: Vec<String> = edit_operations(&current, &edited)
-                .into_iter()
-                .flatten()
+                .iter()
                 .map(|o| o.path().to_string())
                 .collect();
             let containers = "/spec/template/spec/containers";
@@ -405,12 +393,7 @@ mod tests {
     #[test]
     fn a_label_change_tests_the_labels_as_read_when_the_generation_pins_the_object() {
         let edited = json!({"metadata": {"name": "x", "labels": {"tier": "web", "team": "b"}}});
-        let operations = |current: &Value| -> Vec<PatchOperation> {
-            edit_operations(current, &edited)
-                .into_iter()
-                .flatten()
-                .collect()
-        };
+        let operations = |current: &Value| edit_operations(current, &edited);
         let labels = json!({"tier": "web", "team": "a"});
         let versioned = json!({"metadata": {"name": "x", "generation": 1, "labels": labels}});
         assert_eq!(

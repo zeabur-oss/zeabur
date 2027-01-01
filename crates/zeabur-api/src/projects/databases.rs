@@ -464,17 +464,11 @@ impl Listed {
         project: &str,
         jobs: &[Job],
     ) -> Found {
-        let mut with = Objects::default();
-        if self.clusters.iter().any(|(provider, clusters)| {
+        let needed = self.clusters.iter().any(|(provider, clusters)| {
             provider.with.contains(&databases::JOBS)
                 && clusters.as_ref().is_ok_and(|c| !c.is_empty())
-        }) {
-            let jobs = jobs
-                .iter()
-                .filter_map(|job| serde_json::from_value(serde_json::to_value(job).ok()?).ok())
-                .collect();
-            with.insert(databases::JOBS, jobs);
-        }
+        });
+        let with = Objects::of_jobs(if needed { jobs.to_vec() } else { Vec::new() });
         found(catalogue, project, self.clusters, &with, &[], self.errors)
     }
 }
