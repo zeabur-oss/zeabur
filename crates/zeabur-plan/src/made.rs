@@ -201,20 +201,23 @@ pub(crate) fn made(
         .map(|d| &d.resource)
         .filter(|other| other.group != resource.group)
         .collect();
-    let operators = others.iter().chain([&resource]).map(|r| r.group.as_str());
-    let operators = operators.collect();
-    let ours = reached(reads, resource, name, &operators);
-    let theirs: BTreeSet<_> = others
-        .iter()
-        .flat_map(|other| reached(reads, other, name, &operators))
-        .collect();
+    let split = (!others.is_empty()).then(|| {
+        let operators = others.iter().chain([&resource]).map(|r| r.group.as_str());
+        let operators = operators.collect();
+        let theirs: BTreeSet<_> = others
+            .iter()
+            .flat_map(|other| reached(reads, other, name, &operators))
+            .collect();
+        (reached(reads, resource, name, &operators), theirs)
+    });
     for (object, meta) in &objects {
         if !made_for(meta, None, Some((label, name))) || owned(meta) || object.resource == *resource
         {
             continue;
         }
-        let key = key(object);
-        if theirs.contains(&key) || !others.is_empty() && !ours.contains(&key) {
+        if let Some((ours, theirs)) = &split
+            && (theirs.contains(&key(object)) || !ours.contains(&key(object)))
+        {
             out.warnings.push(used_by(object, name));
             continue;
         }

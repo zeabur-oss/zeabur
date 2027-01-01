@@ -1,0 +1,10 @@
+description: "An Ingress made again under its name is not in maintenance. The maintenance Ingress still there belongs to the one before it, and the garbage collector deletes it."
+operation: mutation.plan
+params:
+  kinds: [{group: traefik.io, kind: Middleware, plural: middlewares, namespaced: true}]
+  request:
+    changes:
+      - op: maintenance
+        route: {kind: Ingress, name: shop}
+        hostname: www.shop.example.test
+        enabled: false
