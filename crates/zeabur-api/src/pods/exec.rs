@@ -595,11 +595,28 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(10);
 
+    /// One connection in memory, whose buffers stay as small as they are made.
+    struct Once(Option<DuplexStream>);
+
+    impl axum::serve::Listener for Once {
+        type Io = DuplexStream;
+        type Addr = ();
+
+        async fn accept(&mut self) -> (DuplexStream, ()) {
+            match self.0.take() {
+                Some(stream) => (stream, ()),
+                None => std::future::pending().await,
+            }
+        }
+
+        fn local_addr(&self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
     /// A terminal whose browser has stopped reading, with its output held up.
     struct Stalled {
-        browser: tokio_tungstenite::WebSocketStream<
-            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-        >,
+        browser: tokio_tungstenite::WebSocketStream<DuplexStream>,
         /// What the process reads.
         typed: DuplexStream,
         sign_out: tokio::sync::watch::Sender<bool>,
@@ -629,15 +646,14 @@ mod tests {
                 upgrade.on_upgrade(move |socket| relay(socket, session, idle, Some(signed_out))),
             )
         });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
+        let (near, far) = duplex(4096);
         let router = axum::Router::new().route("/", route);
-        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        let (browser, _) = tokio_tungstenite::connect_async(format!("ws://{address}/"))
+        tokio::spawn(async move { axum::serve(Once(Some(far)), router).await.unwrap() });
+        let (browser, _) = tokio_tungstenite::client_async("ws://localhost/", near)
             .await
             .unwrap();
         let flood = vec![b'y'; 64 * 1024];
-        // Until the sockets' buffers are full and nothing more is taken.
+        // Until every buffer is full and nothing more is taken.
         while tokio::time::timeout(Duration::from_millis(300), printed.write_all(&flood))
             .await
             .is_ok()
