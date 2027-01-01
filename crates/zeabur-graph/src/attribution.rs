@@ -12,7 +12,8 @@ use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::{Metadata, Resource};
 use zeabur_model::adapters::provenance::is_helm_release_secret;
-use zeabur_model::adapters::{api_group, selector};
+use zeabur_model::adapters::selector;
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::{
     Attribution, LocalObjectRef, NamespaceAttribution, ObjectReference, Ownership, Relation,
     RelationKind, WorkloadRef,

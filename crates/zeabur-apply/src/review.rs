@@ -16,7 +16,6 @@ use serde_json::Value;
 use zeabur_core::problem::Problem;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, WriteBody, WriteRequest};
 
-use crate::run::key;
 use crate::{ClusterWrite, Stopped, problem, steps, trial, waits, yaml};
 
 /// Dry-runs each of `writes` as the person, in order, and gives it the object before and after.
@@ -38,7 +37,7 @@ pub async fn review(
     let mut now = BTreeMap::new();
     for (index, ((write, step), waits)) in writes.iter_mut().zip(&steps).zip(waits).enumerate() {
         let request = &step.request;
-        let before = match now.remove(&key(&request.target)) {
+        let before = match now.remove(&request.target.key()) {
             Some(made) => made,
             None => live(cluster, request)
                 .await
@@ -65,10 +64,10 @@ pub async fn review(
             }
         };
         write.before_yaml = before
-            .filter(|_| !request.target.resource().is_secret())
+            .filter(|_| !request.target.resource.is_secret())
             .and_then(|before| yaml(&before));
         write.after_yaml = after.as_ref().and_then(yaml);
-        now.insert(key(&request.target), after);
+        now.insert(request.target.key(), after);
     }
     Ok(())
 }
@@ -83,7 +82,7 @@ async fn live(
     request: &WriteRequest,
 ) -> Result<Option<Value>, ClusterError> {
     let target = &request.target;
-    let resource = target.resource();
+    let resource = &target.resource;
     if resource.is_secret()
         || matches!(
             request.body,
@@ -93,7 +92,7 @@ async fn live(
         return Ok(None);
     }
     match cluster
-        .find_object(&resource, target.namespace(), &target.name)
+        .find_object(resource, target.namespace(), &target.name)
         .await
     {
         Ok(found) => found
@@ -135,13 +134,12 @@ mod tests {
     use zeabur_plan::json::{replace, test};
 
     use super::*;
-    use crate::WriteTarget;
 
     fn create(resource: &ResourceRef, namespace: &str, name: &str, rest: &Value) -> ClusterWrite {
         let mut body = json!({"apiVersion": "v1", "kind": resource.kind,
             "metadata": {"name": name, "namespace": namespace}});
         json_patch::merge(&mut body, rest);
-        ClusterWrite::create(WriteTarget::of(resource, namespace, name), body)
+        ClusterWrite::create(resource.target(namespace, name), body)
     }
 
     fn config(name: &str, value: &str) -> ClusterWrite {
@@ -157,7 +155,7 @@ mod tests {
         let key = json!({"stringData": {"key": "hunter2"}});
         let mut writes = [
             ClusterWrite::new(
-                WriteTarget::of(&ResourceRef::of::<ConfigMap>(), "shop", "web"),
+                ResourceRef::of::<ConfigMap>().target("shop", "web"),
                 Write::patch(uid.as_deref(), vec![replace("/data/a", json!("new"))]),
             ),
             create(&ResourceRef::of::<Secret>(), "shop", "keys", &key),
@@ -200,7 +198,7 @@ mod tests {
             replace("/data/a", json!("new")),
         ];
         let mut writes = [ClusterWrite::new(
-            WriteTarget::of(&ResourceRef::of::<ConfigMap>(), "shop", "web"),
+            ResourceRef::of::<ConfigMap>().target("shop", "web"),
             Write::patch(made[0].uid.as_deref(), patch),
         )];
         review(&cluster, &mut writes).await.unwrap();

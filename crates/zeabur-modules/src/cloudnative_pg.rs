@@ -102,6 +102,7 @@ use k8s_openapi::jiff::Timestamp;
 )]
 use zeabur_kube::DynamicObject;
 use zeabur_model::Status as ApiStatus;
+use zeabur_model::kernel::object::owned_by_kind;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
 
 use self::crd::{
@@ -1016,7 +1017,7 @@ fn findings(
         };
         let parent = zeabur_graph::OwnerGraph::references(&object.metadata)
             .iter()
-            .find(|owner| owner.api_version == OPERATOR && owner.kind == SCHEDULED_BACKUPS.kind)
+            .find(|owner| owned_by_kind(owner, SCHEDULED_BACKUPS.group, SCHEDULED_BACKUPS.kind))
             .map(|owner| &owner.name)
             .or_else(|| {
                 object

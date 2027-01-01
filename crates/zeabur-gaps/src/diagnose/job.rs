@@ -10,11 +10,11 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::batch::v1::Job;
+use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use k8s_openapi::jiff::Timestamp;
 use zeabur_graph::{Snapshot, controller_of};
-use zeabur_model::adapters::api_group;
+use zeabur_model::kernel::object::{api_group, owned_by};
 use zeabur_model::readiness::{self, Cause, GenericStatus, Status};
 use zeabur_model::{Evidence, Message, ObjectReference};
 
@@ -71,7 +71,7 @@ pub fn failed_job_owners(snapshot: &Snapshot) -> Vec<&OwnerReference> {
         .iter()
         .filter(|job| failed(job).is_some())
         .filter_map(|job| controller_of(&job.metadata))
-        .filter(|owner| owner.kind != "CronJob")
+        .filter(|owner| !owned_by::<CronJob>(owner))
         .collect();
     owners.sort_by_key(|o| (&o.api_version, &o.kind, &o.name, &o.uid));
     owners.dedup_by_key(|o| (&o.api_version, &o.kind, &o.name, &o.uid));
@@ -150,5 +150,31 @@ impl<'a> JobFailure<'a> {
             );
         }
         evidence
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn only_the_cron_job_of_kubernetes_is_in_the_snapshot() {
+        let job = |name: &str, api_version: &str| {
+            serde_json::from_value(json!({
+                "metadata": {"name": name, "ownerReferences": [{"apiVersion": api_version,
+                    "kind": "CronJob", "name": name, "uid": name, "controller": true}]},
+                "status": {"conditions": [{"type": "Failed", "status": "True"}]}
+            }))
+            .unwrap()
+        };
+        let snapshot = Snapshot {
+            jobs: vec![job("nightly", "batch/v1"), job("other", "example.com/v1")],
+            ..Snapshot::default()
+        };
+        let owners = failed_job_owners(&snapshot);
+        let names: Vec<&str> = owners.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(names, ["other"]);
     }
 }

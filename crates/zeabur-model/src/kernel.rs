@@ -6,6 +6,7 @@ pub mod dns;
 pub mod isolation;
 pub mod message;
 pub mod names;
+pub mod object;
 pub mod origin;
 pub mod quantity;
 pub mod s3;

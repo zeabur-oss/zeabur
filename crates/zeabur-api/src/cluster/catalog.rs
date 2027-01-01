@@ -36,11 +36,11 @@ use zeabur_catalog::readme::{self, Block, Language};
 use zeabur_catalog::{Catalog as Templates, Component};
 use zeabur_catalog_engine::steps::{self as engine, Download, Manifests};
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::k8s_openapi::ByteString;
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::k8s_openapi::{ByteString, Resource as _};
-use zeabur_kube::{Cluster, ObjectTarget, ResourceRef, WriteBody, WriteRequest};
+use zeabur_kube::{Cluster, ResourceRef, WriteBody, WriteRequest};
 use zeabur_modules::databases::{Engine, PROVIDERS};
 
 use crate::error::{ApiError, Problems};
@@ -692,13 +692,7 @@ async fn write_cache(
     };
     let body = serde_json::to_value(&map).map_err(|e| e.to_string())?;
     let request = WriteRequest {
-        target: ObjectTarget {
-            api_version: ConfigMap::API_VERSION.to_owned(),
-            kind: ConfigMap::KIND.to_owned(),
-            plural: ConfigMap::URL_PATH_SEGMENT.to_owned(),
-            namespace: namespace.to_owned(),
-            name: CACHE.to_owned(),
-        },
+        target: ResourceRef::of::<ConfigMap>().target(namespace, CACHE),
         body: WriteBody::Apply(body),
         dry_run: false,
     };

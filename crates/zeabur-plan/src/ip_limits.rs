@@ -51,12 +51,7 @@ fn policy_resource() -> ResourceRef {
 }
 
 fn policy_target(name: &str) -> Target {
-    Target {
-        api_version: "networking.k8s.io/v1".to_owned(),
-        kind: "NetworkPolicy".to_owned(),
-        plural: "networkpolicies".to_owned(),
-        name: name.to_owned(),
-    }
+    Target::of::<NetworkPolicy>(name)
 }
 
 /// The `NetworkPolicy` that limits where the pods of workload `workload` connect.

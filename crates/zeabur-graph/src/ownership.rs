@@ -21,9 +21,9 @@ use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use k8s_openapi::{Metadata, Resource};
 use serde::Serialize;
-use zeabur_model::adapters::api_group;
 use zeabur_model::adapters::error_pages::MAINTENANCE_PORT;
 use zeabur_model::adapters::operators::{Engine, database_engine};
+use zeabur_model::kernel::object::{api_group, owned_by};
 use zeabur_model::{WorkloadKind, WorkloadSummary};
 /// The Ingress that shows the maintenance page for some hostnames of another Ingress: the reference
 /// to that Ingress and the hostnames. `None` for any other Ingress.
@@ -33,12 +33,9 @@ use zeabur_model::{WorkloadKind, WorkloadSummary};
 /// [`MAINTENANCE_PORT`].
 #[must_use]
 pub fn maintenance_of(ingress: &Ingress) -> Option<(&OwnerReference, Vec<String>)> {
-    let owner = ingress
-        .metadata
-        .owner_references
+    let owner = OwnerGraph::references(&ingress.metadata)
         .iter()
-        .flatten()
-        .find(|o| o.kind == "Ingress" && o.api_version == "networking.k8s.io/v1")?;
+        .find(|o| owned_by::<Ingress>(o))?;
     let rules = ingress.spec.as_ref()?.rules.as_deref()?;
     let paths: Vec<_> = rules
         .iter()
@@ -124,7 +121,7 @@ impl ObjectKey {
         }
     }
 
-    fn is(&self, (group, kind): (&str, &str)) -> bool {
+    pub(crate) fn is(&self, (group, kind): (&str, &str)) -> bool {
         self.group == group && self.kind == kind
     }
 

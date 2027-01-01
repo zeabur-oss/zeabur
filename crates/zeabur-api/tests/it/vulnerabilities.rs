@@ -100,6 +100,11 @@ mod tests {
     /// A report on `container` of the workload `of`, with `findings` as `(severity, package)`.
     fn report(of: (&str, &str), container: &str, findings: &[(&str, &str)]) -> Value {
         let (kind, name) = of;
+        let api_version = if matches!(kind, "CronJob" | "Job") {
+            "batch/v1"
+        } else {
+            "apps/v1"
+        };
         let count = |severity: &str| findings.iter().filter(|(s, _)| *s == severity).count();
         let found: Vec<_> = findings
             .iter()
@@ -115,7 +120,7 @@ mod tests {
                "metadata": {"name": format!("{}-{name}-{container}", kind.to_lowercase()),
                             "namespace": "shop",
                             "labels": {"trivy-operator.container.name": container},
-                            "ownerReferences": [{"apiVersion": "apps/v1", "kind": kind,
+                            "ownerReferences": [{"apiVersion": api_version, "kind": kind,
                                 "name": name, "uid": "u", "controller": true}]},
                "report": {"updateTimestamp": "2026-12-25T00:00:00Z",
                           "registry": {"server": "index.docker.io"},
@@ -373,18 +378,18 @@ mod tests {
     /// with the pod gone.
     #[tokio::test]
     async fn a_pod_that_is_there_is_of_the_service_that_controls_it() {
-        let owned = |api: &str, kind: &str, name: &str, by: (&str, &str)| {
+        let owned = |api: &str, kind: &str, name: &str, by: (&str, &str, &str)| {
             json!({"apiVersion": api, "kind": kind,
                    "metadata": {"name": name, "namespace": "shop",
                                 "labels": {"pod-template-hash": "7d9f8c"},
-                                "ownerReferences": [{"apiVersion": "v1", "kind": by.0,
-                                    "name": by.1, "uid": "u", "controller": true}]}})
+                                "ownerReferences": [{"apiVersion": by.0, "kind": by.1,
+                                    "name": by.2, "uid": "u", "controller": true}]}})
         };
         let pod = |name: &str, by| owned("v1", "Pod", name, by);
         let alone = json!({"apiVersion": "v1", "kind": "Pod",
                            "metadata": {"name": "web-7d9f8c-alone", "namespace": "shop"}});
         // The Job `web-migrate` is gone, and so is the pod `web-7d9f8c-x2x4z`.
-        let of = json!({"batch": "CronJob/nightly", "one": "Deployment/web",
+        let of = json!({"batch": "CronJob/nightly", "one": "Deployment/web", "volcano": null,
                         "web-7d9f8c-alone": null, "web-7d9f8c-x2x4z": "Deployment/web",
                         "web-7d9f8c-zzzzz": null, "web-migrate-x2x4z": null});
         let alerts: Vec<_> = of.as_object().unwrap().keys().cloned().collect();
@@ -397,10 +402,19 @@ mod tests {
             version_of("web"),
             json!({"apiVersion": "batch/v1", "kind": "CronJob",
                    "metadata": {"name": "nightly", "namespace": "shop"}}),
-            owned("batch/v1", "Job", "by-hand", ("CronJob", "nightly")),
-            pod("batch", ("Job", "by-hand")),
-            pod("one", ("ReplicaSet", "web-7d9f8c")),
-            pod("web-7d9f8c-zzzzz", ("Cluster", "web")),
+            owned(
+                "batch/v1",
+                "Job",
+                "by-hand",
+                ("batch/v1", "CronJob", "nightly"),
+            ),
+            pod("batch", ("batch/v1", "Job", "by-hand")),
+            pod("one", ("apps/v1", "ReplicaSet", "web-7d9f8c")),
+            pod("volcano", ("batch.volcano.sh/v1alpha1", "Job", "by-hand")),
+            pod(
+                "web-7d9f8c-zzzzz",
+                ("postgresql.cnpg.io/v1", "Cluster", "web"),
+            ),
             alone,
             falco(&alerts),
         ]);
@@ -510,5 +524,14 @@ mod tests {
 
         cluster.update(|s| s.forbidden_in_namespaces = [reports()].into());
         assert_eq!(get(&cluster, WEB).await["error"]["code"], 403);
+    }
+
+    #[tokio::test]
+    async fn a_report_about_a_workload_of_another_group_is_not_the_services() {
+        let mut other = report(("ReplicaSet", "web-2"), "web", &[("HIGH", "zlib")]);
+        other["metadata"]["ownerReferences"][0]["apiVersion"] = json!("example.com/v1");
+        let cluster = cluster(vec![web(&["web"]), replica_set("web-2", "2"), other]);
+        let body = get(&cluster, WEB).await;
+        assert_eq!(body["vulnerabilities"], json!([]), "{body}");
     }
 }

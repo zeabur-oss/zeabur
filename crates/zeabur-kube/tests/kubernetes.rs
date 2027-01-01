@@ -208,13 +208,7 @@ mod tests {
 
     /// The ConfigMap `name` of the sandbox, as a write addresses it.
     fn configmap(sandbox: &Sandbox, name: &str) -> ObjectTarget {
-        ObjectTarget {
-            api_version: "v1".to_owned(),
-            kind: "ConfigMap".to_owned(),
-            plural: "configmaps".to_owned(),
-            namespace: sandbox.namespace().to_owned(),
-            name: name.to_owned(),
-        }
+        ResourceRef::at("v1", "configmaps", "ConfigMap").target(sandbox.namespace(), name)
     }
 
     /// A read goes first and discovery only explains a refusal or a `get` that answers `404`:
@@ -303,13 +297,8 @@ mod tests {
         let rules = json!([{"apiGroups": ["helm.cattle.io"], "resources": ["helmchartconfigs"],
             "verbs": ["get", "create", "patch"]}]);
         let sandbox = Sandbox::new("zeabur-values", rules).await;
-        let target = ObjectTarget {
-            api_version: "helm.cattle.io/v1".to_owned(),
-            kind: "HelmChartConfig".to_owned(),
-            plural: "helmchartconfigs".to_owned(),
-            namespace: sandbox.namespace().to_owned(),
-            name: "traefik".to_owned(),
-        };
+        let target = ResourceRef::at("helm.cattle.io/v1", "helmchartconfigs", "HelmChartConfig")
+            .target(sandbox.namespace(), "traefik");
         let object = |spec: serde_json::Value| {
             json!({"apiVersion": "helm.cattle.io/v1", "kind": "HelmChartConfig",
                 "metadata": {"name": "traefik", "namespace": sandbox.namespace()}, "spec": spec})
@@ -476,13 +465,7 @@ mod tests {
             .await
             .expect("warn label");
         let pod = WriteRequest {
-            target: ObjectTarget {
-                api_version: "v1".to_owned(),
-                kind: "Pod".to_owned(),
-                plural: "pods".to_owned(),
-                namespace: sandbox.namespace().to_owned(),
-                name: "web".to_owned(),
-            },
+            target: ResourceRef::at("v1", "pods", "Pod").target(sandbox.namespace(), "web"),
             body: WriteBody::Create(json!({
                 "apiVersion": "v1",
                 "kind": "Pod",
@@ -517,13 +500,7 @@ mod tests {
                     "verbs": ["get", "create", "patch"]}]),
         )
         .await;
-        let target = ObjectTarget {
-            api_version: "v1".to_owned(),
-            kind: "Secret".to_owned(),
-            plural: "secrets".to_owned(),
-            namespace: sandbox.namespace().to_owned(),
-            name: "db".to_owned(),
-        };
+        let target = ResourceRef::at("v1", "secrets", "Secret").target(sandbox.namespace(), "db");
         let encoded = |value: &str| base64::engine::general_purpose::STANDARD.encode(value);
         let created = sandbox
             .user()

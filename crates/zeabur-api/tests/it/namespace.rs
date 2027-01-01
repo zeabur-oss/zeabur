@@ -534,7 +534,12 @@ pub(crate) mod tests {
             planned["objects"].as_array().unwrap().len() > 1,
             "{planned}"
         );
-        let tried = cluster.inspect(|s| s.tried.iter().map(|t| t.target.kind.clone()).collect());
+        let tried = cluster.inspect(|s| {
+            s.tried
+                .iter()
+                .map(|t| t.target.resource.kind.clone())
+                .collect()
+        });
         assert_eq!(tried, Some(vec!["Namespace".to_owned()]));
         let (status, applied) = plan_and_apply(&app, "my-app", changes).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -573,7 +578,7 @@ pub(crate) mod tests {
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         let account = writes
             .iter()
-            .find(|w| w.target.kind == "ServiceAccount")
+            .find(|w| w.target.resource.kind == "ServiceAccount")
             .expect("the default ServiceAccount is written");
         assert!(matches!(account.body, WriteBody::Apply(_)), "{account:?}");
     }
@@ -594,11 +599,11 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::OK, "{applied}");
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         assert_eq!(writes[0].target.namespace, "");
-        assert_eq!(writes[0].target.plural, "namespaces");
+        assert_eq!(writes[0].target.resource.resource, "namespaces");
         assert!(matches!(writes[0].body, WriteBody::Create(_)));
         let account = writes
             .iter()
-            .find(|w| w.target.kind == "ServiceAccount")
+            .find(|w| w.target.resource.kind == "ServiceAccount")
             .expect("the default ServiceAccount is written");
         assert_eq!(
             (

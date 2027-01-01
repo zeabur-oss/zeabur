@@ -46,7 +46,7 @@ use zeabur_plan::json::{add, replace, test};
 use crate::error::{ApiError, Problems, get_read, invalid, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::writes::{ClusterWrite, WriteTarget};
+use crate::writes::ClusterWrite;
 
 /// The component Zeabur writes its alert rules with.
 const RULES_COMPONENT: &str = "victoria-metrics";
@@ -532,7 +532,7 @@ async fn rules_writes(
     let body = value(&rules_object()?)?;
     let field_manager = zeabur_plan::FieldManager::Zeabur;
     Ok(vec![ClusterWrite::new(
-        WriteTarget::of(&am::RULES.resource(), namespace, am::RULES_NAME),
+        am::RULES.resource().target(namespace, am::RULES_NAME),
         match before {
             // A later version applies the rules again.
             None => Write::Create {
@@ -599,11 +599,7 @@ fn value(object: &impl Serialize) -> Result<Value, ApiError> {
 
 fn delete(resource: &ResourceRef, namespace: &str, meta: &ObjectMeta) -> ClusterWrite {
     ClusterWrite::delete(
-        WriteTarget::of(
-            resource,
-            namespace,
-            meta.name.as_deref().unwrap_or_default(),
-        ),
+        resource.target(namespace, meta.name.as_deref().unwrap_or_default()),
         meta.uid.clone(),
     )
 }
@@ -613,7 +609,7 @@ fn delete(resource: &ResourceRef, namespace: &str, meta: &ObjectMeta) -> Cluster
     reason = "a plan write carries the raw object of any kind"
 )]
 fn create(resource: &ResourceRef, namespace: &str, name: &str, body: Value) -> ClusterWrite {
-    ClusterWrite::create(WriteTarget::of(resource, namespace, name), body)
+    ClusterWrite::create(resource.target(namespace, name), body)
 }
 
 /// The channel Zeabur made under `name`, or why it cannot be changed.
@@ -723,7 +719,7 @@ impl Edit<'_> {
                         add(&format!("/data/{key}"), json!(STANDARD.encode(value)))
                     }));
                     ClusterWrite::new(
-                        WriteTarget::of(&ResourceRef::of::<Secret>(), namespace, &object_name),
+                        ResourceRef::of::<Secret>().target(namespace, &object_name),
                         Write::patch(secret.metadata.uid.as_deref(), patch),
                     )
                 }
@@ -773,7 +769,7 @@ impl Edit<'_> {
             patch.push(add(&target_path, json!(aim)));
         }
         Ok(Some(ClusterWrite::new(
-            WriteTarget::of(&am::CONFIGS.resource(), self.namespace, &object_name),
+            am::CONFIGS.resource().target(self.namespace, &object_name),
             Write::patch(object.metadata.uid.as_deref(), patch),
         )))
     }
@@ -797,7 +793,7 @@ fn events_writes(
         return Ok(Vec::new());
     }
     Ok(vec![ClusterWrite::new(
-        WriteTarget::of(&am::CONFIGS.resource(), namespace, &object_name),
+        am::CONFIGS.resource().target(namespace, &object_name),
         Write::patch(
             current.metadata.uid.as_deref(),
             vec![
@@ -917,14 +913,15 @@ fn out_of_scope(
         Write::Apply { .. } | Write::Create { .. }
             if *request == NotificationsPlanRequest::Rules =>
         {
-            target.is(&rules.group, &rules.resource)
+            target.resource.is(&rules.group, &rules.resource)
         }
-        Write::Create { .. } if target.is("batch", "jobs") => {
+        Write::Create { .. } if target.resource.is("batch", "jobs") => {
             matches!(request, NotificationsPlanRequest::Test { .. })
         }
         Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. } => {
             let configs = am::CONFIGS.resource();
-            target.is("", "secrets") || target.is(&configs.group, &configs.resource)
+            target.resource.is("", "secrets")
+                || target.resource.is(&configs.group, &configs.resource)
         }
         Write::Apply { .. } | Write::MergePatch { .. } | Write::EphemeralContainers { .. } => false,
     };

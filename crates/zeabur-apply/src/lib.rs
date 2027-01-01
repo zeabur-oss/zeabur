@@ -34,87 +34,20 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{AppliedObject, Kind, Problem};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{
-    Cluster, Identity, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
-};
+use zeabur_kube::{Cluster, Identity, ObjectTarget, Preconditions, WriteBody, WriteRequest};
+use zeabur_model::kernel::object::TargetJson;
 use zeabur_plan::json::test;
 use zeabur_plan::{FieldManager, Fill, Write};
 
 use crate::sealing::{self as token, PlanKey, TokenError};
-
-/// The object a cluster write addresses.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct WriteTarget {
-    /// `apiVersion`.
-    pub api_version: String,
-    /// The kind.
-    pub kind: String,
-    /// The resource (plural).
-    pub plural: String,
-    /// The namespace; empty for a cluster-scoped object.
-    #[serde(default)]
-    pub namespace: String,
-    /// The name.
-    pub name: String,
-}
-
-impl WriteTarget {
-    /// The object `name` of `resource` in `namespace` (empty for a cluster-scoped one).
-    #[must_use]
-    pub fn of(resource: &ResourceRef, namespace: &str, name: &str) -> Self {
-        Self {
-            api_version: resource.api_version(),
-            kind: resource.kind.clone(),
-            plural: resource.resource.clone(),
-            namespace: namespace.to_owned(),
-            name: name.to_owned(),
-        }
-    }
-
-    /// The API group, empty for the core group.
-    #[must_use]
-    pub fn group(&self) -> &str {
-        self.api_version
-            .rsplit_once('/')
-            .map_or("", |(group, _)| group)
-    }
-
-    /// Whether this is `plural` in `group`.
-    #[must_use]
-    pub fn is(&self, group: &str, plural: &str) -> bool {
-        self.group() == group && self.plural == plural
-    }
-
-    /// The object as a request addresses it.
-    #[must_use]
-    pub fn object(&self) -> ObjectTarget {
-        ObjectTarget {
-            api_version: self.api_version.clone(),
-            kind: self.kind.clone(),
-            plural: self.plural.clone(),
-            namespace: self.namespace.clone(),
-            name: self.name.clone(),
-        }
-    }
-
-    /// The object as a problem names it: its kind, name and namespace.
-    #[must_use]
-    pub fn shown(&self) -> String {
-        if self.namespace.is_empty() {
-            format!("{} {}", self.kind, self.name)
-        } else {
-            format!("{} {} in {}", self.kind, self.name, self.namespace)
-        }
-    }
-}
 
 /// One write of a cluster plan: shown with its YAML, and sent back to `apply` unchanged.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterWrite {
     /// The object.
-    pub target: WriteTarget,
+    #[schema(value_type = TargetJson)]
+    pub target: ObjectTarget,
     /// The write.
     pub write: Write,
     /// The Secret value the apply fills in.
@@ -132,7 +65,7 @@ pub struct ClusterWrite {
 impl ClusterWrite {
     /// `write` of `target`, which [`review()`] tries and shows.
     #[must_use]
-    pub const fn new(target: WriteTarget, write: Write) -> Self {
+    pub const fn new(target: ObjectTarget, write: Write) -> Self {
         Self {
             target,
             write,
@@ -148,13 +81,13 @@ impl ClusterWrite {
         clippy::disallowed_types,
         reason = "a plan write carries the raw object of any kind"
     )]
-    pub fn create(target: WriteTarget, body: Value) -> Self {
+    pub fn create(target: ObjectTarget, body: Value) -> Self {
         Self::new(target, Write::create(body))
     }
 
     /// A deletion of `target`, made only if it still has `uid`.
     #[must_use]
-    pub const fn delete(target: WriteTarget, uid: Option<String>) -> Self {
+    pub const fn delete(target: ObjectTarget, uid: Option<String>) -> Self {
         Self::new(
             target,
             Write::Delete {
@@ -368,7 +301,9 @@ pub fn in_scope(
                 Kind::BadRequest,
                 format!(
                     "Write {index} ({} {} {}) is not one this apply makes: {reason}.",
-                    target.api_version, target.plural, target.name
+                    target.resource.api_version(),
+                    target.resource.resource,
+                    target.name
                 ),
             )));
         }
@@ -380,8 +315,8 @@ fn names_another(write: &ClusterWrite) -> Option<&'static str> {
     let target = &write.target;
     let meta = match body_meta(
         &write.write,
-        &target.api_version,
-        &target.kind,
+        &target.resource.api_version(),
+        &target.resource.kind,
         &target.name,
     )? {
         Ok(meta) => meta,
@@ -443,10 +378,10 @@ struct Sealed {
     values: BTreeMap<String, String>,
 }
 
-fn bound(target: &WriteTarget) -> (String, String, String, String) {
+fn bound(target: &ObjectTarget) -> (String, String, String, String) {
     (
-        target.api_version.clone(),
-        target.kind.clone(),
+        target.resource.api_version(),
+        target.resource.kind.clone(),
         target.namespace.clone(),
         target.name.clone(),
     )
@@ -590,7 +525,7 @@ pub fn open_sealed(
 
 /// The `400` for a write of `target` whose fill the apply does not make, and `reason`.
 #[must_use]
-pub fn refuse_fill(target: &WriteTarget, reason: &str) -> Box<Problem> {
+pub fn refuse_fill(target: &ObjectTarget, reason: &str) -> Box<Problem> {
     Box::new(Problem::new(
         Kind::BadRequest,
         format!("The fill of {} is refused: {reason}.", target.shown()),
@@ -615,7 +550,7 @@ pub fn steps(writes: &[ClusterWrite]) -> Vec<Step> {
     writes
         .iter()
         .map(|w| Step {
-            request: request(&w.target.object(), &w.write),
+            request: request(&w.target, &w.write),
             shown: w.target.shown(),
             change: None,
             owned: matches!(w.fill, Some(Fill::OwnerUid)),
@@ -626,6 +561,7 @@ pub fn steps(writes: &[ClusterWrite]) -> Vec<Step> {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use zeabur_kube::ResourceRef;
     use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 
     use super::*;
@@ -641,7 +577,7 @@ mod tests {
     }
 
     fn secret(name: &str) -> ClusterWrite {
-        let target = WriteTarget::of(&ResourceRef::of::<Secret>(), "builder-system", name);
+        let target = ResourceRef::of::<Secret>().target("builder-system", name);
         let body = json!({"apiVersion": "v1", "kind": "Secret",
             "metadata": {"name": name, "namespace": "builder-system"}, "stringData": {}});
         ClusterWrite::create(target, body)

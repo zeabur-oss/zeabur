@@ -259,7 +259,7 @@ pub(crate) struct Namespace<'a> {
     pub workloads: Vec<&'a Workload>,
     pub databases: Vec<&'a DatabaseDisk>,
     /// The node of a pod of each workload, by its kind and name.
-    pub nodes: BTreeMap<(&'a str, &'a str), &'a str>,
+    pub nodes: BTreeMap<(WorkloadKind, &'a str), &'a str>,
 }
 
 /// The disks of the project that `snapshot` and `document` were read for, with its `databases`.
@@ -306,7 +306,7 @@ pub(crate) fn of_project(
     let nodes = project.services.iter().filter_map(|service| {
         let node = service.pods.iter().find_map(|pod| pod.node.as_deref())?;
         let workload = &service.workload;
-        Some(((workload.kind.as_str(), workload.name.as_str()), node))
+        Some(((workload.kind, workload.name.as_str()), node))
     });
     disks(&Namespace {
         claims: &claims,
@@ -425,7 +425,7 @@ fn service_disks(namespace: &Namespace<'_>) -> Vec<Disk> {
                 claims,
                 storage_class,
                 size,
-                node: (namespace.nodes.get(&(kind, name)))
+                node: (namespace.nodes.get(&(workload.user.kind, name)))
                     .filter(|_| !is_set)
                     .map(|node| (*node).to_owned()),
             });

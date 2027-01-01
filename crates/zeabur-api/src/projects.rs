@@ -100,6 +100,7 @@ use zeabur_kube::k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects, ResourceRef};
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::{
     AccessReview, Health, ObjectReference, PodSummary, Project, ProjectDetails, ProjectHealth,
     StatusWord, WorkloadKind, id,
@@ -372,9 +373,7 @@ fn part_of_database(
 ) -> bool {
     zeabur_graph::OwnerGraph::workload_controller(&service.workload).is_some_and(|r| {
         databases.iter().any(|d| {
-            d.kind == r.kind
-                && d.name == r.name
-                && d.api_group == zeabur_model::adapters::api_group(&r.api_version)
+            d.kind == r.kind && d.name == r.name && d.api_group == api_group(&r.api_version)
         })
     })
 }
@@ -488,9 +487,9 @@ fn job_owners(snapshot: &Snapshot) -> Vec<zeabur_gaps::Owner> {
     zeabur_gaps::failed_job_owners(snapshot)
         .into_iter()
         .filter_map(|owner| {
-            let group = zeabur_model::adapters::api_group(&owner.api_version);
+            let group = api_group(&owner.api_version);
             let found = snapshot.owners.iter().find(|o| {
-                zeabur_model::adapters::api_group(&o.api_version) == group
+                api_group(&o.api_version) == group
                     && o.kind == owner.kind
                     && o.metadata.name.as_deref() == Some(owner.name.as_str())
                     && o.metadata.uid.as_deref() == Some(owner.uid.as_str())
@@ -527,10 +526,7 @@ pub(crate) async fn read(
     }
     zeabur_graph::with_http_routes(&mut projection, &http_routes, &snapshot.services);
     for owner in &mut projection.owners {
-        if zeabur_modules::backups::is_backup_kind(
-            zeabur_model::adapters::api_group(&owner.api_version),
-            &owner.kind,
-        ) {
+        if zeabur_modules::backups::is_backup_kind(api_group(&owner.api_version), &owner.kind) {
             owner.capability = Some(zeabur_model::placement::Capability::Backups);
         }
     }

@@ -11,7 +11,9 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
     use zeabur_graph::manifest::clean;
     use zeabur_kube::memory::MemoryCluster;
-    use zeabur_kube::{Cluster as _, ClusterExt as _, ObjectTarget, WriteBody, WriteRequest};
+    use zeabur_kube::{
+        Cluster as _, ClusterExt as _, ObjectTarget, ResourceRef, WriteBody, WriteRequest,
+    };
     use zeabur_plan::Write;
 
     use crate::common::{apply_body, send};
@@ -28,13 +30,7 @@ pub(crate) mod tests {
     }
 
     fn target(api_version: &str, kind: &str, plural: &str, name: &str) -> ObjectTarget {
-        ObjectTarget {
-            api_version: api_version.to_owned(),
-            kind: kind.to_owned(),
-            plural: plural.to_owned(),
-            namespace: "shop".to_owned(),
-            name: name.to_owned(),
-        }
+        ResourceRef::at(api_version, plural, kind).target("shop", name)
     }
 
     fn deployment(name: &str) -> ObjectTarget {
@@ -48,7 +44,7 @@ pub(crate) mod tests {
     /// The object at `target`, as the YAML view shows it.
     async fn stored(cluster: &MemoryCluster, target: &ObjectTarget) -> Option<Value> {
         cluster
-            .find_object(&target.resource(), target.namespace(), &target.name)
+            .find_object(&target.resource, target.namespace(), &target.name)
             .await
             .unwrap()
             .map(|object| clean(&serde_json::to_value(object).unwrap()))
@@ -127,11 +123,11 @@ pub(crate) mod tests {
         assert!(!sent.is_empty(), "{case}");
         for (index, (request, object)) in sent.iter().zip(objects).enumerate() {
             let target = &request.target;
-            let what = format!("{case}: {} {}", target.kind, target.name);
+            let what = format!("{case}: {} {}", target.resource.kind, target.name);
             assert_eq!(
                 object["target"],
-                json!({"apiVersion": target.api_version, "kind": target.kind,
-                    "plural": target.plural, "name": target.name}),
+                json!({"apiVersion": target.resource.api_version(), "kind": target.resource.kind,
+                    "plural": target.resource.resource, "name": target.name}),
                 "{what}"
             );
             let write: Write = serde_json::from_value(object["write"].clone()).unwrap();
@@ -185,7 +181,10 @@ pub(crate) mod tests {
         assert_eq!(sent.len(), writes.len(), "{case}");
         assert!(!sent.is_empty(), "{case}");
         for (index, (request, planned)) in sent.iter().zip(writes).enumerate() {
-            let what = format!("{case}: {} {}", request.target.kind, request.target.name);
+            let what = format!(
+                "{case}: {} {}",
+                request.target.resource.kind, request.target.name
+            );
             assert_eq!(planned["target"]["name"], request.target.name, "{what}");
             let write: Write = serde_json::from_value(planned["write"].clone()).unwrap();
             let sends = comparable(&request.body);
@@ -196,7 +195,7 @@ pub(crate) mod tests {
                 .any(|t| t.target == request.target && comparable(&t.body) == trial);
             // kube-apiserver has no Namespace to try it in before an earlier write makes one.
             let waits = sent.iter().take(index).any(|earlier| {
-                earlier.target.kind == "Namespace"
+                earlier.target.resource.kind == "Namespace"
                     && earlier.target.name == request.target.namespace
             });
             assert_eq!(was_tried, !waits, "{what}");

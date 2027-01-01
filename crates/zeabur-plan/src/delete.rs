@@ -76,7 +76,8 @@
 use std::collections::BTreeSet;
 
 use k8s_openapi::api::apps::v1::{StatefulSet, StatefulSetSpec};
-use k8s_openapi::api::core::v1::{Pod, Volume};
+use k8s_openapi::api::batch::v1::CronJob;
+use k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod, Volume};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::Deserialize;
 #[expect(
@@ -89,6 +90,7 @@ use zeabur_graph::{
 };
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::kernel::names::LABEL_DATABASE;
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::{
     GATEWAY_GROUP, LocalObjectRef, Message, RelationKind, WorkloadKind, WorkloadRef,
 };
@@ -543,12 +545,7 @@ impl Planner<'_> {
                 format!("{kind} {name} is not an object of project {namespace}."),
             ));
         }
-        let target = Target {
-            api_version: resource.api_version(),
-            kind: kind.clone(),
-            plural: resource.resource.clone(),
-            name: name.to_owned(),
-        };
+        let target = resource.target(&kind, name);
         if let Some(expected) = expected
             && meta.resource_version.as_deref() != Some(expected)
         {
@@ -591,7 +588,7 @@ impl Planner<'_> {
                 },
             }),
             // A CronJob does not make a deleted Job again.
-            Some(owner) if kind == "Job" && owner.kind == "CronJob" => {}
+            Some(owner) if kind == "Job" && owned_by::<CronJob>(owner) => {}
             Some(owner) => {
                 return Err(error(
                     ErrorKind::Conflict,
@@ -963,12 +960,7 @@ impl Planner<'_> {
     /// Deletes claim `name` with the database whose data it holds; the database's pods are
     /// going too, so the claim is not said to be still used.
     fn delete_data_claim(&mut self, name: &str) -> Result<(), PlanError> {
-        let target = Target {
-            api_version: "v1".to_owned(),
-            kind: "PersistentVolumeClaim".to_owned(),
-            plural: "persistentvolumeclaims".to_owned(),
-            name: name.to_owned(),
-        };
+        let target = Target::of::<PersistentVolumeClaim>(name);
         if let Some(working) = self.objects.iter().find(|w| w.target == target) {
             return if working.deleted {
                 Ok(())

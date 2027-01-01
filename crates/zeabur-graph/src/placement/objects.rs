@@ -19,6 +19,7 @@ use zeabur_catalog_format::placement::{Capability, Placement as Declaration};
 use zeabur_model::LocalObjectRef;
 use zeabur_model::adapters::operators::{Engine, database_engine};
 use zeabur_model::http_route::GATEWAY_GROUP;
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::placement::{Generated, KindRef, RootKind};
 use zeabur_model::readiness::{self, Readiness};
 
@@ -380,7 +381,10 @@ fn unread<'a>(input: &Input<'a>, objects: &Objects<'a>) -> Vec<Node<'a>> {
             .snapshot
             .owners
             .iter()
-            .find(|owner| owner.kind == key.kind && owner.metadata.uid.as_ref() == Some(&key.uid))
+            .find(|owner| {
+                key.is((api_group(&owner.api_version), &owner.kind))
+                    && owner.metadata.uid.as_ref() == Some(&key.uid)
+            })
             .map(|owner| owner.resource.clone())
     };
     objects

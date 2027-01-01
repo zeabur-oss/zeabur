@@ -20,12 +20,15 @@ pub mod crd;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use k8s_openapi::Resource as _;
+use k8s_openapi::api::apps::v1::{Deployment, ReplicaSet};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_graph::controller_of;
 use zeabur_model::image::{self, Reference, registry_name};
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::table::{Table, TableRow};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 
@@ -246,7 +249,7 @@ impl Current {
                 continue;
             };
             let Some(deployment) =
-                controller_of(replica_set).filter(|owner| owner.kind == "Deployment")
+                controller_of(replica_set).filter(|owner| owned_by::<Deployment>(owner))
             else {
                 continue;
             };
@@ -282,14 +285,16 @@ impl Current {
     fn reported(&self, columns: &Columns, row: &TableRow) -> Option<(String, WorkloadRef)> {
         let namespace = row.namespace.clone()?;
         let controller = row.controller.as_ref()?;
-        if controller.kind == "ReplicaSet" {
+        if (controller.group.as_str(), controller.kind.as_str())
+            == (ReplicaSet::GROUP, ReplicaSet::KIND)
+        {
             let key = (namespace, controller.name.clone());
             let name = self.replica_sets.get(&key)?.clone();
             let kind = WorkloadKind::Deployment;
             return Some((key.0, WorkloadRef { kind, name }));
         }
         let workload = WorkloadRef {
-            kind: WorkloadKind::parse(&controller.kind)?,
+            kind: WorkloadKind::of(&controller.group, &controller.kind)?,
             name: controller.name.clone(),
         };
         let key = (namespace, workload);

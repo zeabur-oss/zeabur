@@ -45,8 +45,10 @@ use zeabur_graph::{
 use zeabur_model::adapters::label;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::http_route::HttpRoute;
+use zeabur_model::kernel::object::owned_by_kind;
 use zeabur_model::{HttpRouteExt, Relation, RelationKind, WorkloadKind, WorkloadRef};
 
+use crate::certificates::CERT_MANAGER;
 use crate::change::{KeptReason, ObjectName, Warning};
 use crate::checks::ResourceRef;
 use crate::rules::LABEL_SERVICE;
@@ -360,7 +362,8 @@ pub fn owned(
         }
         let certificate = certificates.contains(object);
         // cert-manager's own Secret goes with its Certificate, which goes with the Ingress.
-        let issued = controller_of(&secret.metadata).is_some_and(|c| c.kind == "Certificate");
+        let issued = controller_of(&secret.metadata)
+            .is_some_and(|c| owned_by_kind(c, CERT_MANAGER, "Certificate"));
         if certificate && issued {
             continue;
         }

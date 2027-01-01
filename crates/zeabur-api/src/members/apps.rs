@@ -21,6 +21,7 @@ use zeabur_identity_api::registration::{MAX_CLIENT_ID, SECRET_BYTES, redirect_ur
 use zeabur_identity_api::token_hash;
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::status::FIELD_VALUE_INVALID;
 use zeabur_model::{Status, StatusCause};
 use zeabur_plan::json::{add, remove, test};
@@ -227,11 +228,8 @@ pub(crate) fn refuse_write(
     namespace: &str,
     target: &zeabur_plan::Target,
 ) -> Result<(), ApiError> {
-    let group = target.api_version.split_once('/').map(|(group, _)| group);
-    if namespace == identity.namespace
-        && group == Some(super::GROUP)
-        && target.plural == KIND.plural()
-    {
+    let group = api_group(&target.api_version);
+    if namespace == identity.namespace && group == super::GROUP && target.plural == KIND.plural() {
         return refuse_used_by_zeabur(identity, &target.name);
     }
     Ok(())
@@ -537,7 +535,7 @@ fn check_home_url(url: Option<&str>) -> Result<(), ApiError> {
 /// Whether `write` is one that a plan of `change` makes, with Zeabur Identity in `namespace`.
 pub(crate) fn makes(namespace: &str, change: &MemberChange, write: &ClusterWrite) -> bool {
     let target = &write.target;
-    if !target.is(super::GROUP, KIND.plural()) || target.namespace != namespace {
+    if !target.resource.is(super::GROUP, KIND.plural()) || target.namespace != namespace {
         return false;
     }
     match (change, &write.write) {

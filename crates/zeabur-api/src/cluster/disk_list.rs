@@ -369,9 +369,11 @@ impl Users {
             namespace.databases.push(database);
         }
         for pod in &self.pods {
-            if let (Some(workload), Some(node)) = (&pod.workload, &pod.node_name) {
+            if let (Some(workload), Some(node)) = (&pod.workload, &pod.node_name)
+                && let Some(kind) = WorkloadKind::of(&workload.object.group, &workload.object.kind)
+            {
                 let nodes = &mut all.entry(&pod.namespace).or_default().nodes;
-                nodes.insert((&workload.kind, &workload.name), node);
+                nodes.insert((kind, &workload.object.name), node);
             }
         }
         for namespace in all.values_mut() {

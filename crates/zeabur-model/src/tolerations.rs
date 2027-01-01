@@ -14,6 +14,7 @@ use k8s_openapi::api::core::v1::{Taint, Toleration};
 )]
 use serde_json::Value;
 
+use crate::kernel::object::api_group;
 use crate::workload::pod_template_path;
 
 /// Whether `taint` keeps pods off a node because someone chose which may run there.
@@ -102,7 +103,7 @@ pub fn toleration_lists(api_version: &str, kind: &str, object: &Value) -> Vec<St
     if let Some(template) = pod_template_path(api_version, kind) {
         return vec![format!("/{}/spec/tolerations", template.join("/"))];
     }
-    let group = api_version.rsplit_once('/').map_or("", |(group, _)| group);
+    let group = api_group(api_version);
     let parts = match (group, kind) {
         ("postgresql.cnpg.io", "Cluster") => vec!["/spec/affinity".to_owned()],
         ("k8s.mariadb.com", "MariaDB") | ("dragonflydb.io", "Dragonfly") => {
