@@ -214,12 +214,22 @@ mod tests {
             "Secret namespace",
         ];
         // Only a copy can have another name.
-        let mut own = plan["writes"][0].clone();
-        assert_eq!(own["target"]["namespace"], "zeabur-s3-destinations");
+        let mut own = plan["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|write| {
+                let target = &write["target"];
+                target["kind"] == "Secret" && target["namespace"] == "zeabur-s3-destinations"
+            })
+            .unwrap()
+            .clone();
         own["target"]["name"] = json!("other");
         let (status, problem) =
             apply_setting(&router, setting.clone(), &json!({"writes": [own]})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+        let detail = problem["detail"].as_str().unwrap();
+        assert!(detail.contains("Zeabur does not plan it"), "{detail}");
         assert_scope(&router, &setting, &plan, &others).await;
     }
 
