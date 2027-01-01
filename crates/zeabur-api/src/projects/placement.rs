@@ -23,8 +23,8 @@ use zeabur_core::problem::Status;
 use zeabur_graph::DeclaredObject;
 use zeabur_graph::placement::{Input, LISTED_KINDS};
 use zeabur_kube::{Cluster, NamespaceObjects, ResourceRef, ServedResource};
-use zeabur_model::adapters::api_group;
 use zeabur_model::adapters::operators::database_engine;
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::placement::{KindRef, ProjectPlacement};
 use zeabur_model::readiness::GenericStatus;
 

@@ -7,8 +7,8 @@ use zeabur_gaps::{
     BUILTIN, ClusterTraits, Event, GatewayRef, Input, Namespace, Owner, Rule, evaluate,
 };
 use zeabur_graph::{Snapshot, project};
-use zeabur_model::adapters::api_group;
 use zeabur_model::http_route::HttpRoute;
+use zeabur_model::kernel::object::api_group;
 use zeabur_model::readiness::GenericStatus;
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, run_op};
 

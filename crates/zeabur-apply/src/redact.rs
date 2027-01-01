@@ -83,8 +83,12 @@ impl SecretValues {
                     self.hide(&mut status.reason);
                 }
                 if let Some(details) = &mut status.details {
-                    let group = target.resource().group;
-                    let sent = [&target.kind, &target.plural, &target.name, &group];
+                    let sent = [
+                        &target.resource.kind,
+                        &target.resource.resource,
+                        &target.name,
+                        &target.resource.group,
+                    ];
                     for text in [&mut details.kind, &mut details.name, &mut details.group] {
                         if !sent.contains(&&*text) {
                             self.hide(text);

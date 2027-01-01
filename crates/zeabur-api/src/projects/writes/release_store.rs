@@ -23,9 +23,11 @@ use zeabur_catalog::Rendered;
 use zeabur_catalog::templates::{INSTANCE_LABEL, annotate};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget};
+use zeabur_kube::{
+    Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, ResourceRef,
+};
 use zeabur_plan::json::{replace, test};
-use zeabur_plan::{Change, PlanRequest, PlannedObject, Target, Write};
+use zeabur_plan::{Change, PlanRequest, PlannedObject, Write};
 use zeabur_release::{
     Base, Identity, Index, Overlay, ReleaseError as Error, Revision, TYPE, checksum,
 };
@@ -51,21 +53,15 @@ fn invalid() -> ApiError {
     error(Error::Invalid)
 }
 fn target(id: &Identity, rev: Option<u32>) -> ObjectTarget {
-    let (kind, plural, name) = rev.map_or_else(
-        || ("ConfigMap", "configmaps", id.name()),
-        |n| ("Secret", "secrets", id.secret(n)),
+    let (resource, name) = rev.map_or_else(
+        || (ResourceRef::of::<ConfigMap>(), id.name()),
+        |n| (ResourceRef::of::<Secret>(), id.secret(n)),
     );
-    ObjectTarget {
-        api_version: "v1".to_owned(),
-        kind: kind.to_owned(),
-        plural: plural.to_owned(),
-        namespace: id.project.clone(),
-        name,
-    }
+    resource.target(&id.project, &name)
 }
 async fn read(cluster: &dyn Cluster, t: &ObjectTarget) -> Result<Option<DynamicObject>, ApiError> {
     cluster
-        .find_object(&t.resource(), t.namespace(), &t.name)
+        .find_object(&t.resource, t.namespace(), &t.name)
         .await
         .map_err(|e| ApiError::from(e.into_problem("release metadata")))
 }
@@ -145,7 +141,7 @@ async fn tried(
     let answer = match cluster.write(&request).await {
         Ok(written) => written.object.ok_or_else(invalid)?,
         Err(ClusterError::Status(status)) if status.reason == "AlreadyExists" => return Ok(None),
-        Err(e) if t.kind == "ConfigMap" => {
+        Err(e) if t.resource.kind == "ConfigMap" => {
             let problem = zeabur_apply::refusals::refused(
                 cluster,
                 "release index",
@@ -170,12 +166,7 @@ async fn tried(
         .transpose()
         .map_err(|_e| invalid())?;
     let mut planned = PlannedObject {
-        target: Target {
-            api_version: t.api_version,
-            kind: t.kind,
-            plural: t.plural,
-            name: t.name,
-        },
+        target: t.into(),
         before: None,
         after: None,
         before_yaml: None,

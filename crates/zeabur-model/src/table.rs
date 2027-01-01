@@ -64,6 +64,9 @@ pub struct TableRow {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RowController {
+    /// Its API group; never sent.
+    #[serde(skip)]
+    pub group: String,
     /// Its kind.
     pub kind: String,
     /// Its name.

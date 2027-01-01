@@ -168,7 +168,9 @@ impl Release {
 
 fn is_controlled_by(meta: &ObjectMeta, workload: &WorkloadRef, uid: Option<&str>) -> bool {
     zeabur_graph::controller_of(meta).is_some_and(|o| {
-        o.kind == workload.kind.as_str() && o.name == workload.name && Some(o.uid.as_str()) == uid
+        WorkloadKind::of_owner(o) == Some(workload.kind)
+            && o.name == workload.name
+            && Some(o.uid.as_str()) == uid
     })
 }
 
@@ -464,6 +466,23 @@ mod tests {
 
     fn owner(kind: &str, name: &str) -> Value {
         json!([{"apiVersion": "apps/v1", "kind": kind, "name": name, "uid": "u", "controller": true}])
+    }
+
+    #[test]
+    fn a_replica_set_of_a_deployment_of_another_group_is_no_release() {
+        let set = |api_version: &str| {
+            let mut owners = owner("Deployment", "web");
+            owners[0]["apiVersion"] = json!(api_version);
+            from_value(json!({"metadata": {"name": "web-1", "ownerReferences": owners}})).unwrap()
+        };
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let meta: ReplicaSet = set("apps/v1");
+        assert!(is_controlled_by(&meta.metadata, &web, Some("u")));
+        let meta: ReplicaSet = set("example.com/v1");
+        assert!(!is_controlled_by(&meta.metadata, &web, Some("u")));
     }
 
     #[test]

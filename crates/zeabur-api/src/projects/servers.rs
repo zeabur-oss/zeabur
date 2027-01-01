@@ -16,8 +16,9 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
     Node, PersistentVolume, PersistentVolumeClaim, Pod, PodSpec,
 };
 use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, ResourceRef};
-use zeabur_model::WorkloadKind;
+use zeabur_model::kernel::object::owned_by_kind;
 use zeabur_model::node_match::{only_host, usable_on};
+use zeabur_model::{LocalObjectRef, WorkloadKind};
 use zeabur_modules::{cloudnative_pg, dragonfly, mariadb_operator, moco};
 use zeabur_plan::json::read_at;
 use zeabur_plan::reservation::is_for_builds;
@@ -260,7 +261,7 @@ fn leave_out_build_servers(
 /// The workloads whose pods run a service: itself, and those an operator made for a database.
 struct Runs {
     project: String,
-    workloads: BTreeSet<(String, String)>,
+    workloads: BTreeSet<LocalObjectRef>,
 }
 
 impl Runs {
@@ -270,7 +271,7 @@ impl Runs {
         kind: &ResourceRef,
         name: &str,
     ) -> Result<Self, ApiError> {
-        let mut workloads = BTreeSet::from([(kind.kind.clone(), name.to_owned())]);
+        let mut workloads = BTreeSet::from([LocalObjectRef::new(&kind.group, &kind.kind, name)]);
         if kind.group != "apps" && kind.group != "batch" {
             let sets = cluster
                 .list::<StatefulSet>(Some(project))
@@ -281,10 +282,9 @@ impl Runs {
                 })?;
             workloads.extend(sets.into_iter().filter_map(|set| {
                 let owner = controller_of(&set.metadata)?;
-                (owner.kind == kind.kind && owner.name == name).then(|| {
-                    (
-                        "StatefulSet".to_owned(),
-                        set.metadata.name.unwrap_or_default(),
+                (owned_by_kind(owner, &kind.group, &kind.kind) && owner.name == name).then(|| {
+                    LocalObjectRef::of::<StatefulSet>(
+                        set.metadata.name.as_deref().unwrap_or_default(),
                     )
                 })
             }));
@@ -297,11 +297,7 @@ impl Runs {
 
     fn pod(&self, pod: &ClusterPod) -> bool {
         pod.namespace == self.project
-            && pod.workload.as_ref().is_some_and(|w| {
-                self.workloads
-                    .iter()
-                    .any(|(kind, name)| w.kind == *kind && w.name == *name)
-            })
+            && (pod.workload.as_ref()).is_some_and(|w| self.workloads.contains(&w.object))
     }
 }
 

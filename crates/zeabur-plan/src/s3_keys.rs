@@ -84,12 +84,7 @@ impl Planner<'_> {
         name: &str,
     ) -> Result<usize, PlanError> {
         Self::refuse_managed(&existing.metadata, "Secret", name)?;
-        let target = Target {
-            api_version: "v1".to_owned(),
-            kind: "Secret".to_owned(),
-            plural: "secrets".to_owned(),
-            name: name.to_owned(),
-        };
+        let target = Target::of::<Secret>(name);
         let at = self.working(target, to_json(existing)?);
         if self.merges.contains_key(&at)
             || self.keys.contains_key(&at)

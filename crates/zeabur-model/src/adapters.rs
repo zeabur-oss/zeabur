@@ -16,14 +16,6 @@ pub use crate::kernel::names::LABEL_TASK_OF;
 /// The field manager (`fieldManager`) Zeabur's writes are recorded under in `managedFields`.
 pub use crate::kernel::names::{CATALOG_FIELD_MANAGER, FIELD_MANAGER};
 
-/// The API group of an `apiVersion`: what precedes the `/`, or empty for the core group.
-#[must_use]
-pub fn api_group(api_version: &str) -> &str {
-    api_version
-        .split_once('/')
-        .map_or("", |(group, _version)| group)
-}
-
 /// The annotation that links an object to its documentation, the key the OCI image annotations
 /// define for it [oci-annotations].
 ///

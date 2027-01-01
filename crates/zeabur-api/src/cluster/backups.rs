@@ -38,7 +38,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Pod, Secret}
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, LogOptions, ResourceRef};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, LogOptions, ObjectTarget, ResourceRef};
 use zeabur_model::adapters::selector;
 use zeabur_model::kernel::s3::is_ca_bundle;
 use zeabur_model::{AccessReview, Health, Listed, PodSecurityLevel};
@@ -64,7 +64,7 @@ use crate::handlers::{AppState, Person};
 use crate::notifications::Notice;
 use crate::projects::backups::{BackupProvider, provider};
 use crate::services::cron;
-use crate::writes::{ClusterWrite, Sealer, WriteTarget};
+use crate::writes::{ClusterWrite, Sealer};
 
 /// Velero's API group.
 pub(crate) const GROUP: &str = "velero.io";
@@ -1369,7 +1369,7 @@ fn unreadable(e: &impl std::fmt::Display) -> ApiError {
     reason = "a plan write carries the raw object of any kind"
 )]
 fn create(resource: &ResourceRef, namespace: &str, name: &str, after: Value) -> ClusterWrite {
-    ClusterWrite::create(WriteTarget::of(resource, namespace, name), after)
+    ClusterWrite::create(resource.target(namespace, name), after)
 }
 
 /// The change of `before` into `after`: a creation, or a patch of `spec` that refuses an object
@@ -1404,7 +1404,7 @@ where
         add("/spec", json!(after.get("spec"))),
     ];
     Ok(Some(ClusterWrite::new(
-        WriteTarget::of(resource, namespace, name),
+        resource.target(namespace, name),
         Write::patch(before.meta().uid.as_deref(), operations),
     )))
 }
@@ -1525,10 +1525,7 @@ async fn location_writes(
                 Write::patch(existing.metadata.uid.as_deref(), operations)
             }
         };
-        let mut write = ClusterWrite::new(
-            WriteTarget::of(&secrets(), namespace, v::CREDENTIALS),
-            write,
-        );
+        let mut write = ClusterWrite::new(secrets().target(namespace, v::CREDENTIALS), write);
         if let Some(destination) = destination {
             write.fill = Some(Fill::S3CredentialsFile {
                 destination: destination.to_owned(),
@@ -1590,10 +1587,7 @@ async fn ca_write(
     } else {
         Write::create(value(&v::ca_secret(namespace, pem))?)
     };
-    Ok(ClusterWrite::new(
-        WriteTarget::of(&secrets(), namespace, v::CA),
-        write,
-    ))
+    Ok(ClusterWrite::new(secrets().target(namespace, v::CA), write))
 }
 
 /// Creates the SSE-C key of a new location when it does not exist. An existing key stays, because
@@ -1628,7 +1622,7 @@ async fn backup_key_write(
             ))
         })?;
     let mut write = ClusterWrite::create(
-        WriteTarget::of(&secrets(), namespace, v::BACKUP_KEY),
+        secrets().target(namespace, v::BACKUP_KEY),
         value(&v::backup_key_secret(namespace, FILLED_AT_APPLY))?,
     );
     sealer.seal(
@@ -1851,7 +1845,7 @@ async fn restore_writes(
             owned = Some(ClusterWrite {
                 fill: Some(Fill::OwnerUid),
                 ..ClusterWrite::new(
-                    WriteTarget::of(&ResourceRef::of::<ConfigMap>(), namespace, name),
+                    ResourceRef::of::<ConfigMap>().target(namespace, name),
                     Write::MergePatch { uid: None, body },
                 )
             });
@@ -2146,11 +2140,9 @@ async fn check_location_owner(
     cluster: &dyn Cluster,
     writes: &[ClusterWrite],
 ) -> Result<(), ApiError> {
-    let location = WriteTarget::of(
-        &v::LOCATIONS.resource(),
-        velero::server::DEFAULT,
-        v::LOCATION,
-    );
+    let location = v::LOCATIONS
+        .resource()
+        .target(velero::server::DEFAULT, v::LOCATION);
     if !writes.iter().any(|w| w.target == location) {
         return Ok(());
     }
@@ -2290,9 +2282,12 @@ fn out_of_scope(
         (&write.write, &write.fill),
         (Write::MergePatch { uid: None, body }, Some(Fill::OwnerUid))
             if *body == v::owned_by(&target.name, FILLED_AT_APPLY)
-    ) && target.is("", "configmaps")
+    ) && target.resource.is("", "configmaps")
         && matches!(request, BackupsPlanRequest::Restore { .. });
-    let fits = if velero.iter().any(|r| target.is(&r.group, &r.resource)) {
+    let fits = if velero
+        .iter()
+        .any(|r| target.resource.is(&r.group, &r.resource))
+    {
         target.namespace == namespace
             && (owns
                 || matches!(
@@ -2300,7 +2295,7 @@ fn out_of_scope(
                     Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. }
                 ))
     } else {
-        target.is("", "namespaces")
+        target.resource.is("", "namespaces")
             && creates
             && matches!(request, BackupsPlanRequest::Restore { namespace: source, into, .. }
                 if target.name == *source || into.as_deref().map(str::trim) == Some(&target.name))
@@ -2309,12 +2304,12 @@ fn out_of_scope(
 }
 
 /// The name of the `kind` in `group` that `writes` create.
-fn created<'a>(writes: &'a [ClusterWrite], resource: &ResourceRef) -> Option<&'a WriteTarget> {
+fn created<'a>(writes: &'a [ClusterWrite], resource: &ResourceRef) -> Option<&'a ObjectTarget> {
     writes
         .iter()
         .filter(|w| matches!(w.write, Write::Create { .. }))
         .map(|w| &w.target)
-        .find(|t| t.is(&resource.group, &resource.resource))
+        .find(|t| t.resource.is(&resource.group, &resource.resource))
 }
 
 /// Carries out a backups plan: checks each write is one this module makes, then
@@ -2371,7 +2366,7 @@ mod tests {
         let patch = |body: Value| ClusterWrite {
             fill: Some(Fill::OwnerUid),
             ..ClusterWrite::new(
-                WriteTarget::of(&ResourceRef::of::<ConfigMap>(), "velero", "b-1"),
+                ResourceRef::of::<ConfigMap>().target("velero", "b-1"),
                 Write::MergePatch { uid: None, body },
             )
         };

@@ -17,8 +17,7 @@ use futures_util::TryFutureExt as _;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_graph::{Controller, OwnerGraph, Stage, Workload};
-use zeabur_kube::k8s_openapi::Resource as _;
+use zeabur_graph::{Controller, OwnerGraph, Stage, Workload, controller_of};
 use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::{
@@ -30,6 +29,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, DynamicObject, LogOptions, unavailable_log};
 use zeabur_model::kernel::names::REPLICAS;
+use zeabur_model::kernel::object::{owned_by, owned_by_kind};
 use zeabur_model::{LocalObjectRef, WorkloadRef};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::changes::created;
@@ -215,17 +215,14 @@ pub(crate) async fn list(
     Ok(Json(ProjectVolumeRestores { items }))
 }
 
-fn owned_by(meta: &ObjectMeta, version: &str, kind: &str, uid: &str) -> bool {
-    zeabur_graph::controller_of(meta)
-        .is_some_and(|r| r.api_version == version && r.kind == kind && r.uid == uid)
-}
-
 fn finished_pod<'a>(restore: &RestoreView, jobs: &[Job], pods: &'a [Pod]) -> Option<&'a str> {
     let name = format!("restore-{}", restore.name);
     let uid = restore.log_uid.as_deref()?;
     let job = jobs.iter().find(|j| {
         j.metadata.name.as_ref() == Some(&name)
-            && owned_by(&j.metadata, "k8up.io/v1", "Restore", uid)
+            && controller_of(&j.metadata).is_some_and(|o| {
+                owned_by_kind(o, k8up::RESTORES.group, k8up::RESTORES.kind) && o.uid == uid
+            })
     })?;
     let job_uid = job.metadata.uid.as_deref()?;
     pods.iter()
@@ -239,7 +236,7 @@ fn finished_pod<'a>(restore: &RestoreView, jobs: &[Job], pods: &'a [Pod]) -> Opt
                     .get("batch.kubernetes.io/job-name")
                     .or_else(|| labels.get("job-name"))
                     == Some(&name)
-            }) && owned_by(meta, "batch/v1", "Job", job_uid)
+            }) && controller_of(meta).is_some_and(|o| owned_by::<Job>(o) && o.uid == job_uid)
         })
         .max_by_key(|pod| pod.metadata.creation_timestamp.as_ref().map(|t| t.0))
         .and_then(|pod| pod.metadata.name.as_deref())
@@ -753,7 +750,7 @@ pub(super) async fn check_restores(
         let claim = folder.claim_name;
         let owner = OwnerGraph::references(&restore.metadata)
             .iter()
-            .find(|o| o.kind == PersistentVolumeClaim::KIND && o.name == claim);
+            .find(|o| owned_by::<PersistentVolumeClaim>(o) && o.name == claim);
         if owner.is_none() && restore.spec.delete != Some(true) {
             continue;
         }

@@ -1002,12 +1002,7 @@ impl<'a> Planner<'a> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let target = Target {
-            api_version: resource.api_version(),
-            kind,
-            plural: resource.resource.clone(),
-            name: name.to_owned(),
-        };
+        let target = resource.target(&kind, name);
         Ok(self.working(target, object))
     }
 
@@ -1127,7 +1122,7 @@ impl<'a> Planner<'a> {
         }
         let mut objects: Vec<PlannedObject> = Vec::new();
         for (index, working) in self.objects.into_iter().enumerate() {
-            check_unique(&objects, &working.target, &self.input.snapshot.namespace)?;
+            check_unique(&objects, &working.target)?;
             let merge = self.merges.remove(&index);
             let keys = self.keys.remove(&index);
             if (merge.is_some() || keys.is_some())
@@ -1228,16 +1223,8 @@ impl<'a> Planner<'a> {
 }
 
 // Each write is dry-run alone, so two writes to one object could both pass.
-fn check_unique(
-    objects: &[PlannedObject],
-    target: &Target,
-    namespace: &str,
-) -> Result<(), PlanError> {
-    let key = target.object_key(namespace);
-    if objects
-        .iter()
-        .any(|o| o.target.object_key(namespace) == key)
-    {
+fn check_unique(objects: &[PlannedObject], target: &Target) -> Result<(), PlanError> {
+    if objects.iter().any(|o| o.target.is_object(target)) {
         return Err(error(
             ErrorKind::BadRequest,
             "duplicate_object",

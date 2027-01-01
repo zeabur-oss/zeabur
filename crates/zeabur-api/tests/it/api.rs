@@ -2508,7 +2508,9 @@ mod tests {
                 serde_json::from_value(json!({
                     "metadata": {"name": format!("{about}.{reason}"), "namespace": namespace},
                     "eventTime": crate::support::now().to_string(),
-                    "regarding": {"kind": kind, "name": about, "apiVersion": "v1",
+                    "regarding": {"kind": kind, "name": about,
+                        "apiVersion": if matches!(kind, "Deployment" | "ReplicaSet") { "apps/v1" }
+                                      else { "v1" },
                         "namespace": (kind != "Node").then_some(namespace)},
                     "type": r#type, "reason": reason, "note": format!("Something about {reason}"),
                     "reportingController": "test", "reportingInstance": "test", "action": "x"

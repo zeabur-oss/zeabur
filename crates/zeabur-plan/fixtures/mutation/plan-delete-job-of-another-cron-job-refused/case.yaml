@@ -1,0 +1,8 @@
+description: "A Job that the CronJob of another API group controls is not deleted: only the CronJob of Kubernetes is known not to make it again."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: batch, version: v1, resource: jobs}
+        name: nightly-1

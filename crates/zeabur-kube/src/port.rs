@@ -14,7 +14,7 @@ use std::pin::Pin;
 use futures_util::Stream;
 use futures_util::future::BoxFuture;
 use json_patch::PatchOperation;
-use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
+use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
@@ -23,7 +23,7 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 #[expect(
     clippy::disallowed_types,
     reason = "the cluster port carries objects of any kind as on the wire"
@@ -32,8 +32,11 @@ use kube::api::DynamicObject;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use zeabur_core::problem::{Denied, Problem, Status};
+use zeabur_model::LocalObjectRef;
 use zeabur_model::adapters::provenance::Tool;
 use zeabur_model::http_route::HttpRoute;
+pub use zeabur_model::kernel::object::ObjectTarget;
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::table::Table;
 
 use crate::kind_schema::{GroupVersionKind, KindSchema};
@@ -759,15 +762,7 @@ pub struct ClusterPod {
     pub overhead: BTreeMap<String, String>,
     /// Pod-level `spec.resources`, which replace the containers' sum for the resources they name.
     pub pod_resources: Option<ContainerResources>,
-    /// The kind of its controller (`ReplicaSet`, `DaemonSet`, …), from the owner reference marked
-    /// `controller`; `None` for a pod nothing recreates.
-    pub controller: Option<String>,
-    /// The workload it runs for: its controller, or the Deployment behind its `ReplicaSet`.
-    ///
-    /// A `ReplicaSet` of a Deployment is named `<deployment>-<hash>`, with the hash also in the
-    /// pod's `pod-template-hash` label [deployment].
-    ///
-    /// [deployment]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#pod-template-hash-label
+    /// The workload it runs for; `None` for a pod nothing recreates.
     pub workload: Option<PodWorkload>,
     /// A mirror pod: the kubelet's copy of a static pod (annotation
     /// `kubernetes.io/config.mirror`).
@@ -796,8 +791,8 @@ pub struct ClusterWorkload {
     pub namespace: String,
     /// Its name.
     pub name: String,
-    /// The kind and name of its controller, such as the database a `StatefulSet` belongs to.
-    pub owner: Option<(String, String)>,
+    /// Its controller, such as the database a `StatefulSet` belongs to.
+    pub owner: Option<LocalObjectRef>,
     /// The deployment tool that manages it.
     pub tool: Option<Tool>,
     /// The tolerations of its pods: one list, or one for each part of a database that
@@ -818,12 +813,33 @@ pub struct ClusterWorkload {
 /// The workload a pod runs for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PodWorkload {
-    /// Its kind (`Deployment`, `StatefulSet`, …).
-    pub kind: String,
-    /// Its name, in the pod's namespace.
-    pub name: String,
+    /// The pod's controller, or the Deployment behind its `ReplicaSet`.
+    pub object: LocalObjectRef,
     /// The ReplicaSet between a Deployment and the pod. Its events are about the Deployment.
     pub replica_set: Option<String>,
+}
+
+impl PodWorkload {
+    /// The workload of the object with `labels` that `controller` controls.
+    ///
+    /// A `ReplicaSet` of a Deployment is named `<deployment>-<hash>`, with the hash also in the
+    /// `pod-template-hash` label of the `ReplicaSet` and its pods [deployment].
+    ///
+    /// [deployment]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#pod-template-hash-label
+    #[must_use]
+    pub fn of(controller: &OwnerReference, labels: Option<&BTreeMap<String, String>>) -> Self {
+        let deployment = labels
+            .and_then(|labels| labels.get("pod-template-hash"))
+            .filter(|_| owned_by::<ReplicaSet>(controller))
+            .and_then(|hash| controller.name.strip_suffix(hash)?.strip_suffix('-'));
+        Self {
+            object: deployment.map_or_else(
+                || LocalObjectRef::of_owner(controller),
+                LocalObjectRef::of::<Deployment>,
+            ),
+            replica_set: deployment.map(|_| controller.name.clone()),
+        }
+    }
 }
 
 /// The requests and limits of one container, as Kubernetes quantities (`250m`, `512Mi`).
@@ -886,39 +902,6 @@ pub struct ClusterEvents {
 ///
 /// [k8s-field-manager]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 pub use zeabur_core::names::FIELD_MANAGER;
-
-/// The object a write addresses.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ObjectTarget {
-    /// `apiVersion`, such as `apps/v1` or `v1`.
-    pub api_version: String,
-    /// The kind, such as `Deployment`.
-    pub kind: String,
-    /// The resource (plural), such as `deployments`.
-    pub plural: String,
-    /// The namespace; empty for a cluster-scoped object (a Namespace).
-    pub namespace: String,
-    /// The name.
-    pub name: String,
-}
-
-impl ObjectTarget {
-    /// The resource of the object, to read it with [`Cluster::get_object`].
-    #[must_use]
-    pub fn resource(&self) -> ResourceRef {
-        let (group, version) = self
-            .api_version
-            .split_once('/')
-            .unwrap_or(("", self.api_version.as_str()));
-        ResourceRef::new(group, version, &self.plural, &self.kind)
-    }
-
-    /// The namespace to read the object in; `None` for a cluster-scoped object.
-    #[must_use]
-    pub fn namespace(&self) -> Option<&str> {
-        (!self.namespace.is_empty()).then_some(self.namespace.as_str())
-    }
-}
 
 /// How a write changes its object.
 ///
@@ -1033,7 +1016,7 @@ impl std::fmt::Debug for WriteRequest {
         let mut out = f.debug_struct("WriteRequest");
         out.field("target", &self.target)
             .field("dry_run", &self.dry_run);
-        if self.target.resource().is_secret() {
+        if self.target.resource.is_secret() {
             out.finish_non_exhaustive()
         } else {
             out.field("body", &self.body).finish()

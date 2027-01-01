@@ -21,7 +21,7 @@ mod tests {
     use zeabur_kube::files::{self, Failure, FileError, FilePath, Target, Transfer};
     use zeabur_kube::k8s_openapi::api::core::v1::Pod;
     use zeabur_kube::memory::{MemoryCluster, MemoryFiles, State};
-    use zeabur_kube::{Cluster, NamespaceObjects, ObjectTarget, WriteBody, WriteRequest};
+    use zeabur_kube::{Cluster, NamespaceObjects, ResourceRef, WriteBody, WriteRequest};
 
     use super::contract;
 
@@ -43,13 +43,8 @@ mod tests {
             )]),
             ..State::default()
         });
-        let target = |name: &str| ObjectTarget {
-            api_version: "v1".to_owned(),
-            kind: "ConfigMap".to_owned(),
-            plural: "configmaps".to_owned(),
-            namespace: NAMESPACE.to_owned(),
-            name: name.to_owned(),
-        };
+        let target =
+            |name: &str| ResourceRef::at("v1", "configmaps", "ConfigMap").target(NAMESPACE, name);
         let create = |name: &str, dry_run| WriteRequest {
             target: target(name),
             body: WriteBody::Create(json!({
@@ -181,13 +176,7 @@ mod tests {
             ..State::default()
         });
         let patch = WriteRequest {
-            target: ObjectTarget {
-                api_version: "v1".to_owned(),
-                kind: "ConfigMap".to_owned(),
-                plural: "configmaps".to_owned(),
-                namespace: NAMESPACE.to_owned(),
-                name: "app".to_owned(),
-            },
+            target: ResourceRef::at("v1", "configmaps", "ConfigMap").target(NAMESPACE, "app"),
             body: WriteBody::JsonPatch(
                 serde_json::from_value(json!([
                     {"op": "replace", "path": "/data/a", "value": "2"}

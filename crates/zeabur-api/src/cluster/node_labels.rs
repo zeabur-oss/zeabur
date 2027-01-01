@@ -113,7 +113,7 @@ impl LabelsPatch {
 fn out_of_scope(name: &str, write: &ClusterWrite) -> Option<&'static str> {
     let target = &write.target;
     if let Write::MergePatch { uid: Some(_), body } = &write.write
-        && target.is("", "nodes")
+        && target.resource.is("", "nodes")
         && target.name == name
         && let Ok(patch) = LabelsPatch::deserialize(body)
     {

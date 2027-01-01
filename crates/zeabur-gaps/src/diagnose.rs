@@ -63,6 +63,7 @@ use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::image::split_domain;
+use zeabur_model::kernel::object::owned_by;
 use zeabur_model::{
     ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisKind, DiagnosisReason,
     DiagnosisSeverity, Evidence, Fault, FaultLayer, Fixer, Health, Message, ObjectReference,
@@ -366,7 +367,7 @@ impl<'a> Namespace<'a> {
     fn job_of(&self, name: &str) -> Option<&'a Job> {
         let owner = zeabur_graph::OwnerGraph::references(&self.pod(name)?.metadata)
             .iter()
-            .find(|o| o.kind == "Job")?;
+            .find(|o| owned_by::<Job>(o))?;
         self.jobs.get(owner.name.as_str()).copied()
     }
 }

@@ -80,13 +80,12 @@ async fn signed_url(
     namespace: &str,
     name: &str,
 ) -> Result<String, ApiError> {
-    let resource = request.resource();
     let signed = async {
         let mut wait = FIRST_WAIT;
         loop {
             tokio::time::sleep(wait).await;
             let found = cluster
-                .get_object(&resource, Some(namespace), name)
+                .get_object(&request.resource, Some(namespace), name)
                 .await
                 .map_err(|e| {
                     read_problem(

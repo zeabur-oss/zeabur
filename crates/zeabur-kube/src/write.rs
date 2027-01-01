@@ -44,19 +44,18 @@ use crate::{names, request, secrets};
 /// `/apis/{group}/{version}/…` otherwise; without `namespaces/{namespace}/` for a cluster-scoped
 /// object (an empty namespace).
 pub(crate) fn collection_path(target: &ObjectTarget) -> String {
-    let base = if target.api_version.contains('/') {
-        format!("/apis/{}", target.api_version)
+    let resource = &target.resource;
+    let root = if resource.group.is_empty() {
+        "api"
     } else {
-        format!("/api/{}", target.api_version)
+        "apis"
     };
+    let base = format!("/{root}/{}", resource.api_version());
+    let plural = encode(&resource.resource);
     if target.namespace.is_empty() {
-        return format!("{base}/{}", encode(&target.plural));
+        return format!("{base}/{plural}");
     }
-    format!(
-        "{base}/namespaces/{}/{}",
-        encode(&target.namespace),
-        encode(&target.plural)
-    )
+    format!("{base}/namespaces/{}/{plural}", encode(&target.namespace))
 }
 
 /// Refuses a target whose path would leave its segments, as reads do ([`crate::names`]):
@@ -65,18 +64,12 @@ pub(crate) fn collection_path(target: &ObjectTarget) -> String {
 /// addresses the object itself (`with_name`: a patch or a deletion; a creation names it in its
 /// body, which kube-apiserver validates).
 pub(crate) fn checked(target: &ObjectTarget, with_name: bool) -> Result<(), ClusterError> {
-    let mut parts = target.api_version.splitn(3, '/');
-    let (first, second, rest) = (parts.next(), parts.next(), parts.next());
-    if rest.is_some() {
-        return Err(ClusterError::InvalidName(format!(
-            "{:?} is not an apiVersion",
-            target.api_version
-        )));
+    let resource = &target.resource;
+    if !resource.group.is_empty() {
+        names::name(&resource.group)?;
     }
-    for part in [first, second].into_iter().flatten() {
-        names::name(part)?;
-    }
-    names::name(&target.plural)?;
+    names::name(&resource.version)?;
+    names::name(&resource.resource)?;
     if !target.namespace.is_empty() {
         names::namespace(&target.namespace)?;
     }
@@ -208,7 +201,7 @@ fn scrub_secret_warnings(body: &[u8], warnings: &mut [String]) {
 }
 
 fn is_secret(target: &ObjectTarget) -> bool {
-    target.api_version == "v1" && target.plural == "secrets"
+    target.resource.api_version() == "v1" && target.resource.resource == "secrets"
 }
 
 fn built_wrong(error: &kube::core::request::Error) -> ClusterError {
@@ -293,6 +286,7 @@ fn json_patch(operations: &[PatchOperation]) -> Result<Patch<()>, ClusterError> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ResourceRef;
 
     #[test]
     fn admission_only_values_are_hidden_in_secret_warnings() {
@@ -316,13 +310,7 @@ mod tests {
     }
 
     fn target(api_version: &str, plural: &str) -> ObjectTarget {
-        ObjectTarget {
-            api_version: api_version.to_owned(),
-            kind: String::new(),
-            plural: plural.to_owned(),
-            namespace: "shop".to_owned(),
-            name: "web".to_owned(),
-        }
+        ResourceRef::at(api_version, plural, "").target("shop", "web")
     }
 
     #[test]
