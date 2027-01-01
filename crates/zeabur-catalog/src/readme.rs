@@ -18,6 +18,7 @@ const MAX_DEPTH: usize = 16;
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize, ToSchema,
 )]
 #[schema(as = ReadmeLanguage)]
+#[derive(strum::VariantArray)]
 pub enum Language {
     /// English, `README.md`.
     #[default]
@@ -33,7 +34,7 @@ pub enum Language {
 
 impl Language {
     /// Every language.
-    pub const ALL: [Self; 3] = [Self::En, Self::ZhTw, Self::ZhCn];
+    pub const ALL: &'static [Self] = <Self as strum::VariantArray>::VARIANTS;
 
     /// The tag the template file's `readmes` lists (`zh-TW`).
     #[must_use]

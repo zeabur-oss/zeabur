@@ -39,20 +39,13 @@ const ADMIN_SIGN_IN_KEY: &str = "admin-sign-in";
 /// How many teams share the cluster.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
+#[derive(strum::IntoStaticStr, strum::VariantArray)]
+#[strum(serialize_all = "kebab-case")]
 pub enum Teams {
     /// One team. An idle admin session ends after an hour.
     Single,
     /// Several teams. An idle admin session ends after 15 minutes.
     Multiple,
-}
-
-impl Teams {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Single => "single",
-            Self::Multiple => "multiple",
-        }
-    }
 }
 
 /// The ways an admin account may sign in, from the weakest to the strictest.
@@ -93,20 +86,13 @@ pub struct SignInSetting {
 /// The ways to sign in that Zeabur sets. The others are set by hand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
+#[derive(strum::IntoStaticStr, strum::VariantArray)]
+#[strum(serialize_all = "kebab-case")]
 pub enum AdminSignInChoice {
     /// A passkey, a password with a code, or a provider that asks for a second factor.
     TwoFactor,
     /// Only a passkey that is not synced to other devices.
     DeviceBoundPasskey,
-}
-
-impl AdminSignInChoice {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::TwoFactor => "two-factor",
-            Self::DeviceBoundPasskey => "device-bound-passkey",
-        }
-    }
 }
 
 /// A change of how admin accounts sign in. A field left out stays as it is.
@@ -138,10 +124,10 @@ fn parse(stored: &Stored) -> (Teams, AdminSignIn) {
 
 /// The keys `change` sets.
 fn keys(change: &SignInChange) -> Vec<(&'static str, Option<&'static str>)> {
-    let teams = change.teams.map(|teams| (TEAMS_KEY, Some(teams.as_str())));
+    let teams = change.teams.map(|teams| (TEAMS_KEY, Some(teams.into())));
     let sign_in = change
         .admin_sign_in
-        .map(|choice| (ADMIN_SIGN_IN_KEY, Some(choice.as_str())));
+        .map(|choice| (ADMIN_SIGN_IN_KEY, Some(choice.into())));
     teams.into_iter().chain(sign_in).collect()
 }
 
@@ -222,9 +208,21 @@ mod tests {
     use std::collections::BTreeMap;
 
     use serde_json::json;
+    use strum::VariantArray as _;
     use zeabur_identity_core::account;
+    use zeabur_test_support::names::assert_serde_names;
 
     use super::*;
+
+    #[test]
+    fn derived_names_are_the_ones_serde_writes() {
+        assert_serde_names(|teams: Teams| <&str>::from(teams));
+        for choice in AdminSignInChoice::VARIANTS {
+            let read: AdminSignInChoice =
+                serde_json::from_value(json!(<&str>::from(choice))).unwrap();
+            assert_eq!(read, *choice);
+        }
+    }
 
     fn stored(data: &serde_json::Value) -> Stored {
         Stored {

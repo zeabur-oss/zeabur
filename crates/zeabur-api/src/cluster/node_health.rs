@@ -77,6 +77,8 @@ pub const VOLUME: Threshold = Threshold {
 /// What is wrong with a node, in the order it hurts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[derive(strum::Display, strum::VariantArray)]
+#[strum(serialize_all = "camelCase")]
 pub enum NodeIssueKind {
     /// Its `Ready` condition is not `True`.
     NotReady,
@@ -116,24 +118,6 @@ impl NodeIssueKind {
                 | Self::ReservedMemory
                 | Self::ReservedCpu
         )
-    }
-
-    /// The end of its sentence's key: `nodeIssue.<name>`.
-    const fn name(self) -> &'static str {
-        match self {
-            Self::NotReady => "notReady",
-            Self::MemoryPressure => "memoryPressure",
-            Self::DiskPressure => "diskPressure",
-            Self::NetworkUnavailable => "networkUnavailable",
-            Self::MemoryFull => "memoryFull",
-            Self::DiskFull => "diskFull",
-            Self::PidPressure => "pidPressure",
-            Self::Cordoned => "cordoned",
-            Self::Draining => "draining",
-            Self::Maintenance => "maintenance",
-            Self::ReservedMemory => "reservedMemory",
-            Self::ReservedCpu => "reservedCpu",
-        }
     }
 }
 
@@ -329,8 +313,7 @@ pub(crate) fn percent(share: f64) -> u32 {
 
 /// The sentence that says `kind` of `nodes`.
 fn says(kind: NodeIssueKind, nodes: &[NodeIssuesAt]) -> Message {
-    let message =
-        Message::new(&format!("nodeIssue.{}", kind.name())).with("nodes", nodes.len().to_string());
+    let message = Message::new(&format!("nodeIssue.{kind}")).with("nodes", nodes.len().to_string());
     let highest = nodes
         .iter()
         .flat_map(|n| &n.issues)
@@ -428,8 +411,14 @@ pub fn worst(nodes: &[NodeView], worst_first: &[String]) -> Option<String> {
 mod tests {
     use zeabur_model::ObjectReference;
     use zeabur_model::readiness::{Condition, Readiness, Status};
+    use zeabur_test_support::names::assert_serde_names;
 
     use super::*;
+
+    #[test]
+    fn derived_names_are_the_ones_serde_writes() {
+        assert_serde_names(|kind: NodeIssueKind| kind.to_string());
+    }
 
     const GIB: u64 = 1 << 30;
 

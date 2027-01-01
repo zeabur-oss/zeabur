@@ -108,6 +108,8 @@ pub fn object_name(name: &str) -> String {
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
 )]
 #[serde(rename_all = "kebab-case")]
+#[derive(strum::EnumString, strum::IntoStaticStr, strum::VariantArray)]
+#[strum(serialize_all = "kebab-case")]
 pub enum AlertmanagerEvent {
     /// A build failed.
     BuildFailed,
@@ -158,34 +160,16 @@ impl AlertmanagerEvent {
 
     /// The value of the alerts' `zeabur_event` label.
     #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::BuildFailed => "build-failed",
-            Self::BuildSucceeded => "build-succeeded",
-            Self::CrashLoop => "crash-loop",
-            Self::OutOfMemory => "out-of-memory",
-            Self::DatabaseUnhealthy => "database-unhealthy",
-            Self::BackupFailed => "backup-failed",
-            Self::VolumeAlmostFull => "volume-almost-full",
-            Self::Certificate => "certificate",
-            Self::DomainDown => "domain-down",
-            Self::NodeNotReady => "node-not-ready",
-            Self::RuntimeSecurity => "runtime-security",
-        }
-    }
-
-    fn from_label(label: &str) -> Option<Self> {
-        Self::PROJECT
-            .iter()
-            .chain(Self::CLUSTER.iter())
-            .copied()
-            .find(|e| e.label() == label)
+    pub fn label(self) -> &'static str {
+        self.into()
     }
 }
 
 /// Where a channel sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
+#[derive(strum::Display, strum::EnumString, strum::VariantArray)]
+#[strum(serialize_all = "kebab-case")]
 pub enum AlertmanagerChannelKind {
     /// A Slack incoming webhook.
     Slack,
@@ -201,29 +185,6 @@ pub enum AlertmanagerChannelKind {
     Ntfy,
     /// Something Zeabur does not set up.
     Other,
-}
-
-impl AlertmanagerChannelKind {
-    const ALL: [Self; 6] = [
-        Self::Slack,
-        Self::Discord,
-        Self::Telegram,
-        Self::Email,
-        Self::Webhook,
-        Self::Ntfy,
-    ];
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Slack => "slack",
-            Self::Discord => "discord",
-            Self::Telegram => "telegram",
-            Self::Email => "email",
-            Self::Webhook => "webhook",
-            Self::Ntfy => "ntfy",
-            Self::Other => "other",
-        }
-    }
 }
 
 /// A channel's settings, secrets included. They go into the channel's Secret and spec; Zeabur
@@ -955,10 +916,8 @@ pub fn config(
     settings: &AlertmanagerChannelSettings,
     events: &[AlertmanagerEvent],
 ) -> VmAlertmanagerConfig {
-    let mut annotations = BTreeMap::from([(
-        KIND_ANNOTATION.to_owned(),
-        settings.kind().label().to_owned(),
-    )]);
+    let mut annotations =
+        BTreeMap::from([(KIND_ANNOTATION.to_owned(), settings.kind().to_string())]);
     if let Some(target) = target(settings) {
         annotations.insert(TARGET_ANNOTATION.to_owned(), target);
     }
@@ -1163,7 +1122,7 @@ pub fn channel(object: &VmAlertmanagerConfig) -> AlertmanagerChannel {
         .flatten()
         .filter_map(|m| m.strip_prefix(EVENTS_MATCHER))
         .flat_map(|m| m.trim_matches('"').split('|'))
-        .filter_map(AlertmanagerEvent::from_label)
+        .filter_map(|label| label.parse().ok())
         .collect();
     let annotation = |key: &str| {
         object
@@ -1177,12 +1136,7 @@ pub fn channel(object: &VmAlertmanagerConfig) -> AlertmanagerChannel {
         .filter(|_| label.is_some())
         .map_or_else(
             || kind(spec),
-            |k| {
-                AlertmanagerChannelKind::ALL
-                    .into_iter()
-                    .find(|c| c.label() == k)
-                    .unwrap_or(AlertmanagerChannelKind::Other)
-            },
+            |k| k.parse().unwrap_or(AlertmanagerChannelKind::Other),
         );
     let status = object.status.clone().unwrap_or_default();
     let (status, reason) = match status.update_status.as_deref() {

@@ -126,6 +126,8 @@ pub struct ContainerTermination {
 /// Declared in alphabetical order, so the derived [`Ord`] sorts as the kind names do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(strum::EnumString, strum::IntoStaticStr, strum::VariantArray)]
+#[strum(ascii_case_insensitive)]
 pub enum WorkloadKind {
     /// `batch/v1` `CronJob`.
     CronJob,
@@ -141,13 +143,7 @@ pub enum WorkloadKind {
 
 impl WorkloadKind {
     /// Every kind, in [`Ord`] order.
-    pub const ALL: [Self; 5] = [
-        Self::CronJob,
-        Self::DaemonSet,
-        Self::Deployment,
-        Self::Job,
-        Self::StatefulSet,
-    ];
+    pub const ALL: &'static [Self] = <Self as strum::VariantArray>::VARIANTS;
 
     /// The fields from a workload of this kind down to its pod template; see [`POD_TEMPLATES`].
     #[must_use]
@@ -166,14 +162,8 @@ impl WorkloadKind {
 
     /// The Kubernetes kind name.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::CronJob => "CronJob",
-            Self::DaemonSet => "DaemonSet",
-            Self::Deployment => "Deployment",
-            Self::Job => "Job",
-            Self::StatefulSet => "StatefulSet",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 
     /// The kind as a path segment: lower case (`deployment`); see [`crate::id`].
@@ -192,7 +182,8 @@ impl WorkloadKind {
     #[must_use]
     pub fn of(group: &str, kind: &str) -> Option<Self> {
         Self::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .find(|k| k.as_str() == kind && api_group(k.api_version()) == group)
     }
 
@@ -205,9 +196,7 @@ impl WorkloadKind {
     /// The kind named `text` in any case (`deployment`, `Deployment`, `DEPLOYMENT`).
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.as_str().eq_ignore_ascii_case(text))
+        text.parse().ok()
     }
 }
 
@@ -372,6 +361,7 @@ pub struct TaskSchedule {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
+#[derive(strum::EnumString, strum::IntoStaticStr)]
 pub enum TaskConcurrency {
     /// Skip the new run.
     #[default]
@@ -385,23 +375,17 @@ pub enum TaskConcurrency {
 impl TaskConcurrency {
     /// The value Kubernetes reads.
     #[must_use]
-    pub const fn as_kubernetes(self) -> &'static str {
-        match self {
-            Self::Forbid => "Forbid",
-            Self::Allow => "Allow",
-            Self::Replace => "Replace",
-        }
+    pub fn as_kubernetes(self) -> &'static str {
+        self.into()
     }
 
     /// The policy of a CronJob's `spec.concurrencyPolicy`. Kubernetes reads an unset policy as
     /// `Allow`.
     #[must_use]
     pub fn from_kubernetes(value: Option<&str>) -> Self {
-        match value {
-            Some("Forbid") => Self::Forbid,
-            Some("Replace") => Self::Replace,
-            _ => Self::Allow,
-        }
+        value
+            .and_then(|policy| policy.parse().ok())
+            .unwrap_or(Self::Allow)
     }
 }
 
@@ -411,7 +395,7 @@ mod tests {
 
     #[test]
     fn every_workload_kind_has_a_pod_template_and_a_cronjob_keeps_it_in_its_job_template() {
-        for kind in WorkloadKind::ALL {
+        for &kind in WorkloadKind::ALL {
             assert_eq!(
                 kind.pod_template_path().last(),
                 Some(&"template"),

@@ -172,6 +172,8 @@ serde_json = { version = "1", features = ["raw_value"] }
 serde_path_to_error = "0.1"
 # SHA-256 for derived names in the pure crates (zeabur-model), which hold no C library.
 sha2 = { version = "0.11", default-features = false }
+# Derives the names of enum variants, their list and their parser; macros only.
+strum = { version = "0.28", default-features = false, features = ["derive"] }
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"

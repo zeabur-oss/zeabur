@@ -38,6 +38,8 @@ pub const MAX_LINES: usize = 200;
 /// A phase of a run, in the order they run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+#[derive(strum::IntoStaticStr, strum::VariantArray)]
+#[strum(serialize_all = "camelCase")]
 pub enum PhaseName {
     /// Clone the commit, or download the uploaded folder.
     Fetch,
@@ -50,17 +52,7 @@ pub enum PhaseName {
 }
 
 impl PhaseName {
-    const ALL: [Self; 4] = [Self::Fetch, Self::Plan, Self::Build, Self::Push];
-
-    /// Its key in `status.phaseDurations`.
-    const fn key(self) -> &'static str {
-        match self {
-            Self::Fetch => "fetch",
-            Self::Plan => "plan",
-            Self::Build => "build",
-            Self::Push => "push",
-        }
-    }
+    const ALL: &'static [Self] = <Self as strum::VariantArray>::VARIANTS;
 }
 
 /// Where a phase got to.
@@ -439,7 +431,7 @@ fn has_container(pod: &Pod, name: &str) -> bool {
 fn duration(status: &BuildRunStatus, phase: PhaseName) -> Option<f64> {
     status
         .phase_durations
-        .get(phase.key())?
+        .get(<&str>::from(phase))?
         .strip_suffix('s')?
         .parse()
         .ok()
@@ -578,7 +570,7 @@ impl Facts<'_> {
             self.status
                 .failed_step
                 .as_ref()
-                .filter(|s| s.name == phase.key())
+                .filter(|s| s.name == <&str>::from(phase))
                 .and_then(step_seconds)
         };
         let container = || self.observed(phase).and_then(|o| o.seconds);
@@ -646,7 +638,8 @@ pub fn phases(run: &BuildRun, pod: Option<&Pod>, logs: Logs<'_>) -> Vec<BuildPha
     );
     let failed = facts.failed_in();
     PhaseName::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .map(|name| {
             let state = if finished {
                 facts.ended(name, failed)

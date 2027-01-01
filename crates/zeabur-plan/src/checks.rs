@@ -34,6 +34,7 @@ fn refusal(code: &str) -> Refusal {
     clippy::enum_variant_names,
     reason = "the names Kubernetes gives the modes, serialized as they are"
 )]
+#[derive(strum::Display, strum::VariantArray)]
 pub enum AccessMode {
     /// Read and written by the pods of one node.
     #[default]
@@ -44,19 +45,6 @@ pub enum AccessMode {
     ReadWriteMany,
     /// Read by pods on many nodes.
     ReadOnlyMany,
-}
-
-impl AccessMode {
-    /// The mode as Kubernetes names it.
-    #[must_use]
-    pub const fn as_kubernetes(self) -> &'static str {
-        match self {
-            Self::ReadWriteOnce => "ReadWriteOnce",
-            Self::ReadWriteOncePod => "ReadWriteOncePod",
-            Self::ReadWriteMany => "ReadWriteMany",
-            Self::ReadOnlyMany => "ReadOnlyMany",
-        }
-    }
 }
 
 /// A new volume for a workload: a PersistentVolumeClaim and where it is mounted.
@@ -187,20 +175,13 @@ pub struct HttpCheck {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "UPPERCASE")]
+#[derive(strum::Display, strum::VariantArray)]
+#[strum(serialize_all = "UPPERCASE")]
 pub enum HttpScheme {
     /// Plain HTTP.
     Http,
     /// HTTP over TLS. The kubelet does not check the certificate.
     Https,
-}
-
-impl HttpScheme {
-    const fn as_kubernetes(self) -> &'static str {
-        match self {
-            Self::Http => "HTTP",
-            Self::Https => "HTTPS",
-        }
-    }
 }
 
 /// The port of a TCP or gRPC check.
@@ -380,9 +361,7 @@ pub fn probe_config(
             });
             get.port = port.map_or(get.port, IntOrString::Int);
             get.path = path.clone().or(get.path);
-            get.scheme = scheme
-                .map(|scheme| scheme.as_kubernetes().to_owned())
-                .or(get.scheme);
+            get.scheme = scheme.map(|scheme| scheme.to_string()).or(get.scheme);
             probe.http_get = Some(get);
         }
         ProbeHandler::TcpSocket(_) => {
@@ -594,7 +573,15 @@ pub fn reconcile_identity(
 
 #[cfg(test)]
 mod tests {
+    use zeabur_test_support::names::assert_serde_names;
+
     use super::*;
+
+    #[test]
+    fn derived_names_are_the_ones_serde_writes() {
+        assert_serde_names(|mode: AccessMode| mode.to_string());
+        assert_serde_names(|scheme: HttpScheme| scheme.to_string());
+    }
 
     #[test]
     fn mount_paths_must_not_nest() {

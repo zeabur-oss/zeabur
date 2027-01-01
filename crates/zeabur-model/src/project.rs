@@ -353,6 +353,8 @@ pub struct WorkloadSelector {
 /// The kinds the project's resource list shows. Attribution covers every kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(strum::EnumString, strum::IntoStaticStr, strum::VariantArray)]
+#[strum(ascii_case_insensitive)]
 pub enum ResourceKind {
     /// A ConfigMap.
     ConfigMap,
@@ -440,24 +442,12 @@ pub struct Relation {
 /// The resource kinds' Kubernetes names.
 impl ResourceKind {
     /// Every kind, in [`Ord`] order.
-    pub const ALL: [Self; 5] = [
-        Self::ConfigMap,
-        Self::Ingress,
-        Self::PersistentVolumeClaim,
-        Self::Secret,
-        Self::Service,
-    ];
+    pub const ALL: &'static [Self] = <Self as strum::VariantArray>::VARIANTS;
 
     /// The Kubernetes kind name.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ConfigMap => "ConfigMap",
-            Self::Ingress => "Ingress",
-            Self::PersistentVolumeClaim => "PersistentVolumeClaim",
-            Self::Secret => "Secret",
-            Self::Service => "Service",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 
     /// The kind as a path segment: lower case (`configmap`); see [`crate::id`].
@@ -475,9 +465,7 @@ impl ResourceKind {
     /// The kind named `text` in any case (`configmap`, `ConfigMap`).
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.as_str().eq_ignore_ascii_case(text))
+        text.parse().ok()
     }
 }
 

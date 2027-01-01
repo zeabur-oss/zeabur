@@ -74,12 +74,12 @@ mod tests {
             resource("shop", ResourceKind::PersistentVolumeClaim, "data"),
             "projects/shop/resources/persistentvolumeclaim/data"
         );
-        for kind in WorkloadKind::ALL {
+        for &kind in WorkloadKind::ALL {
             assert_eq!(WorkloadKind::parse(kind.segment()), Some(kind));
             assert_eq!(WorkloadKind::parse(kind.as_str()), Some(kind));
             assert_eq!(kind.segment(), kind.as_str().to_ascii_lowercase());
         }
-        for kind in ResourceKind::ALL {
+        for &kind in ResourceKind::ALL {
             assert_eq!(ResourceKind::parse(kind.segment()), Some(kind));
             assert_eq!(
                 ResourceKind::parse(&kind.as_str().to_ascii_uppercase()),

@@ -83,7 +83,7 @@ const fn api_version(kind: WorkloadKind) -> &'static str {
 #[must_use]
 pub fn target(autoscaler: &VerticalPodAutoscaler) -> Option<WorkloadRef> {
     let target = &autoscaler.spec.target_ref;
-    let kind = WorkloadKind::ALL.into_iter().find(|kind| {
+    let kind = WorkloadKind::ALL.iter().copied().find(|kind| {
         kind.as_str() == target.kind
             && target
                 .api_version

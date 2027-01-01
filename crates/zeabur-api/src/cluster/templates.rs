@@ -216,7 +216,8 @@ fn language(query: Option<&str>) -> Result<Language, ApiError> {
         return Ok(Language::default());
     };
     Language::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .find(|l| l.tag() == value)
         .ok_or_else(|| {
             ApiError::from(Problem::new(

@@ -744,9 +744,8 @@ fn builder_write(
         // What the builder holds says which Secrets go.
         (Some(builder), None) => return Some(object::delete_read(target, &builder.metadata)),
         (None, Some(desired)) => {
-            let body = json!({"apiVersion":target.resource.api_version(),"kind":target.resource.kind,"metadata":{"name":AGENT},
-                "spec":{"type":AGENT,"frontend":{"type":"dockerfile.v0"},"agent":{"model":desired}}});
-            return Some(ClusterWrite::create(target, body));
+            let builder = zeabur_builder::agent(desired.clone());
+            return Some(ClusterWrite::create(target, json!(builder)));
         }
         (None, None) => return None,
     };

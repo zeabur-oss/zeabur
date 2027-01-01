@@ -31,7 +31,10 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use zeabur_model::Message;
 use zeabur_model::adapters::traefik::{self, MIDDLEWARES_ANNOTATION};
-use zeabur_model::http_route::{FilterType, HttpRoute};
+use zeabur_model::http_route::{
+    FilterType, HttpRoute, HttpRouteRulesFilters, HttpRouteRulesFiltersRequestRedirect,
+    HttpRouteRulesMatches, HttpRouteRulesMatchesPath, PathMatchType,
+};
 
 use crate::change::{
     BasicAuthUser, Change, DataEdit, DataKind, ObjectName, RouteKind, RouteRef, Target, Warning,
@@ -39,7 +42,7 @@ use crate::change::{
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::json::{add, list_at, meta_of, pointer, read_at, remove, replace, test};
-use crate::objects::{Middleware, MiddlewareSpec};
+use crate::objects::{Middleware, MiddlewareSpec, NewHttpRoute};
 use crate::owned::made_for;
 use crate::plan::{
     ErrorKind, PlanError, Planner, Working, error, http_route_target, ingress_target, to_json,
@@ -460,11 +463,14 @@ impl Planner<'_> {
             let rule = rules.get(at).cloned().unwrap_or_default();
             return self.patch(index, vec![test(&path, rule), remove(&path)]);
         };
-        let filters = json!([{"type": "RequestRedirect", "requestRedirect": {
-            "scheme": "https",
-            "hostname": to,
-            "statusCode": if permanent { 301 } else { 302 },
-        }}]);
+        let filters = to_json(&[HttpRouteRulesFilters {
+            r#type: FilterType::RequestRedirect,
+            request_redirect: Some(HttpRouteRulesFiltersRequestRedirect {
+                scheme: Some("https".to_owned()),
+                hostname: Some(to.to_owned()),
+                status_code: Some(if permanent { 301 } else { 302 }),
+            }),
+        }])?;
         if let Some(at) = found {
             let path = format!("/spec/rules/{at}/filters");
             let before = rules
@@ -475,7 +481,13 @@ impl Planner<'_> {
             return self.patch(index, vec![test(&path, before), replace(&path, filters)]);
         }
         // A rule without matches matches every path, as a `PathPrefix` of `/`.
-        let every = json!({"path": {"type": "PathPrefix", "value": "/"}});
+        let every = to_json(&HttpRouteRulesMatches {
+            path: Some(HttpRouteRulesMatchesPath {
+                r#type: Some(PathMatchType::PathPrefix),
+                value: Some("/".to_owned()),
+            }),
+            ..HttpRouteRulesMatches::default()
+        })?;
         let own_matches = |rule: &Value| -> Vec<Value> {
             rule.get("matches")
                 .and_then(Value::as_array)
@@ -510,6 +522,7 @@ impl Planner<'_> {
                 ),
             ));
         }
+        // The matches are copied as read, so a field Zeabur does not know stays.
         let rule = json!({"matches": matches, "filters": filters});
         let operation = if route.spec.rules.is_some() {
             add("/spec/rules/0", rule)
@@ -560,12 +573,7 @@ impl Planner<'_> {
         if let Some(map) = spec.as_object_mut() {
             map.insert("hostnames".to_owned(), json!([hostname]));
         }
-        let body = json!({
-            "apiVersion": "gateway.networking.k8s.io/v1",
-            "kind": "HTTPRoute",
-            "metadata": to_json(&metadata)?,
-            "spec": spec,
-        });
+        let body = to_json(&NewHttpRoute::new(metadata, spec))?;
         let route = RouteRef {
             kind: RouteKind::HttpRoute,
             name: name.to_owned(),

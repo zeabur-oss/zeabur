@@ -1,7 +1,6 @@
 //! What a project is missing, with the guidance each finding rests on.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +40,8 @@ pub enum GapGroup {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "kebab-case")]
+#[derive(strum::Display, strum::IntoStaticStr, strum::VariantArray)]
+#[strum(serialize_all = "kebab-case")]
 pub enum GapRule {
     /// A `NetworkPolicy` that blocks a connection between two services.
     BlockedConnection,
@@ -91,31 +92,8 @@ pub enum GapRule {
 impl GapRule {
     /// The name in the API.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::BlockedConnection => "blocked-connection",
-            Self::BuildsPermission => "builds-permission",
-            Self::ClaimLost => "claim-lost",
-            Self::DanglingRoute => "dangling-route",
-            Self::DatabaseWithoutBackup => "database-without-backup",
-            Self::DegradedVolume => "degraded-volume",
-            Self::DnsEgress => "dns-egress",
-            Self::EphemeralData => "ephemeral-data",
-            Self::FaultedVolume => "faulted-volume",
-            Self::HpaMetric => "hpa-metric",
-            Self::NetworkPolicyNotEnforced => "network-policy-not-enforced",
-            Self::NoNetworkPolicy => "no-network-policy",
-            Self::PausedRollout => "paused-rollout",
-            Self::PodSecurityWarn => "pod-security-warn",
-            Self::ProjectWithoutNetworkPolicy => "project-without-network-policy",
-            Self::RetiredIngressController => "retired-ingress-controller",
-            Self::ServiceSelector => "service-selector",
-            Self::StoreOpen => "store-open",
-            Self::LonghornCopies => "longhorn-copies",
-            Self::TraefikReplicas => "traefik-replicas",
-            Self::StorePolicy => "store-policy",
-            Self::VolumeWithoutBackup => "volume-without-backup",
-        }
+    pub fn as_str(self) -> &'static str {
+        self.into()
     }
 
     /// What acting on its findings avoids.
@@ -144,12 +122,6 @@ impl GapRule {
             | Self::DnsEgress
             | Self::BlockedConnection => GapGroup::Broken,
         }
-    }
-}
-
-impl fmt::Display for GapRule {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
     }
 }
 

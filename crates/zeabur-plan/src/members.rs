@@ -62,6 +62,8 @@ const ZEABUR: &str = "zeabur";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
+#[derive(strum::Display, strum::VariantArray)]
+#[strum(serialize_all = "camelCase")]
 pub enum ProjectRole {
     /// Deploys, changes variables, restarts, reads logs and Secrets, opens terminals, backs up
     /// and restores volumes with K8up.
@@ -72,7 +74,7 @@ pub enum ProjectRole {
 
 impl ProjectRole {
     /// The roles a member can be given, in the order to offer them.
-    pub const ALL: [Self; 2] = [Self::Developer, Self::Viewer];
+    pub const ALL: &'static [Self] = <Self as strum::VariantArray>::VARIANTS;
     /// The role a new member gets in a project unless another is chosen.
     pub const DEFAULT: Self = Self::Developer;
 
@@ -89,16 +91,9 @@ impl ProjectRole {
     #[must_use]
     pub fn of(role: &RoleRef) -> Option<Self> {
         Self::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .find(|offered| role.kind == "ClusterRole" && offered.cluster_role() == role.name)
-    }
-
-    /// The end of a project binding's name. A user name has no `:`.
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Developer => "developer",
-            Self::Viewer => "viewer",
-        }
     }
 }
 
@@ -160,7 +155,7 @@ impl Holder {
     /// The name of the holder's binding to `role` in a project.
     #[must_use]
     pub fn project_binding_name(&self, role: ProjectRole) -> String {
-        format!("{}:{}", self.binding_name(), role.name())
+        format!("{}:{role}", self.binding_name())
     }
 
     /// The name of the holder's binding in the build registry's namespace, which is not a
@@ -688,8 +683,14 @@ pub enum MemberChange {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use zeabur_test_support::names::assert_serde_names;
 
     use super::*;
+
+    #[test]
+    fn derived_names_are_the_ones_serde_writes() {
+        assert_serde_names(|role: ProjectRole| role.to_string());
+    }
 
     fn binding(username: &str, project: &str, role: Option<ProjectRole>) -> Binding {
         Binding {
