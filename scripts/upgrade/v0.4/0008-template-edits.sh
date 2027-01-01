@@ -47,10 +47,11 @@ move() {
   local refusal marked
   load "$1" "$2" || return
   if [[ "$edits" != '[]' ]]; then
-    # The cluster's answer can hold a value, so only its kind is shown.
+    # Each body holds only the edited fields, which kubectl's own validation refuses. The cluster's
+    # answer can quote a value, so only its start is shown.
     refusal=$(jq '{apiVersion: "v1", kind: "List", items: map(.body)}' <<<"$edits" |
-      kubectl apply --server-side --field-manager=zeabur -f - 2>&1 >/dev/null) ||
-      { echo "${refusal%%:*}" >&2; return 1; }
+      kubectl apply --server-side --validate=ignore --field-manager=zeabur -f - 2>&1 >/dev/null) ||
+      { refusal=${refusal#error: }; echo "${refusal%%:*}" >&2; return 1; }
     load "$1" "$2" || return
     jq -e 'all(.[]; .held)' <<<"$edits" >/dev/null || return
   fi

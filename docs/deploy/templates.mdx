@@ -59,8 +59,6 @@ Switch from **Full YAML** to **JSON Patch** to inspect or edit the generated ope
 
 To apply the template with your own tools instead, [export its YAML with `zeaburctl`](#export-the-yaml-and-apply-it). The export has the template's defaults and the values you pass. It doesn't include YAML edits you make in this form.
 
-Leave **Save deployment history** on to store each version's settings and YAML edits in a Secret in this project. A ConfigMap lists the versions. Upgrades reapply your edits to the latest template.
-
 </Step>
 <Step>
 
@@ -83,16 +81,13 @@ Wait for the service to be ready, then open the address and confirm that the app
 
 A new release of the Zeabur Catalog can bring a newer revision of a template. You don't have to upgrade Zeabur OSS for it. To upgrade, open **Create service** in the project. The page marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Review changes**: an upgrade changes something that runs, so it is always reviewed first.
 
-The review lists **Fields that differ from the template**. These are usually fields that someone changed after the deploy, such as a service's CPU and memory. Each field keeps its current value. To use the template's value instead, click **Use the template's value** next to the field, and the review is made again. A field that the new revision no longer sets is removed, unless someone changed it.
+The review lists **Fields that differ from the template**. These are usually fields that someone changed, in the YAML when deploying or later, such as a service's CPU and memory. Each field keeps its current value. To use the template's value instead, click **Use the template's value** next to the field, and the review is made again. A field that the new revision no longer sets is removed, unless someone changed it.
 
 - A template that an earlier version of Zeabur OSS deployed lists every field that differs from the new revision on its first upgrade.
 - If the template has a name field, a project can hold several copies. Choose **Create deployment** and enter another name to add one. Any other template has one copy in a project.
 - When a new version needs another secret, the secret is created first and then the upgrade is reviewed. It stays in the project if you cancel the upgrade.
+- If an upgrade stops partway, upgrade again. It continues from there.
 - An object that the new revision no longer has stays in the project. Delete it if you don't need it.
-
-An upgrade that stops partway is a version too: upgrade again, or restore an earlier version. If one of your YAML edits no longer matches the template, Zeabur stops before applying changes.
-
-To restore settings, open the installed template and choose an earlier version under **Deployment action**. Review the changes before applying them. This creates a new version and leaves volume data and generated passwords in place. You can only restore versions with the same set of objects and generated keys.
 
 ## Troubleshooting
 

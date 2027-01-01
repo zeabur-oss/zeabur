@@ -15,7 +15,7 @@ Zeabur OSS v0.4.0 reads Zeabur Catalog v4. [Prepare your components and your own
 
 ### Run the upgrade scripts
 
-Seven small scripts find what v0.3 left in your cluster. You need `bash`, `kubectl` and `helm` with cluster administrator rights. Download the scripts and run them all before you upgrade. Without `apply` they change nothing, and each one tells you whether there is something to do:
+Eight small scripts find what v0.3 left in your cluster. You need `bash`, `kubectl`, `helm` and `jq` with cluster administrator rights. Download the scripts and run them all before you upgrade. Without `apply` they change nothing, and each one tells you whether there is something to do:
 
 ```sh
 curl -fsSL https://github.com/zeabur-oss/zeabur/archive/refs/tags/v0.4.0.tar.gz |
@@ -48,6 +48,7 @@ If a script has something to change, run it again with `apply`, for example `bas
 | `0005-proxy-values.sh` | Lists `proxy.*` in your Helm values. Remove them. If `proxy.logs.url` pointed to your own VictoriaLogs, set `logsStore.service` in the form `namespace/name:port` | Together with the upgrade |
 | `0006-github-projects.sh` | Lists the GitHub accounts whose [projects you save once more](#save-the-projects-of-each-github-account-once) | After the upgrade |
 | `0007-old-certificates.sh` | Lists the Secrets of your own certificates that no domain uses any more, with the command that deletes each one | Any time |
+| `0008-template-edits.sh` | [Keeps the YAML edits](#template-deployment-history) people made when deploying a template | After you upgrade Zeabur OSS, before you upgrade a template |
 
 ### What changed
 
@@ -56,6 +57,12 @@ All three [server permissions](../cluster/server-permissions.mdx) default to on.
 Deleting or stopping something now removes only what Zeabur OSS made for it.
 
 Before the replicas of a server move, Zeabur OSS no longer forecasts what happens to each service. It lists what is on the server, and **Do a dry run** asks Kubernetes itself. The move no longer deletes scratch space (`emptyDir`) unless you select it. See [Move replicas before maintenance](../cluster/nodes.mdx#move-replicas-before-maintenance).
+
+### Template deployment history
+
+Zeabur OSS no longer saves a deployment history for templates, so **Save deployment history** and going back to the settings of an earlier version are gone. YAML edits made when deploying a template are now kept like any later change: an upgrade keeps your value, and shows the template's next to it.
+
+Run `0008-template-edits.sh` after you upgrade Zeabur OSS. It keeps the edits made with v0.3, then deletes the old history. Until then, upgrading a template with a deployment history stops and asks for this script. If you still need the settings of an earlier version, go back to them in v0.3 before you upgrade.
 
 ### Restoring backups from v0.3
 
@@ -107,6 +114,8 @@ Only for scripts that send a plan or apply one. In changes sent to `/api/v1/proj
 The variables of `createImageService` and `buildOptions` take the same `valueFrom`, but only from a Secret. A `value` in `buildOptions` now goes in the Secret `<build>-build-env`, which the build reads. A `probe` of another kind uses `tcpSocket`, `grpc` or `exec`. Reading an image with `/api/v1/projects/<project>/images/inspect` also takes `pull`.
 
 A variable now needs either `value` or `valueFrom`. For an empty variable, send `"value": ""`. A request with a wrong or unknown field in these changes gets `400`, and `detail` names the field.
+
+Remove `recordRelease`, `releaseRevision` and `restoreRevision` from `template` and `upgradeTemplate`. They no longer do anything.
 
 Scripts that apply a plan for a cluster setting or a notification channel now send it to one address, `/api/v1/cluster/settings/apply`. Name the setting, and put the `writes` that the plan returned beside it:
 
