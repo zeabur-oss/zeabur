@@ -3003,8 +3003,6 @@ export const zhCN: Messages = {
   "confirm.errorPageHtml": "把项目的错误页面写入页面服务器的配置文件。",
   "confirm.pageServer": "部署 Error pages 模板作为页面服务器，并放入这些页面。",
   "confirm.template": (template) => `部署 ${template} 模板。`,
-  "confirm.restoreTemplate": (name, n) => `把 ${name} 还原到 v${n} 的设置。`,
-  "action.restoreTemplate": "还原设置",
   "confirm.upgradeTemplate": (template) => `把 ${template} 模板更新到最新版本。`,
   "confirm.errorPages": (route) => `让 Ingress ${route} 下所有域名显示项目错误页面。`,
   "confirm.errorPagesOff": (route) => `Ingress ${route} 不再显示错误页面。`,
@@ -4184,18 +4182,6 @@ export const zhCN: Messages = {
   "add.objectFields": "编辑字段",
   "add.resetObject": "还原对象",
   "add.templateDeploy": (name) => `部署 ${name}`,
-  "add.recordRelease": "保存部署记录",
-  "add.recordNote": "保留每次部署的设置和 YAML 变更，之后可以还原到较早的版本。",
-  "add.releaseDifference": (workload, recorded) =>
-    `目前运行的是 v${workload}，部署记录则是 v${recorded}。`,
-  "add.releaseVersion": (n) => `当前部署版本为 v${n}`,
-  "add.releaseAction": "部署操作",
-  "add.replayNote": "更新时会保留你改过的 YAML。",
-  "add.restoreTitle": (n) => `还原到 v${n} 的设置`,
-  "add.restoreNote":
-    "会读取该版本的机密变量，把当时的设置部署为新版本。磁盘数据和自动生成的密码不会还原。",
-  "add.releaseUnreadable":
-    "无法读取这个模板的部署记录，所以不能在这里更新。确认你能查看这个项目的 ConfigMap。",
   "add.templateUpgrade": (name) => `更新 ${name}`,
   "add.templateCopy": "部署项",
   "add.copyAction": "部署方式",
@@ -5603,6 +5589,8 @@ export const zhCN: Messages = {
   "sentence.problem.invalid.fix.componentElsewhere": () => "从这个集群可用的组件中选择。",
   "sentence.problem.invalid.fix.templateUpgrade": () =>
     "更新会把你删掉的字段加回来，和你改用的字段冲突。先手动改回来，再更新一次。",
+  "sentence.problem.conflict.fix.templateHistory": () =>
+    "请集群管理员运行 v0.4.0 升级脚本里的 0008-template-edits.sh，再更新一次。部署这个模板时改过的 YAML 会保留下来。",
   "sentence.problem.conflict.fix.terminalImage": (p) =>
     `请联系集群管理员，让服务器能拉取 ${p.image}，或在 Zeabur 开源版的 chart 里把 ${p.setting} 设为服务器能拉取的镜像。`,
   "sentence.problem.conflict.fix.terminalContainerStart": () =>

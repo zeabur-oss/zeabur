@@ -1248,9 +1248,6 @@ pub struct ErrorPageHtml {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateChange {
-    /// Save the rendered base and patches as a versioned installation.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub record_release: bool,
     /// Edited YAML or JSON Patch by apiVersion/kind/name from the rendered preview.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub edits: BTreeMap<String, String>,
@@ -1265,8 +1262,8 @@ pub struct TemplateChange {
     #[serde(default)]
     pub inputs: BTreeMap<String, String>,
     /// The name shown for the install's main service, as `setServiceDisplayName` sets it later.
-    /// It is the person's own setting: the saved release does not hold it, and an upgrade keeps
-    /// it. A template without a main service takes none.
+    /// It is the person's own setting, so an upgrade keeps it. A template without a main service
+    /// takes none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(max_length = 64)]
     pub display_name: Option<String>,
@@ -1296,12 +1293,6 @@ pub struct NewObjectStorage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateUpgrade {
-    /// The active installation revision whose saved settings the person asks to read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub release_revision: Option<u32>,
-    /// Reapply this successful revision as a new version instead of upgrading.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restore_revision: Option<u32>,
     /// The template's id (`miniflux`).
     pub template: String,
     /// The template's `revision` in the list the form was built from.

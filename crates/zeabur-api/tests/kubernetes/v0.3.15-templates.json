@@ -1,0 +1,781 @@
+{
+ "fields": {
+  "zeabur-catalog": [
+   {
+    "apiVersion": "v1",
+    "kind": "Secret",
+    "metadata": {
+     "annotations": {
+      "templates.zeabur.com/inputs": "{\"domain\":\"rss.example.com\"}",
+      "templates.zeabur.com/revision": "h1:aQSgVGJqikkgQlRY322gsU33wGBFZHBc9Mxyt1XUIGc="
+     },
+     "labels": {
+      "app.kubernetes.io/instance": "miniflux",
+      "app.kubernetes.io/version": "2.3.6",
+      "templates.zeabur.com/template": "miniflux"
+     },
+     "name": "miniflux-secrets",
+     "namespace": "shop"
+    },
+    "stringData": {
+     "admin-password": "made-up"
+    },
+    "type": "Opaque"
+   },
+   {
+    "apiVersion": "v1",
+    "kind": "Service",
+    "metadata": {
+     "annotations": {
+      "templates.zeabur.com/inputs": "{\"domain\":\"rss.example.com\"}",
+      "templates.zeabur.com/release": "1",
+      "templates.zeabur.com/release-digest": "e96dc56acfe67a8084f3559fff0951f16662b23999684ef6c0501d022ea9f8c3",
+      "templates.zeabur.com/revision": "h1:aQSgVGJqikkgQlRY322gsU33wGBFZHBc9Mxyt1XUIGc="
+     },
+     "labels": {
+      "app.kubernetes.io/instance": "miniflux",
+      "app.kubernetes.io/version": "2.3.6",
+      "templates.zeabur.com/template": "miniflux"
+     },
+     "name": "miniflux",
+     "namespace": "shop"
+    },
+    "spec": {
+     "ports": [
+      {
+       "name": "http",
+       "port": 8080,
+       "targetPort": "http"
+      }
+     ],
+     "selector": {
+      "app.kubernetes.io/name": "miniflux"
+     }
+    }
+   },
+   {
+    "apiVersion": "apps/v1",
+    "kind": "Deployment",
+    "metadata": {
+     "annotations": {
+      "example.com/team": "news",
+      "org.opencontainers.image.documentation": "https://oss.zeabur.com/catalog/templates/miniflux/",
+      "templates.zeabur.com/inputs": "{\"domain\":\"rss.example.com\"}",
+      "templates.zeabur.com/release": "1",
+      "templates.zeabur.com/release-digest": "e96dc56acfe67a8084f3559fff0951f16662b23999684ef6c0501d022ea9f8c3",
+      "templates.zeabur.com/revision": "h1:aQSgVGJqikkgQlRY322gsU33wGBFZHBc9Mxyt1XUIGc="
+     },
+     "labels": {
+      "app.kubernetes.io/instance": "miniflux",
+      "app.kubernetes.io/version": "2.3.6",
+      "templates.zeabur.com/template": "miniflux"
+     },
+     "name": "miniflux",
+     "namespace": "shop"
+    },
+    "spec": {
+     "replicas": 3,
+     "selector": {
+      "matchLabels": {
+       "app.kubernetes.io/name": "miniflux"
+      }
+     },
+     "template": {
+      "metadata": {
+       "labels": {
+        "app.kubernetes.io/name": "miniflux",
+        "templates.zeabur.com/template": "miniflux"
+       }
+      },
+      "spec": {
+       "automountServiceAccountToken": false,
+       "containers": [
+        {
+         "env": [
+          {
+           "name": "DOMAIN",
+           "value": "rss.example.com"
+          },
+          {
+           "name": "DATABASE_PASSWORD",
+           "valueFrom": {
+            "secretKeyRef": {
+             "key": "password",
+             "name": "miniflux-db-app"
+            }
+           }
+          },
+          {
+           "name": "DATABASE_URL",
+           "value": "postgres://miniflux:$(DATABASE_PASSWORD)@miniflux-db-rw:5432/miniflux?sslmode=verify-full&sslrootcert=/db-ca/ca.crt"
+          },
+          {
+           "name": "RUN_MIGRATIONS",
+           "value": "1"
+          },
+          {
+           "name": "CREATE_ADMIN",
+           "value": "1"
+          },
+          {
+           "name": "ADMIN_USERNAME",
+           "value": "anna"
+          },
+          {
+           "name": "ADMIN_PASSWORD",
+           "valueFrom": {
+            "secretKeyRef": {
+             "key": "admin-password",
+             "name": "miniflux-secrets"
+            }
+           }
+          },
+          {
+           "name": "LISTEN_ADDR",
+           "value": "0.0.0.0:8080"
+          },
+          {
+           "name": "BASE_URL",
+           "value": "https://$(DOMAIN)/"
+          }
+         ],
+         "image": "miniflux/miniflux:2.3.6@sha256:80e9be0525e4aa9f73af94eeead7aa95bbbde719539ca0622ff9c344c6c7e4bf",
+         "livenessProbe": {
+          "failureThreshold": 6,
+          "httpGet": {
+           "path": "/healthcheck",
+           "port": "http"
+          },
+          "periodSeconds": 20
+         },
+         "name": "miniflux",
+         "ports": [
+          {
+           "containerPort": 8080,
+           "name": "http"
+          }
+         ],
+         "readinessProbe": {
+          "httpGet": {
+           "path": "/healthcheck",
+           "port": "http"
+          },
+          "periodSeconds": 10
+         },
+         "resources": {
+          "limits": {
+           "memory": "2Gi"
+          },
+          "requests": {
+           "cpu": "50m",
+           "memory": "64Mi"
+          }
+         },
+         "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+           "drop": [
+            "ALL"
+           ]
+          },
+          "readOnlyRootFilesystem": true,
+          "runAsNonRoot": true
+         },
+         "startupProbe": {
+          "failureThreshold": 60,
+          "httpGet": {
+           "path": "/healthcheck",
+           "port": "http"
+          },
+          "periodSeconds": 5
+         },
+         "volumeMounts": [
+          {
+           "mountPath": "/db-ca",
+           "name": "db-ca",
+           "readOnly": true
+          },
+          {
+           "mountPath": "/tmp",
+           "name": "tmp"
+          }
+         ]
+        }
+       ],
+       "nodeSelector": {
+        "disk": "ssd"
+       },
+       "securityContext": {
+        "runAsGroup": 65534,
+        "runAsNonRoot": true,
+        "runAsUser": 65534,
+        "seccompProfile": {
+         "type": "RuntimeDefault"
+        }
+       },
+       "terminationGracePeriodSeconds": 30,
+       "volumes": [
+        {
+         "name": "db-ca",
+         "secret": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "secretName": "miniflux-db-ca"
+         }
+        },
+        {
+         "emptyDir": {
+          "sizeLimit": "64Mi"
+         },
+         "name": "tmp"
+        }
+       ]
+      }
+     }
+    }
+   },
+   {
+    "apiVersion": "networking.k8s.io/v1",
+    "kind": "Ingress",
+    "metadata": {
+     "annotations": {
+      "cert-manager.io/cluster-issuer": "letsencrypt",
+      "templates.zeabur.com/inputs": "{\"domain\":\"rss.example.com\"}",
+      "templates.zeabur.com/release": "1",
+      "templates.zeabur.com/release-digest": "e96dc56acfe67a8084f3559fff0951f16662b23999684ef6c0501d022ea9f8c3",
+      "templates.zeabur.com/revision": "h1:aQSgVGJqikkgQlRY322gsU33wGBFZHBc9Mxyt1XUIGc="
+     },
+     "labels": {
+      "app.kubernetes.io/instance": "miniflux",
+      "app.kubernetes.io/version": "2.3.6",
+      "templates.zeabur.com/template": "miniflux"
+     },
+     "name": "miniflux",
+     "namespace": "shop"
+    },
+    "spec": {
+     "ingressClassName": "traefik",
+     "rules": [
+      {
+       "host": "rss.example.com",
+       "http": {
+        "paths": [
+         {
+          "backend": {
+           "service": {
+            "name": "miniflux",
+            "port": {
+             "number": 8080
+            }
+           }
+          },
+          "path": "/",
+          "pathType": "Prefix"
+         }
+        ]
+       }
+      }
+     ],
+     "tls": [
+      {
+       "hosts": [
+        "rss.example.com"
+       ],
+       "secretName": "miniflux-tls"
+      }
+     ]
+    }
+   },
+   {
+    "apiVersion": "postgresql.cnpg.io/v1",
+    "kind": "Cluster",
+    "metadata": {
+     "annotations": {
+      "templates.zeabur.com/inputs": "{\"domain\":\"rss.example.com\"}",
+      "templates.zeabur.com/release": "1",
+      "templates.zeabur.com/release-digest": "e96dc56acfe67a8084f3559fff0951f16662b23999684ef6c0501d022ea9f8c3",
+      "templates.zeabur.com/revision": "h1:aQSgVGJqikkgQlRY322gsU33wGBFZHBc9Mxyt1XUIGc="
+     },
+     "labels": {
+      "app.kubernetes.io/instance": "miniflux",
+      "app.kubernetes.io/version": "2.3.6",
+      "templates.zeabur.com/template": "miniflux"
+     },
+     "name": "miniflux-db",
+     "namespace": "shop"
+    },
+    "spec": {
+     "bootstrap": {
+      "initdb": {
+       "database": "miniflux",
+       "encoding": "UTF8",
+       "owner": "miniflux"
+      }
+     },
+     "enablePDB": true,
+     "enableSuperuserAccess": false,
+     "imageCatalogRef": {
+      "apiGroup": "postgresql.cnpg.io",
+      "kind": "ClusterImageCatalog",
+      "major": 19,
+      "name": "postgresql-standard-trixie"
+     },
+     "inheritedMetadata": {
+      "labels": {
+       "templates.zeabur.com/template": "miniflux"
+      }
+     },
+     "instances": 1,
+     "postgresGID": 26,
+     "postgresUID": 26,
+     "postgresql": {
+      "parameters": {
+       "max_connections": "100",
+       "shared_buffers": "128MB"
+      }
+     },
+     "resources": {
+      "limits": {
+       "cpu": "1",
+       "memory": "1Gi"
+      },
+      "requests": {
+       "cpu": "100m",
+       "memory": "256Mi"
+      }
+     },
+     "seccompProfile": {
+      "type": "RuntimeDefault"
+     },
+     "storage": {
+      "size": "20Gi"
+     }
+    }
+   }
+  ],
+  "zeabur": [
+   {
+    "apiVersion": "v1",
+    "data": {
+     "index": "{\"active\":1,\"latest\":1,\"pending\":null,\"history\":{\"1\":\"e96dc56acfe67a8084f3559fff0951f16662b23999684ef6c0501d022ea9f8c3\"}}"
+    },
+    "kind": "ConfigMap",
+    "metadata": {
+     "labels": {
+      "templates.zeabur.com/release-index": "zb.release.c31cfc9cd6ab6da4b145985d919d7d38"
+     },
+     "name": "zb.release.c31cfc9cd6ab6da4b145985d919d7d38",
+     "namespace": "shop"
+    }
+   },
+   {
+    "apiVersion": "v1",
+    "data": {
+     "release": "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"
+    },
+    "immutable": true,
+    "kind": "Secret",
+    "metadata": {
+     "labels": {
+      "templates.zeabur.com/release-index": "zb.release.c31cfc9cd6ab6da4b145985d919d7d38"
+     },
+     "name": "zb.release.c31cfc9cd6ab6da4b145985d919d7d38.v1",
+     "namespace": "shop"
+    },
+    "type": "zeabur.com/release.v1"
+   }
+  ]
+ },
+ "list": {
+  "zeabur-catalog": [
+   {
+    "apiVersion": "v1",
+    "kind": "Secret",
+    "metadata": {
+     "annotations": {
+      "templates.zeabur.com/inputs": "{\"domain\":\"rss.example.com\"}",
+      "templates.zeabur.com/revision": "h1:aQSgVGJqikkgQlRY322gsU33wGBFZHBc9Mxyt1XUIGc="
+     },
+     "labels": {
+      "app.kubernetes.io/instance": "miniflux",
+      "app.kubernetes.io/version": "2.3.6",
+      "templates.zeabur.com/template": "miniflux"
+     },
+     "name": "miniflux-secrets",
+     "namespace": "shop"
+    },
+    "stringData": {
+     "admin-password": "made-up"
+    },
+    "type": "Opaque"
+   },
+   {
+    "apiVersion": "v1",
+    "kind": "Service",
+    "metadata": {
+     "annotations": {
+      "templates.zeabur.com/inputs": "{\"domain\":\"rss.example.com\"}",
+      "templates.zeabur.com/release": "1",
+      "templates.zeabur.com/release-digest": "433bf097da5a18a98f11ae5a7275f81b1831859f7e7e577c1afdd31efa09d65e",
+      "templates.zeabur.com/revision": "h1:aQSgVGJqikkgQlRY322gsU33wGBFZHBc9Mxyt1XUIGc="
+     },
+     "labels": {
+      "app.kubernetes.io/instance": "miniflux",
+      "app.kubernetes.io/version": "2.3.6",
+      "templates.zeabur.com/template": "miniflux"
+     },
+     "name": "miniflux",
+     "namespace": "shop"
+    },
+    "spec": {
+     "ports": [
+      {
+       "name": "http",
+       "port": 8080,
+       "targetPort": "http"
+      }
+     ],
+     "selector": {
+      "app.kubernetes.io/name": "miniflux"
+     }
+    }
+   },
+   {
+    "apiVersion": "apps/v1",
+    "kind": "Deployment",
+    "metadata": {
+     "annotations": {
+      "org.opencontainers.image.documentation": "https://oss.zeabur.com/catalog/templates/miniflux/",
+      "templates.zeabur.com/inputs": "{\"domain\":\"rss.example.com\"}",
+      "templates.zeabur.com/release": "1",
+      "templates.zeabur.com/release-digest": "433bf097da5a18a98f11ae5a7275f81b1831859f7e7e577c1afdd31efa09d65e",
+      "templates.zeabur.com/revision": "h1:aQSgVGJqikkgQlRY322gsU33wGBFZHBc9Mxyt1XUIGc="
+     },
+     "labels": {
+      "app.kubernetes.io/instance": "miniflux",
+      "app.kubernetes.io/version": "2.3.6",
+      "templates.zeabur.com/template": "miniflux"
+     },
+     "name": "miniflux",
+     "namespace": "shop"
+    },
+    "spec": {
+     "replicas": 1,
+     "selector": {
+      "matchLabels": {
+       "app.kubernetes.io/name": "miniflux"
+      }
+     },
+     "template": {
+      "metadata": {
+       "labels": {
+        "app.kubernetes.io/name": "miniflux",
+        "templates.zeabur.com/template": "miniflux"
+       }
+      },
+      "spec": {
+       "automountServiceAccountToken": false,
+       "containers": [
+        {
+         "env": [
+          {
+           "name": "DOMAIN",
+           "value": "rss.example.com"
+          },
+          {
+           "name": "DATABASE_PASSWORD",
+           "valueFrom": {
+            "secretKeyRef": {
+             "key": "password",
+             "name": "miniflux-db-app"
+            }
+           }
+          },
+          {
+           "name": "DATABASE_URL",
+           "value": "postgres://miniflux:$(DATABASE_PASSWORD)@miniflux-db-rw:5432/miniflux?sslmode=verify-full&sslrootcert=/db-ca/ca.crt"
+          },
+          {
+           "name": "CREATE_ADMIN",
+           "value": "1"
+          },
+          {
+           "name": "ADMIN_USERNAME",
+           "value": "admin"
+          },
+          {
+           "name": "ADMIN_PASSWORD",
+           "valueFrom": {
+            "secretKeyRef": {
+             "key": "admin-password",
+             "name": "miniflux-secrets"
+            }
+           }
+          },
+          {
+           "name": "LISTEN_ADDR",
+           "value": "0.0.0.0:8080"
+          },
+          {
+           "name": "BASE_URL",
+           "value": "https://$(DOMAIN)/"
+          },
+          {
+           "name": "POLLING_FREQUENCY",
+           "value": "15"
+          }
+         ],
+         "image": "miniflux/miniflux:2.3.6@sha256:80e9be0525e4aa9f73af94eeead7aa95bbbde719539ca0622ff9c344c6c7e4bf",
+         "livenessProbe": {
+          "failureThreshold": 6,
+          "httpGet": {
+           "path": "/healthcheck",
+           "port": "http"
+          },
+          "periodSeconds": 20
+         },
+         "name": "miniflux",
+         "ports": [
+          {
+           "containerPort": 8080,
+           "name": "http"
+          }
+         ],
+         "readinessProbe": {
+          "httpGet": {
+           "path": "/healthcheck",
+           "port": "http"
+          },
+          "periodSeconds": 10
+         },
+         "resources": {
+          "limits": {
+           "cpu": "1",
+           "memory": "512Mi"
+          },
+          "requests": {
+           "cpu": "50m",
+           "memory": "64Mi"
+          }
+         },
+         "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+           "drop": [
+            "ALL"
+           ]
+          },
+          "readOnlyRootFilesystem": true,
+          "runAsNonRoot": true
+         },
+         "startupProbe": {
+          "failureThreshold": 60,
+          "httpGet": {
+           "path": "/healthcheck",
+           "port": "http"
+          },
+          "periodSeconds": 5
+         },
+         "volumeMounts": [
+          {
+           "mountPath": "/db-ca",
+           "name": "db-ca",
+           "readOnly": true
+          },
+          {
+           "mountPath": "/tmp",
+           "name": "tmp"
+          }
+         ]
+        }
+       ],
+       "securityContext": {
+        "runAsGroup": 65534,
+        "runAsNonRoot": true,
+        "runAsUser": 65534,
+        "seccompProfile": {
+         "type": "RuntimeDefault"
+        }
+       },
+       "terminationGracePeriodSeconds": 30,
+       "volumes": [
+        {
+         "name": "db-ca",
+         "secret": {
+          "items": [
+           {
+            "key": "ca.crt",
+            "path": "ca.crt"
+           }
+          ],
+          "secretName": "miniflux-db-ca"
+         }
+        },
+        {
+         "emptyDir": {
+          "sizeLimit": "64Mi"
+         },
+         "name": "tmp"
+        }
+       ]
+      }
+     }
+    }
+   },
+   {
+    "apiVersion": "networking.k8s.io/v1",
+    "kind": "Ingress",
+    "metadata": {
+     "annotations": {
+      "cert-manager.io/cluster-issuer": "letsencrypt",
+      "templates.zeabur.com/inputs": "{\"domain\":\"rss.example.com\"}",
+      "templates.zeabur.com/release": "1",
+      "templates.zeabur.com/release-digest": "433bf097da5a18a98f11ae5a7275f81b1831859f7e7e577c1afdd31efa09d65e",
+      "templates.zeabur.com/revision": "h1:aQSgVGJqikkgQlRY322gsU33wGBFZHBc9Mxyt1XUIGc="
+     },
+     "labels": {
+      "app.kubernetes.io/instance": "miniflux",
+      "app.kubernetes.io/version": "2.3.6",
+      "templates.zeabur.com/template": "miniflux"
+     },
+     "name": "miniflux",
+     "namespace": "shop"
+    },
+    "spec": {
+     "ingressClassName": "traefik",
+     "rules": [
+      {
+       "host": "rss.example.com",
+       "http": {
+        "paths": [
+         {
+          "backend": {
+           "service": {
+            "name": "miniflux",
+            "port": {
+             "number": 8080
+            }
+           }
+          },
+          "path": "/",
+          "pathType": "Prefix"
+         }
+        ]
+       }
+      }
+     ],
+     "tls": [
+      {
+       "hosts": [
+        "rss.example.com"
+       ],
+       "secretName": "miniflux-tls"
+      }
+     ]
+    }
+   },
+   {
+    "apiVersion": "postgresql.cnpg.io/v1",
+    "kind": "Cluster",
+    "metadata": {
+     "annotations": {
+      "templates.zeabur.com/inputs": "{\"domain\":\"rss.example.com\"}",
+      "templates.zeabur.com/release": "1",
+      "templates.zeabur.com/release-digest": "433bf097da5a18a98f11ae5a7275f81b1831859f7e7e577c1afdd31efa09d65e",
+      "templates.zeabur.com/revision": "h1:aQSgVGJqikkgQlRY322gsU33wGBFZHBc9Mxyt1XUIGc="
+     },
+     "labels": {
+      "app.kubernetes.io/instance": "miniflux",
+      "app.kubernetes.io/version": "2.3.6",
+      "templates.zeabur.com/template": "miniflux"
+     },
+     "name": "miniflux-db",
+     "namespace": "shop"
+    },
+    "spec": {
+     "bootstrap": {
+      "initdb": {
+       "database": "miniflux",
+       "encoding": "UTF8",
+       "owner": "miniflux"
+      }
+     },
+     "enablePDB": true,
+     "enableSuperuserAccess": false,
+     "imageCatalogRef": {
+      "apiGroup": "postgresql.cnpg.io",
+      "kind": "ClusterImageCatalog",
+      "major": 19,
+      "name": "postgresql-standard-trixie"
+     },
+     "inheritedMetadata": {
+      "labels": {
+       "templates.zeabur.com/template": "miniflux"
+      }
+     },
+     "instances": 1,
+     "postgresGID": 26,
+     "postgresUID": 26,
+     "postgresql": {
+      "parameters": {
+       "max_connections": "100",
+       "shared_buffers": "128MB"
+      }
+     },
+     "resources": {
+      "limits": {
+       "cpu": "1",
+       "memory": "1Gi"
+      },
+      "requests": {
+       "cpu": "100m",
+       "memory": "256Mi"
+      }
+     },
+     "seccompProfile": {
+      "type": "RuntimeDefault"
+     },
+     "storage": {
+      "size": "5Gi"
+     }
+    }
+   }
+  ],
+  "zeabur": [
+   {
+    "apiVersion": "v1",
+    "data": {
+     "index": "{\"active\":1,\"latest\":1,\"pending\":null,\"history\":{\"1\":\"433bf097da5a18a98f11ae5a7275f81b1831859f7e7e577c1afdd31efa09d65e\"}}"
+    },
+    "kind": "ConfigMap",
+    "metadata": {
+     "labels": {
+      "templates.zeabur.com/release-index": "zb.release.c31cfc9cd6ab6da4b145985d919d7d38"
+     },
+     "name": "zb.release.c31cfc9cd6ab6da4b145985d919d7d38",
+     "namespace": "shop"
+    }
+   },
+   {
+    "apiVersion": "v1",
+    "data": {
+     "release": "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"
+    },
+    "immutable": true,
+    "kind": "Secret",
+    "metadata": {
+     "labels": {
+      "templates.zeabur.com/release-index": "zb.release.c31cfc9cd6ab6da4b145985d919d7d38"
+     },
+     "name": "zb.release.c31cfc9cd6ab6da4b145985d919d7d38.v1",
+     "namespace": "shop"
+    },
+    "type": "zeabur.com/release.v1"
+   }
+  ]
+ }
+}

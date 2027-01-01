@@ -6168,7 +6168,6 @@ dependencies = [
  "zeabur-modules",
  "zeabur-plan",
  "zeabur-registry",
- "zeabur-release",
  "zeabur-telemetry",
  "zeabur-timeline",
 ]
@@ -6485,19 +6484,6 @@ dependencies = [
  "zeabur-core",
  "zeabur-http",
  "zeabur-model",
-]
-
-[[package]]
-name = "zeabur-release"
-version = "0.3.15"
-dependencies = [
- "flate2",
- "hex",
- "json-patch 6.0.0",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
 ]
 
 [[package]]

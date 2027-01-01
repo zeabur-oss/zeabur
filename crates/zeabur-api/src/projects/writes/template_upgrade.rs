@@ -45,6 +45,9 @@ use crate::conflicts::{conflicts, remove_field};
 use crate::error::ApiError;
 use crate::projects::templates::{self, Render};
 
+/// The annotation v0.3 put on the objects of a template with a deployment history.
+const SAVED_HISTORY: &str = "templates.zeabur.com/release";
+
 /// The plan of `request`'s one `upgradeTemplate` change in `project`, which renders `render`.
 ///
 /// # Errors
@@ -87,12 +90,6 @@ pub(super) async fn compute(
             .filter(|(key, _)| !holds_key(found.as_ref(), key))
             .map(|(key, how)| (key.clone(), random(*how)))
             .collect();
-        if upgrade.restore_revision.is_some() && !missing.is_empty() {
-            return Err(ApiError::from(Problem::new(
-                Kind::Conflict,
-                "Restore the missing generated credentials before restoring this version.",
-            )));
-        }
         let body = generated_secret(&rendered.labels, &annotations, project, name, &missing);
         let fills = if missing.is_empty() {
             Vec::new()
@@ -130,24 +127,17 @@ async fn plan_object(
     mut body: Value,
     fills: Vec<Fill>,
 ) -> Result<PlannedObject, ApiError> {
-    let recorded = found
+    let annotations = found
         .as_ref()
-        .and_then(|o| o.metadata.annotations.as_ref())
-        .and_then(|a| a.get(super::release_store::REV));
-    if recorded.is_some() && upgrade.release_revision.is_none() {
-        return Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            "Review the saved release before upgrading.",
-        )));
-    }
-    if upgrade.release_revision.is_none()
-        && let Some(saved) = found
-            .as_ref()
-            .and_then(|object| object.metadata.annotations.as_ref())
-            .and_then(|annotations| annotations.get(templates::removals::ANNOTATION))
-    {
-        templates::removals::replay(&mut body, saved)
-            .map_err(|message| ApiError::from(Problem::new(Kind::Invalid, message)))?;
+        .and_then(|object| object.metadata.annotations.as_ref());
+    if let Some(annotations) = annotations {
+        if annotations.contains_key(SAVED_HISTORY) {
+            return Err(saved_history());
+        }
+        if let Some(removed) = annotations.get(templates::removals::ANNOTATION) {
+            templates::removals::replay(&mut body, removed)
+                .map_err(|message| ApiError::from(Problem::new(Kind::Invalid, message)))?;
+        }
     }
     let conflicts = if found.is_some() {
         let object: DynamicObject =
@@ -369,6 +359,21 @@ pub(super) fn refused(mut error: ApiError) -> ApiError {
         );
     }
     error
+}
+
+/// The refusal of an upgrade of an install whose edits v0.3 saved in its deployment history: no
+/// field shows them, so the upgrade would undo them.
+fn saved_history() -> ApiError {
+    let mut problem = Problem::new(
+        Kind::Conflict,
+        "The YAML edits made when this template was deployed are still in its old deployment history.",
+    );
+    problem.fix_for_occasion(
+        "Ask a cluster administrator to run 0008-template-edits.sh from the v0.4.0 upgrade scripts, \
+         then upgrade again. It keeps the YAML edits made when this template was deployed.",
+        Message::new("problem.conflict.fix.templateHistory"),
+    );
+    ApiError::from(problem)
 }
 
 fn internal(e: &serde_json::Error) -> ApiError {

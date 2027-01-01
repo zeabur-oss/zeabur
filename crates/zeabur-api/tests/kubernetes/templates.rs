@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::http::StatusCode;
-use kube::api::{Api, ListParams, Patch, PatchParams};
+use kube::api::{Api, DynamicObject, ListParams, Patch, PatchParams};
+use kube::core::GroupVersionKind;
+use kube::discovery::ApiResource;
 use serde_json::{Value, json};
 use zeabur_api::access::SingleCluster;
 use zeabur_api::cluster::catalog::Fixture;
@@ -16,6 +18,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_test_support::sandbox::Sandbox;
 use zeabur_test_support::wait::until;
 
+use crate::cnpg;
 use crate::common::{apply_body, send};
 use crate::waits::{planned_and_applied, write_status};
 
@@ -306,6 +309,215 @@ async fn an_upgrade_that_brings_back_a_removed_reference_asks_for_a_change_by_ha
         problem["fixKey"]["key"], "problem.invalid.fix.templateUpgrade",
         "{problem}"
     );
+}
+
+/// A project of a person who may deploy Miniflux, which needs CloudNativePG.
+async fn with_databases() -> Sandbox {
+    let sandbox = Sandbox::new(
+        "zeabur-template-edits",
+        json!([
+            {"apiGroups": ["", "apps", "networking.k8s.io", "postgresql.cnpg.io"],
+             "resources": ["configmaps", "secrets", "services", "deployments", "ingresses", "clusters"],
+             "verbs": ["get", "list", "create", "patch", "delete"]}
+        ]),
+    )
+    .await;
+    cnpg::stand_ins(&sandbox, &["Cluster"]).await;
+    sandbox
+}
+
+/// The template `install` of `v0.3.15-templates.json`, which the code of v0.3.15 wrote with its
+/// deployment history and edits of its YAML, in a new project.
+async fn deployed_by_v0_3(install: &str) -> Sandbox {
+    let sandbox = with_databases().await;
+    let installs: Value = serde_json::from_str(include_str!("v0.3.15-templates.json")).unwrap();
+    for manager in ["zeabur-catalog", "zeabur"] {
+        for object in installs[install][manager].as_array().unwrap() {
+            let mut object: DynamicObject = serde_json::from_value(object.clone()).unwrap();
+            object.metadata.namespace = Some(sandbox.namespace().to_owned());
+            let types = object.types.clone().unwrap();
+            let resource = ApiResource::from_gvk(&GroupVersionKind::try_from(&types).unwrap());
+            Api::<DynamicObject>::namespaced_with(
+                sandbox.admin().clone(),
+                sandbox.namespace(),
+                &resource,
+            )
+            .patch(
+                object.metadata.name.as_deref().unwrap(),
+                &PatchParams::apply(manager),
+                &Patch::Apply(&object),
+            )
+            .await
+            .unwrap();
+        }
+    }
+    sandbox
+}
+
+fn miniflux_upgrade(domain: &str) -> Value {
+    let catalog = zeabur_catalog::Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0;
+    json!([{"op": "upgradeTemplate", "template": "miniflux",
+        "revision": catalog.template("miniflux").unwrap().revision, "domain": domain}])
+}
+
+/// What the edits of both installs set.
+async fn edited(sandbox: &Sandbox) -> Value {
+    let deployment = sandbox.admin_api::<Deployment>().get("miniflux").await;
+    let deployment = serde_json::to_value(deployment.unwrap()).unwrap();
+    let database = cnpg::objects(sandbox, "Cluster")
+        .get("miniflux-db")
+        .await
+        .unwrap();
+    let pod = &deployment["spec"]["template"]["spec"];
+    let app = &pod["containers"][0];
+    let variable = |name: &str| {
+        let env = app["env"].as_array().unwrap();
+        env.iter()
+            .find(|e| e["name"] == name)
+            .map(|e| e["value"].clone())
+    };
+    json!({
+        "replicas": deployment["spec"]["replicas"],
+        "annotation": deployment["metadata"]["annotations"]["example.com/team"],
+        "nodeSelector": pod["nodeSelector"],
+        "limits": app["resources"]["limits"],
+        "database": database.data["spec"]["storage"]["size"],
+        "ADMIN_USERNAME": variable("ADMIN_USERNAME"),
+        "RUN_MIGRATIONS": variable("RUN_MIGRATIONS"),
+        "POLLING_FREQUENCY": variable("POLLING_FREQUENCY"),
+        "DOMAIN": variable("DOMAIN"),
+    })
+}
+
+/// Given templates that v0.3.15 deployed with edits of their YAML, when they are upgraded, then the
+/// upgrade stops and names the script. After the script, it keeps every edit, lists the ones the
+/// template has another value for, and takes a new domain.
+#[tokio::test]
+#[ignore = "needs a disposable cluster"]
+async fn the_edits_v0_3_saved_survive_an_upgrade_after_the_script() {
+    let fields = deployed_by_v0_3("fields").await;
+    let list = deployed_by_v0_3("list").await;
+    let mut before = Vec::new();
+    for sandbox in [&fields, &list] {
+        before.push(edited(sandbox).await);
+        let (status, problem) = send(
+            &app(sandbox),
+            "POST",
+            &format!("/api/v1/projects/{}/plan", sandbox.namespace()),
+            Some(&json!({"changes": miniflux_upgrade("rss.example.com")})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(
+            problem["fixKey"]["key"], "problem.conflict.fix.templateHistory",
+            "{problem}"
+        );
+    }
+
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scripts/upgrade/v0.4/0008-template-edits.sh"
+    );
+    let ran = tokio::process::Command::new("bash")
+        .args(["-c", "echo y | bash \"$0\" apply", script])
+        .output()
+        .await
+        .unwrap();
+    assert!(ran.status.success(), "{ran:?}");
+
+    for (sandbox, before, asked) in [
+        (
+            &fields,
+            &before[0],
+            vec![
+                "miniflux .spec.replicas",
+                r#"miniflux .spec.template.spec.containers[name="miniflux"].env[name="ADMIN_USERNAME"].value"#,
+                r#"miniflux .spec.template.spec.containers[name="miniflux"].resources.limits.memory"#,
+                "miniflux-db .spec.storage.size",
+            ],
+        ),
+        (&list, &before[1], Vec::new()),
+    ] {
+        let app = app(sandbox);
+        let upgraded = planned_and_applied(
+            &app,
+            sandbox.namespace(),
+            miniflux_upgrade("rss.example.com"),
+        )
+        .await;
+        let mut conflicts: Vec<String> = Vec::new();
+        for object in upgraded["objects"].as_array().unwrap() {
+            for conflict in object["conflicts"].as_array().into_iter().flatten() {
+                conflicts.push(format!(
+                    "{} {}",
+                    object["target"]["name"].as_str().unwrap(),
+                    conflict["field"].as_str().unwrap()
+                ));
+            }
+        }
+        conflicts.sort();
+        assert_eq!(conflicts, asked);
+        assert_eq!(&edited(sandbox).await, before);
+
+        planned_and_applied(
+            &app,
+            sandbox.namespace(),
+            miniflux_upgrade("new.example.com"),
+        )
+        .await;
+        let mut moved = before.clone();
+        moved["DOMAIN"] = json!("new.example.com");
+        assert_eq!(edited(sandbox).await, moved);
+    }
+}
+
+/// Given a deploy with edits of its YAML, when the template is upgraded with a new domain, then the
+/// edited variable and the added one stay, and the variable no one edited follows the template.
+#[tokio::test]
+#[ignore = "needs a disposable cluster"]
+async fn an_upgrade_keeps_the_variables_edited_at_the_deploy() {
+    let sandbox = with_databases().await;
+    let app = app(&sandbox);
+    let mut deploy = miniflux_upgrade("rss.example.com");
+    deploy[0]["op"] = json!("template");
+    let container = "/spec/template/spec/containers/0";
+    let (status, rendered) = send(
+        &app,
+        "POST",
+        &format!("/api/v1/projects/{}/templates/preview", sandbox.namespace()),
+        Some(&deploy[0]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rendered}");
+    let yaml = rendered["objects"]["apps/v1/Deployment/miniflux"].as_str();
+    let rendered: Value = serde_saphyr::from_str(yaml.unwrap()).unwrap();
+    let mut env = rendered
+        .pointer(&format!("{container}/env"))
+        .unwrap()
+        .clone();
+    let variables = env.as_array_mut().unwrap();
+    variables
+        .iter_mut()
+        .find(|e| e["name"] == "ADMIN_USERNAME")
+        .unwrap()["value"] = json!("anna");
+    variables.push(json!({"name": "POLLING_FREQUENCY", "value": "15"}));
+    let edits = json!([
+        {"op": "test", "path": format!("{container}/name"), "value": "miniflux"},
+        {"op": "replace", "path": format!("{container}/env"), "value": env},
+    ]);
+    deploy[0]["edits"] = json!({"apps/v1/Deployment/miniflux": edits.to_string()});
+    planned_and_applied(&app, sandbox.namespace(), deploy).await;
+
+    planned_and_applied(
+        &app,
+        sandbox.namespace(),
+        miniflux_upgrade("new.example.com"),
+    )
+    .await;
+    let edited = edited(&sandbox).await;
+    assert_eq!(edited["ADMIN_USERNAME"], "anna");
+    assert_eq!(edited["POLLING_FREQUENCY"], "15");
+    assert_eq!(edited["DOMAIN"], "new.example.com");
 }
 
 #[tokio::test]

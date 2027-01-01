@@ -77,36 +77,18 @@ pub(crate) mod tests {
         ]})
     }
 
-    pub(crate) fn recording() -> Value {
+    /// Miniflux with an edit of its YAML.
+    pub(crate) fn edited() -> Value {
         let mut request = miniflux();
-        request["changes"][0]["recordRelease"] = json!(true);
         request["changes"][0]["edits"]["apps/v1/Deployment/miniflux"] =
             json!(r#"[{"op":"replace","path":"/spec/replicas","value":3}]"#);
         request
     }
 
-    pub(crate) fn next_release(n: u32) -> Value {
-        let mut request = upgrade(&[]);
-        request["changes"][0]["releaseRevision"] = json!(n);
-        request
-    }
-
     #[tokio::test]
-    async fn a_release_accepts_a_secret_from_yaml() {
-        let cluster = cluster();
-        serve_cloudnative_pg(&cluster);
-        let app = TestApi::new(&cluster).with_settings(settings()).router();
-        let request = json!({"changes": [
-            {"op": "create", "yaml": "apiVersion: v1\nkind: Secret\nmetadata: {name: login}"},
-            recording().pointer("/changes/0").unwrap()
-        ]});
-        plan_and_apply(&app, &request).await;
-    }
-
-    #[tokio::test]
-    async fn a_recorded_deploy_that_does_not_render_names_its_own_change() {
+    async fn a_deploy_that_does_not_render_names_its_own_change() {
         let app = TestApi::new(&cluster()).with_settings(settings()).router();
-        let mut deploy = recording().pointer("/changes/0").unwrap().clone();
+        let mut deploy = edited().pointer("/changes/0").unwrap().clone();
         deploy["domain"] = Value::Null;
         let request = json!({"changes": [
             {"op": "create", "yaml": "apiVersion: v1\nkind: Secret\nmetadata: {name: login}"},
@@ -128,115 +110,86 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn release_install_upgrade_and_rollback_keep_patches_and_generated_credentials() {
+    async fn an_upgrade_keeps_the_edits_of_the_deploy_and_the_generated_credentials() {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);
         let app = TestApi::new(&cluster).with_settings(settings()).router();
-        plan_and_apply(&app, &recording()).await;
+        plan_and_apply(&app, &edited()).await;
         assert_eq!(replicas(&cluster).await, json!(3));
-        let saved = cluster.inspect(|s| s.secret_values.clone()).unwrap();
-        assert_eq!(
-            saved
-                .keys()
-                .filter(|name| name.contains("zb.release."))
-                .count(),
-            1
-        );
-        let hosts = || {
-            cluster
-                .inspect(|s| {
-                    s.objects["shop"]
-                        .ingresses
-                        .iter()
-                        .flat_map(|i| i.spec.as_ref().unwrap().rules.iter().flatten())
-                        .filter_map(|rule| rule.host.clone())
-                        .collect::<Vec<_>>()
-                })
+        let secrets = || cluster.inspect(|s| s.secret_values.clone()).unwrap();
+        let generated = secrets();
+        let mut next = upgrade(&[]);
+        next["changes"][0]["domain"] = json!("new.example.com");
+        plan_and_apply(&app, &next).await;
+        let (_, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
+        assert_eq!(installed["items"][0]["domain"], "new.example.com");
+        assert_eq!(replicas(&cluster).await, json!(3));
+        assert_eq!(secrets(), generated);
+    }
+
+    #[tokio::test]
+    async fn an_upgrade_of_an_install_with_a_v0_3_history_names_the_script() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        cluster.update(|s| {
+            for deployment in &mut s.objects.get_mut("shop").unwrap().deployments {
+                let annotations = deployment.metadata.annotations.get_or_insert_default();
+                annotations.insert("templates.zeabur.com/release".to_owned(), "1".to_owned());
+            }
+        });
+        let path = "/api/v1/projects/shop/plan";
+        let (status, problem) = send(&app, "POST", path, Some(&upgrade(&[]))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            problem["fix"]
+                .as_str()
                 .unwrap()
-        };
-        assert_eq!(hosts(), ["rss.example.com"]);
-        let mut second = next_release(1);
-        second["changes"][0]["domain"] = json!("new.example.com");
-        plan_and_apply(&app, &second).await;
-        assert_eq!(hosts(), ["new.example.com"]);
-        assert_eq!(replicas(&cluster).await, json!(3));
-        let (status, _) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&second)).await;
-        assert_eq!(status, StatusCode::CONFLICT);
-        let mut rollback = next_release(2);
-        rollback["changes"][0]["restoreRevision"] = json!(1);
-        plan_and_apply(&app, &rollback).await;
-        assert_eq!(hosts(), ["rss.example.com"]);
-        assert_eq!(replicas(&cluster).await, json!(3));
-        let reads = cluster.inspect(|s| s.secret_reads).unwrap();
-        let (status, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(installed["items"][0]["releaseRevision"], 3, "{installed}");
-        assert_eq!(installed["items"][0]["releaseHistory"], json!([2, 1]));
-        assert_eq!(installed["items"][0]["domain"], "rss.example.com");
-        assert_eq!(cluster.inspect(|s| s.secret_reads).unwrap(), reads);
-        let after = cluster.inspect(|s| s.secret_values.clone()).unwrap();
-        for (name, values) in saved {
-            assert_eq!(after.get(&name), Some(&values));
-        }
-        assert_eq!(
-            after
-                .keys()
-                .filter(|name| name.contains("zb.release."))
-                .count(),
-            3
+                .contains("0008-template-edits.sh"),
+            "{problem}"
         );
     }
 
-    /// The name a person gives the deploy is the person's own field: no body of the catalogue and
-    /// no saved release holds it, so an upgrade leaves it as it is.
+    /// The name a person gives the deploy is the person's own field: no body of the catalogue
+    /// holds it, so an upgrade leaves it as it is.
     #[tokio::test]
     async fn the_name_of_a_deploy_is_zeaburs_own_field_and_an_upgrade_keeps_it() {
-        for mut request in [miniflux(), recording()] {
-            let cluster = cluster();
-            serve_cloudnative_pg(&cluster);
-            let app = TestApi::new(&cluster).with_settings(settings()).router();
-            request["changes"][0]["displayName"] = json!(" 新聞 ");
-            let planned = plan_and_apply(&app, &request).await;
-            // An apply that names no field manager is Zeabur's own.
-            let naming: Vec<(&Value, &Value, Option<&Value>)> = planned["objects"]
+        let mut request = miniflux();
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        request["changes"][0]["displayName"] = json!(" 新聞 ");
+        let planned = plan_and_apply(&app, &request).await;
+        // An apply that names no field manager is Zeabur's own.
+        let naming: Vec<(&Value, &Value, Option<&Value>)> = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["write"].to_string().contains("新聞"))
+            .map(|o| {
+                let write = &o["write"];
+                (
+                    &o["target"]["name"],
+                    &write["type"],
+                    write.get("fieldManager"),
+                )
+            })
+            .collect();
+        assert_eq!(naming, [(&json!("miniflux"), &json!("apply"), None)]);
+        assert_eq!(display_name(&cluster).await, json!("新聞"));
+        let mut next = upgrade(&[]);
+        next["changes"][0]["domain"] = json!("new.example.com");
+        let upgraded = plan_and_apply(&app, &next).await;
+        assert!(
+            upgraded["objects"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|o| o["write"].to_string().contains("新聞"))
-                .map(|o| {
-                    let write = &o["write"];
-                    (
-                        &o["target"]["name"],
-                        &write["type"],
-                        write.get("fieldManager"),
-                    )
-                })
-                .collect();
-            assert_eq!(naming, [(&json!("miniflux"), &json!("apply"), None)]);
-            assert_eq!(display_name(&cluster).await, json!("新聞"));
-            let recorded = cluster
-                .inspect(|s| format!("{:?}", s.secret_values))
-                .unwrap();
-            assert!(!recorded.contains("display-name"), "{recorded}");
-
-            let release = request["changes"][0]["recordRelease"] == json!(true);
-            let mut next = if release {
-                next_release(1)
-            } else {
-                upgrade(&[])
-            };
-            next["changes"][0]["domain"] = json!("new.example.com");
-            let upgraded = plan_and_apply(&app, &next).await;
-            assert!(
-                upgraded["objects"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .all(|o| !o["write"].to_string().contains("display-name")),
-                "{upgraded}"
-            );
-            assert_eq!(display_name(&cluster).await, json!("新聞"));
-        }
+                .all(|o| !o["write"].to_string().contains("display-name")),
+            "{upgraded}"
+        );
+        assert_eq!(display_name(&cluster).await, json!("新聞"));
     }
 
     #[tokio::test]
@@ -298,13 +251,13 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn an_upgrade_that_stops_partway_is_the_version_the_next_one_starts_from() {
+    async fn an_upgrade_that_stops_partway_is_finished_by_the_next_one() {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);
         let app = TestApi::new(&cluster).with_settings(settings()).router();
-        plan_and_apply(&app, &recording()).await;
+        plan_and_apply(&app, &edited()).await;
         refuse_writes_of(&cluster, "Deployment/miniflux");
-        let mut second = next_release(1);
+        let mut second = upgrade(&[]);
         second["changes"][0]["domain"] = json!("new.example.com");
         let (status, problem) = try_apply(&app, &second).await;
         assert!(status.is_server_error(), "{problem}");
@@ -312,111 +265,8 @@ pub(crate) mod tests {
         assert_eq!(problem["failed"]["dryRun"], false);
         cluster.update(|s| s.write_refusals.clear());
 
-        let (_, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
-        assert_eq!(installed["items"][0]["releaseRevision"], 2, "{installed}");
-        let mut third = next_release(2);
-        third["changes"][0]["domain"] = json!("new.example.com");
-        plan_and_apply(&app, &third).await;
+        plan_and_apply(&app, &second).await;
         assert_eq!(replicas(&cluster).await, json!(3));
-    }
-
-    #[tokio::test]
-    async fn a_first_install_that_stops_after_its_record_can_be_sent_again() {
-        let cluster = cluster();
-        serve_cloudnative_pg(&cluster);
-        let app = TestApi::new(&cluster).with_settings(settings()).router();
-        let request = recording();
-        let (_, planned) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
-        let target = &planned["objects"][2]["target"];
-        let first = format!(
-            "{}/{}",
-            target["kind"].as_str().unwrap(),
-            target["name"].as_str().unwrap()
-        );
-        refuse_writes_of(&cluster, &first);
-        let (status, problem) = try_apply(&app, &request).await;
-        assert!(status.is_server_error(), "{problem}");
-        assert_eq!(problem["failed"]["step"], 2, "{problem}");
-        cluster.update(|s| s.write_refusals.clear());
-        plan_and_apply(&app, &request).await;
-    }
-
-    #[tokio::test]
-    async fn the_main_workload_supplies_the_deployed_revision() {
-        let cluster = cluster();
-        serve_cloudnative_pg(&cluster);
-        let app = TestApi::new(&cluster).with_settings(settings()).router();
-        plan_and_apply(&app, &recording()).await;
-        let mut helper = running(&cluster).await;
-        helper["metadata"]["name"] = json!("a-helper");
-        helper["metadata"]["uid"] = json!("helper");
-        helper["metadata"]["annotations"]["templates.zeabur.com/release"] = json!("2");
-        let helper = serde_json::from_value(helper).unwrap();
-        cluster.update(|s| s.objects.get_mut("shop").unwrap().deployments.push(helper));
-        let (_, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
-        assert_eq!(installed["items"][0]["workloadRevision"], 1, "{installed}");
-    }
-
-    pub(crate) fn release_index() -> String {
-        zeabur_release::Identity {
-            project: "shop".to_owned(),
-            template: "miniflux".to_owned(),
-            instance: "miniflux".to_owned(),
-        }
-        .name()
-    }
-
-    #[tokio::test]
-    async fn a_policy_refusing_the_release_index_is_named() {
-        let cluster = cluster();
-        serve_cloudnative_pg(&cluster);
-        let app = TestApi::new(&cluster).with_settings(settings()).router();
-        plan_and_apply(&app, &recording()).await;
-        let target =
-            ResourceRef::new("", "v1", "configmaps", "ConfigMap").target("shop", &release_index());
-        cluster.update(|s| {
-            s.target_admission_refusals.insert(
-                target,
-                Status::new(
-                    422,
-                    "Invalid",
-                    "admission webhook \"names.example.com\" denied the request: use a plain name",
-                ),
-            );
-        });
-        let (_, problem) = send(
-            &app,
-            "POST",
-            "/api/v1/projects/shop/plan",
-            Some(&next_release(1)),
-        )
-        .await;
-        assert_eq!(problem["kind"], "policy-denied", "{problem}");
-        assert_eq!(problem["why"]["params"]["policy"], "names.example.com");
-        assert_eq!(problem["why"]["params"]["message"], "use a plain name");
-
-        let secret = ResourceRef::new("", "v1", "secrets", "Secret")
-            .target("shop", &format!("{}.v2", release_index()));
-        cluster.update(|s| {
-            s.target_admission_refusals.clear();
-            s.target_admission_refusals.insert(
-                secret,
-                Status::new(
-                    422,
-                    "Invalid",
-                    "admission webhook \"names.example.com\" denied the request: private-content",
-                ),
-            );
-        });
-        let (status, problem) = send(
-            &app,
-            "POST",
-            "/api/v1/projects/shop/plan",
-            Some(&next_release(1)),
-        )
-        .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-        assert!(!problem.to_string().contains("private-content"));
     }
 
     #[tokio::test]
@@ -424,8 +274,8 @@ pub(crate) mod tests {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);
         let app = TestApi::new(&cluster).with_settings(settings()).router();
-        plan_and_apply(&app, &recording()).await;
-        let mut request = next_release(1);
+        plan_and_apply(&app, &edited()).await;
+        let mut request = upgrade(&[]);
         request["changes"][0]["domain"] = json!("new.example.com");
         let (_, late) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
         plan_and_apply(&app, &request).await;
@@ -436,50 +286,6 @@ pub(crate) mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         assert_eq!(problem["failed"]["step"], 0);
         assert_eq!(cluster.inspect(|s| s.writes.len()).unwrap(), before);
-    }
-
-    #[tokio::test]
-    async fn release_requires_access_to_the_selected_secret() {
-        let cluster = cluster();
-        serve_cloudnative_pg(&cluster);
-        let app = TestApi::new(&cluster).with_settings(settings()).router();
-        plan_and_apply(&app, &recording()).await;
-        cluster.update(|s| {
-            s.forbidden_in_namespaces.insert("secrets".to_owned());
-        });
-        let (status, problem) = send(
-            &app,
-            "POST",
-            "/api/v1/projects/shop/plan",
-            Some(&next_release(1)),
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
-        assert_eq!(replicas(&cluster).await, json!(3));
-    }
-
-    #[tokio::test]
-    async fn a_corrupt_release_record_is_refused() {
-        let cluster = cluster();
-        serve_cloudnative_pg(&cluster);
-        let app = TestApi::new(&cluster).with_settings(settings()).router();
-        plan_and_apply(&app, &recording()).await;
-        cluster.update(|s| {
-            let (_, v) = s
-                .secret_values
-                .iter_mut()
-                .find(|(k, _)| k.contains("zb.release."))
-                .unwrap();
-            v.insert("release".to_owned(), b"corrupt".to_vec());
-        });
-        let (status, problem) = send(
-            &app,
-            "POST",
-            "/api/v1/projects/shop/plan",
-            Some(&next_release(1)),
-        )
-        .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     }
 
     fn requirement<'a>(list: &'a Value, template: &str, component: &str) -> &'a Value {

@@ -13,6 +13,12 @@ cnpg-crds = { max-threads = 1 }
 # makes one.
 certificates = { max-threads = 1 }
 
+# They make CloudNativePG's stand-in CRD and an Ingress with a certificate, and one runs an upgrade
+# script on every project, so each runs alone.
+[[profile.default.overrides]]
+filter = 'binary(kubernetes) & (test(=templates::the_edits_v0_3_saved_survive_an_upgrade_after_the_script) | test(=templates::an_upgrade_keeps_the_variables_edited_at_the_deploy))'
+threads-required = 'num-test-threads'
+
 [[profile.default.overrides]]
 filter = 'binary(kubernetes) & (test(/^project_deletion::/) | test(/^databases::/))'
 test-group = 'cnpg-crds'

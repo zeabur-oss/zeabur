@@ -203,13 +203,14 @@ export const generatedSecrets = (objects: readonly Schemas.PlannedObject[]) => [
 /** The template change, after a create of each new Secret, named by its input's value and with
  * the template's labels. Empty optional values are left out, as the catalogue renders a missing
  * one as empty. Zeabur makes the generated values when the change is applied. `displayName` is sent
- * only when it is not the main service's own name. */
+ * only when it is not the main service's own name. `edits` are the person's JSON patches by object. */
 export function templateChanges(
   template: AppTemplate,
   values: Record<string, string>,
   domain?: string,
   fresh: NewSecrets = {},
   displayName = "",
+  edits: Record<string, string> = {},
 ): Change[] {
   return [
     ...secretCreations(template, values, fresh),
@@ -217,6 +218,7 @@ export function templateChanges(
       op: "template",
       ...templateArgs(template, values, domain),
       ...(displayName && displayName !== template.main?.name ? { displayName } : {}),
+      ...(Object.keys(edits).length ? { edits } : {}),
     },
   ]
 }

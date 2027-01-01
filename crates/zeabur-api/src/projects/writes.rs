@@ -36,7 +36,6 @@ mod namespace;
 mod pods;
 pub(crate) mod preview;
 mod project_deletion;
-pub(super) mod release_store;
 pub(crate) mod releases;
 pub(crate) mod risk;
 mod secrets;
@@ -532,9 +531,7 @@ async fn build_plan(
         zeabur: &state.own,
     };
     let catalog = crate::cluster::catalog::current(state).await.templates;
-    let (request, mut renders) =
-        checked(state, cluster.as_ref(), &catalog, project, request).await?;
-    let record = release_store::prepare(cluster.as_ref(), project, &request, &mut renders).await?;
+    let (request, renders) = checked(state, cluster.as_ref(), &catalog, project, request).await?;
     let templates::Opened {
         request: opened,
         mut ownership,
@@ -592,7 +589,6 @@ async fn build_plan(
     } else {
         Vec::new()
     };
-    plan.objects.splice(0..0, record);
     secrets::hide_edits(&mut plan, &request)?;
     Ok(PlanResponse {
         plan,

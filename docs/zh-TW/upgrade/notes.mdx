@@ -15,7 +15,7 @@ Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。[為 v0.4.0 調整元件和�
 
 ### 執行升級腳本
 
-有七支小腳本會找出 v0.3 留在叢集裡、需要調整的東西。你需要 `bash`、`kubectl`、`helm` 和叢集管理員的權限。升級之前，先下載並全部執行一次。沒有加上 `apply` 時，腳本不會更改任何東西，只會告訴你需不需要處理：
+有八支小腳本會找出 v0.3 留在叢集裡、需要調整的東西。你需要 `bash`、`kubectl`、`helm`、`jq` 和叢集管理員的權限。升級之前，先下載並全部執行一次。沒有加上 `apply` 時，腳本不會更改任何東西，只會告訴你需不需要處理：
 
 ```sh
 curl -fsSL https://github.com/zeabur-oss/zeabur/archive/refs/tags/v0.4.0.tar.gz |
@@ -48,6 +48,7 @@ export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/
 | `0005-proxy-values.sh` | 列出 Helm values 裡的 `proxy.*`，請把它們移除。如果 `proxy.logs.url` 指向自己的 VictoriaLogs，請改用 `logsStore.service`，格式為 `namespace/name:port` | 和升級一起做 |
 | `0006-github-projects.sh` | 列出哪些 GitHub 帳號的[專案清單要再儲存一次](#每個-github-帳號的專案清單都要儲存一次) | 升級之後 |
 | `0007-old-certificates.sh` | 列出已經沒有網域使用的自備憑證 Secret，並附上刪除指令 | 隨時 |
+| `0008-template-edits.sh` | [保留部署範本時改過的 YAML](#範本的部署紀錄) | 升級 Zeabur 開源版之後、更新範本之前 |
 
 ### 其他變更
 
@@ -56,6 +57,12 @@ export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/
 刪除或停止一項東西時，現在只會移除 Zeabur 開源版為它建立的物件。
 
 移走伺服器上的副本前，Zeabur 開源版不再預測每個服務會受到什麼影響，改成列出這台伺服器上有什麼，並可以點**先試跑**讓 Kubernetes 檢查。除非你勾選，移走副本時也不再刪除暫存空間（`emptyDir`）。請看[要先移走副本再維護](../cluster/nodes.mdx#要先移走副本再維護)。
+
+### 範本的部署紀錄
+
+範本不再儲存部署紀錄，所以**儲存部署紀錄**開關和回復舊版設定的功能都移除了。部署範本時改過的 YAML，現在和部署後才改的一樣：更新時會保留你的值，並在旁邊列出範本的值。
+
+升級 Zeabur 開源版之後，請執行 `bash v0.4/0008-template-edits.sh apply`。它會保留用 v0.3 部署時改過的內容，再刪掉舊的部署紀錄。執行之前，有部署紀錄的範本無法更新，畫面會請你執行這支腳本。如果還需要某個舊版的設定，請在升級前先用 v0.3 回復。
 
 ### 還原 v0.3 的備份
 
@@ -107,6 +114,8 @@ export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/
 `createImageService` 和 `buildOptions` 的變數也改用同樣的 `valueFrom`，但只能讀 Secret。`buildOptions` 的 `value` 現在會存進建置讀取的 Secret `<build>-build-env`。其他種類的 `probe` 用 `tcpSocket`、`grpc` 或 `exec`。用 `/api/v1/projects/<project>/images/inspect` 讀取映像檔時，也改填 `pull`。
 
 每個變數都要填 `value` 或 `valueFrom` 其中一個。想要空的變數，就填 `"value": ""`。這些變更裡有填錯或不認得的欄位時，會收到 `400`，`detail` 會寫出是哪個欄位。
+
+請從 `template` 和 `upgradeTemplate` 移除 `recordRelease`、`releaseRevision` 和 `restoreRevision`，這幾個欄位已經沒有作用。
 
 套用叢集設定或通知管道的計畫時，腳本一律改送到 `/api/v1/cluster/settings/apply`。請寫明是哪個設定，並附上計畫傳回的 `writes`：
 

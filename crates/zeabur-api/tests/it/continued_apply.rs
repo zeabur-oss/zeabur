@@ -221,7 +221,7 @@ mod tests {
     /// what was made, then the cluster has got each reviewed write once and in order.
     #[tokio::test]
     async fn the_rest_of_an_apply_is_what_was_reviewed() {
-        let mut install = templates::tests::recording();
+        let mut install = templates::tests::edited();
         install["changes"][0]["displayName"] = json!("News");
         let cases = [
             case("install", with_catalog, install["changes"].take()),
@@ -764,19 +764,15 @@ mod tests {
 
     /// Given a merge patch for one version of its object, when its answer was lost, then it is sent
     /// again only at that version. Made or not, another version is for the person to review: a new
-    /// plan goes on from there, unless the record of the upgrade is made, which refuses it.
+    /// plan goes on from there.
     #[tokio::test]
     async fn a_write_for_one_version_is_not_sent_again_at_another() {
         const SECRET: &str = "miniflux-secrets";
-        for (recorded, arrived) in [(false, true), (false, false), (true, true)] {
-            let what = format!("recorded: {recorded}, arrived: {arrived}");
+        for arrived in [true, false] {
+            let what = format!("arrived: {arrived}");
             let cluster = with_catalog();
             let (mut install, mut upgrade) =
                 (templates::tests::miniflux(), templates::tests::upgrade(&[]));
-            if recorded {
-                install = templates::tests::recording();
-                upgrade = templates::tests::next_release(1);
-            }
             planned_and_applied(&app(&cluster), "shop", install["changes"].take()).await;
             let changes = upgrade["changes"].take();
             let body = apply_body(&changes, &plan(&cluster, "shop", &changes).await);
@@ -806,35 +802,7 @@ mod tests {
             let path = "/api/v1/projects/shop/plan";
             let request = json!({"changes": changes});
             let (again, problem) = send(&app(&cluster), "POST", path, Some(&request)).await;
-            if recorded {
-                assert_eq!(again, StatusCode::CONFLICT, "{what}: {problem}");
-            } else {
-                assert_eq!(again, StatusCode::OK, "{what}: {problem}");
-            }
+            assert_eq!(again, StatusCode::OK, "{what}: {problem}");
         }
-    }
-
-    /// Given an upgrade whose record is made, though its answer was lost, when the rest is sent,
-    /// then it is of the version that was recorded.
-    #[tokio::test]
-    async fn a_lost_answer_to_a_record_finishes_the_recorded_upgrade() {
-        let cluster = with_catalog();
-        let install = templates::tests::recording()["changes"].take();
-        planned_and_applied(&app(&cluster), "shop", install).await;
-        let index = templates::tests::release_index();
-        let mut changes = templates::tests::next_release(1)["changes"].take();
-        changes[0]["domain"] = json!("new.example.com");
-        let body = apply_body(&changes, &plan(&cluster, "shop", &changes).await);
-        cluster.update(|s| s.writes.clear());
-        let losing = Recording::new(cluster.clone()).losing_answers_to(&index);
-        let (_, problem) = apply(&losing, "shop", &body).await;
-        assert_eq!(problem["unknown"]["name"], index, "{problem}");
-        let (status, applied) = apply(&cluster, "shop", &rest(&body, &problem)).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_reviewed_was_sent("upgrade", &cluster, &body).await;
-        let path = "/api/v1/projects/shop/templates";
-        let (_, installed) = send(&app(&cluster), "GET", path, None).await;
-        assert_eq!(installed["items"][0]["workloadRevision"], 2);
-        assert_eq!(installed["items"][0]["domain"], "new.example.com");
     }
 }
