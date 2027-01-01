@@ -66,6 +66,8 @@ pub const MEDIA_TYPE: &str = "application/problem+json";
 /// values and treat an unknown one by its HTTP status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
+#[derive(strum::IntoStaticStr, strum::VariantArray)]
+#[strum(prefix = "/problems/", serialize_all = "kebab-case")]
 pub enum Kind {
     /// The request itself is malformed.
     BadRequest,
@@ -171,29 +173,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Every kind, in the order they were added.
-    pub const ALL: [Self; 20] = [
-        Self::BadRequest,
-        Self::Unauthenticated,
-        Self::Forbidden,
-        Self::NotFound,
-        Self::Conflict,
-        Self::Invalid,
-        Self::TooManyRequests,
-        Self::Unavailable,
-        Self::Internal,
-        Self::Managed,
-        Self::SystemNamespace,
-        Self::SignedOut,
-        Self::LogUnavailable,
-        Self::QuotaExceeded,
-        Self::PolicyDenied,
-        Self::AlreadyExists,
-        Self::Expired,
-        Self::Changed,
-        Self::ClusterError,
-        Self::Refused,
-    ];
+    /// Every kind, [`Kind::Unknown`] too.
+    pub const ALL: &'static [Self] = <Self as strum::VariantArray>::VARIANTS;
 
     /// The HTTP status code for this kind.
     #[must_use]
@@ -222,30 +203,8 @@ impl Kind {
 
     /// The problem type URI (a relative reference).
     #[must_use]
-    pub const fn type_uri(self) -> &'static str {
-        match self {
-            Self::BadRequest => "/problems/bad-request",
-            Self::Unauthenticated => "/problems/unauthenticated",
-            Self::SignedOut => "/problems/signed-out",
-            Self::Forbidden => "/problems/forbidden",
-            Self::QuotaExceeded => "/problems/quota-exceeded",
-            Self::PolicyDenied => "/problems/policy-denied",
-            Self::NotFound => "/problems/not-found",
-            Self::LogUnavailable => "/problems/log-unavailable",
-            Self::Conflict => "/problems/conflict",
-            Self::AlreadyExists => "/problems/already-exists",
-            Self::Expired => "/problems/expired",
-            Self::Changed => "/problems/changed",
-            Self::Managed => "/problems/managed",
-            Self::SystemNamespace => "/problems/system-namespace",
-            Self::Invalid => "/problems/invalid",
-            Self::Refused => "/problems/refused",
-            Self::TooManyRequests => "/problems/too-many-requests",
-            Self::Unavailable => "/problems/unavailable",
-            Self::Internal => "/problems/internal",
-            Self::ClusterError => "/problems/cluster-error",
-            Self::Unknown => "/problems/unknown",
-        }
+    pub fn type_uri(self) -> &'static str {
+        self.into()
     }
 
     /// A short title, the same for every problem of this kind.
@@ -816,7 +775,7 @@ mod tests {
     /// Only `changed` names a change; every other kind's title and fix hold for any request of it.
     #[test]
     fn only_changed_says_it_changed() {
-        for kind in Kind::ALL {
+        for &kind in Kind::ALL {
             let said = format!("{} {}", kind.title(), kind.fix()).to_lowercase();
             assert_eq!(said.contains("changed"), kind == Kind::Changed, "{kind:?}");
         }
@@ -849,35 +808,6 @@ mod tests {
         assert_eq!(Kind::from_status("", 501), Kind::ClusterError);
     }
 
-    /// Exhaustive: a new kind does not compile until it has an index here, which is the
-    /// reminder to add it to [`Kind::ALL`] at that index (the test checks the two agree).
-    const fn position(kind: Kind) -> usize {
-        match kind {
-            Kind::BadRequest => 0,
-            Kind::Unauthenticated => 1,
-            Kind::Forbidden => 2,
-            Kind::NotFound => 3,
-            Kind::Conflict => 4,
-            Kind::Invalid => 5,
-            Kind::TooManyRequests => 6,
-            Kind::Unavailable => 7,
-            Kind::Internal => 8,
-            Kind::Managed => 9,
-            Kind::SystemNamespace => 10,
-            Kind::SignedOut => 11,
-            Kind::LogUnavailable => 12,
-            Kind::QuotaExceeded => 13,
-            Kind::PolicyDenied => 14,
-            Kind::AlreadyExists => 15,
-            Kind::Expired => 16,
-            Kind::Changed => 17,
-            Kind::ClusterError => 18,
-            Kind::Refused => 19,
-            // Read only, never sent, so not in `Kind::ALL`.
-            Kind::Unknown => usize::MAX,
-        }
-    }
-
     #[test]
     fn a_kind_from_a_newer_server_reads_as_unknown_and_is_never_written() {
         let read: Kind = serde_json::from_str("\"kind-from-a-newer-server\"").unwrap();
@@ -889,8 +819,8 @@ mod tests {
     /// read back as the kinds they refine.
     #[test]
     fn every_kind_survives_the_round_trip_through_its_status() {
-        for (index, kind) in Kind::ALL.into_iter().enumerate() {
-            assert_eq!(position(kind), index, "{kind:?}");
+        for &kind in Kind::ALL.iter().filter(|kind| **kind != Kind::Unknown) {
+            assert_eq!(serde_json::to_value(kind).unwrap(), kind.name());
             let expected = match kind {
                 Kind::Managed | Kind::AlreadyExists | Kind::Changed => Kind::Conflict,
                 Kind::SystemNamespace | Kind::Refused => Kind::Invalid,

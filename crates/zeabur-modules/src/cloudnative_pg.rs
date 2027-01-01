@@ -201,7 +201,7 @@ fn generic_status(conditions: &[crd::Condition]) -> GenericStatus {
             .iter()
             .map(|c| Condition {
                 type_: c.kind.clone(),
-                status: c.status.as_str().to_owned(),
+                status: c.status.to_string(),
                 reason: Some(c.reason.clone().unwrap_or_default()),
                 message: Some(c.message.clone().unwrap_or_default()),
                 ..Condition::default()

@@ -13,11 +13,14 @@ use k8s_openapi::api::networking::v1::{
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
-use zeabur_model::http_route::HttpRoute;
-use zeabur_model::{GATEWAY_GROUP, HttpRouteExt as _};
+use zeabur_model::HttpRouteExt as _;
+use zeabur_model::http_route::{
+    HttpRoute, HttpRouteParentRefs, HttpRouteRules, HttpRouteRulesBackendRefs, HttpRouteSpec,
+};
 
 use crate::change::{CertificateSource, GatewayParent, RouteKind};
 use crate::json::{ReadError, add, remove, replace, test};
+use crate::objects::NewHttpRoute;
 use crate::plan::{
     ErrorKind, PlanError, Planner, error, http_route_target, ingress_target, route_json, to_json,
 };
@@ -72,12 +75,11 @@ impl Planner<'_> {
                 )
             })?;
         let index = self.working(ingress_target(name), to_json(object)?);
-        let rule = json!({"host": hostname, "http": {"paths": [
-            {"path": "/", "pathType": "Prefix", "backend": to_json(backend)?}]}});
+        let rule = ingress_rule(hostname, backend.clone());
         let operation = if self.current(index).pointer("/spec/rules").is_some() {
-            add("/spec/rules/-", rule)
+            add("/spec/rules/-", to_json(&rule)?)
         } else {
-            add("/spec/rules", json!([rule]))
+            add("/spec/rules", to_json(&[rule])?)
         };
         self.patch(index, vec![operation])?;
         self.secure(index, name, hostname, certificate)
@@ -110,32 +112,21 @@ impl Planner<'_> {
         certificate: Option<&CertificateSource>,
     ) -> Result<(), PlanError> {
         let ingress = Ingress {
-            metadata: ObjectMeta {
-                name: Some(route.name.to_owned()),
-                namespace: Some(self.input.snapshot.namespace.clone()),
-                labels: route_labels(route.workload),
-                ..ObjectMeta::default()
-            },
+            metadata: self.route_metadata(route),
             spec: Some(IngressSpec {
-                rules: Some(vec![IngressRule {
-                    host: Some(route.hostname.to_owned()),
-                    http: Some(HTTPIngressRuleValue {
-                        paths: vec![HTTPIngressPath {
-                            path: Some("/".to_owned()),
-                            path_type: "Prefix".to_owned(),
-                            backend: IngressBackend {
-                                service: Some(IngressServiceBackend {
-                                    name: route.service.to_owned(),
-                                    port: Some(ServiceBackendPort {
-                                        name: None,
-                                        number: Some(route.port),
-                                    }),
-                                }),
-                                resource: None,
-                            },
-                        }],
-                    }),
-                }]),
+                rules: Some(vec![ingress_rule(
+                    route.hostname,
+                    IngressBackend {
+                        service: Some(IngressServiceBackend {
+                            name: route.service.to_owned(),
+                            port: Some(ServiceBackendPort {
+                                name: None,
+                                number: Some(route.port),
+                            }),
+                        }),
+                        resource: None,
+                    },
+                )]),
                 ..IngressSpec::default()
             }),
             ..Ingress::default()
@@ -145,36 +136,53 @@ impl Planner<'_> {
         self.secure(index, route.name, route.hostname, certificate)
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
+    fn route_metadata(&self, route: &NewRoute<'_>) -> ObjectMeta {
+        ObjectMeta {
+            name: Some(route.name.to_owned()),
+            namespace: Some(self.input.snapshot.namespace.clone()),
+            labels: route_labels(route.workload),
+            ..ObjectMeta::default()
+        }
+    }
+
     pub(crate) fn create_http_route(
         &mut self,
         route: &NewRoute<'_>,
         parent: &GatewayParent,
     ) -> Result<(), PlanError> {
-        let mut parent_ref = json!({"name": parent.name, "namespace": parent.namespace});
-        if let (Some(fields), Some(section)) = (parent_ref.as_object_mut(), &parent.section_name) {
-            fields.insert("sectionName".to_owned(), json!(section));
-        }
-        let mut metadata = json!({"name": route.name, "namespace": self.input.snapshot.namespace});
-        if let (Some(fields), Some(labels)) =
-            (metadata.as_object_mut(), route_labels(route.workload))
-        {
-            fields.insert("labels".to_owned(), json!(labels));
-        }
-        let object = json!({
-            "apiVersion": format!("{GATEWAY_GROUP}/v1"),
-            "kind": "HTTPRoute",
-            "metadata": metadata,
-            "spec": {
-                "parentRefs": [parent_ref],
-                "hostnames": [route.hostname],
-                "rules": [{"backendRefs": [{"name": route.service, "port": route.port}]}],
-            },
-        });
+        let spec = HttpRouteSpec {
+            parent_refs: Some(vec![HttpRouteParentRefs {
+                name: Some(parent.name.clone()),
+                namespace: Some(parent.namespace.clone()),
+                section_name: parent.section_name.clone(),
+                ..HttpRouteParentRefs::default()
+            }]),
+            hostnames: Some(vec![route.hostname.to_owned()]),
+            rules: Some(vec![HttpRouteRules {
+                backend_refs: Some(vec![HttpRouteRulesBackendRefs {
+                    name: Some(route.service.to_owned()),
+                    port: Some(route.port),
+                    ..HttpRouteRulesBackendRefs::default()
+                }]),
+                ..HttpRouteRules::default()
+            }]),
+        };
+        let object = NewHttpRoute::new(self.route_metadata(route), spec);
         self.created(http_route_target(route.name), &object)
+    }
+}
+
+/// The rule that sends every path of `hostname` to `backend`.
+fn ingress_rule(hostname: &str, backend: IngressBackend) -> IngressRule {
+    IngressRule {
+        host: Some(hostname.to_owned()),
+        http: Some(HTTPIngressRuleValue {
+            paths: vec![HTTPIngressPath {
+                path: Some("/".to_owned()),
+                path_type: "Prefix".to_owned(),
+                backend,
+            }],
+        }),
     }
 }
 

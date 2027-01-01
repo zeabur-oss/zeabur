@@ -9,6 +9,8 @@
 //!
 //! [builder]: https://github.com/zeabur-oss/builder
 
+use std::collections::BTreeMap;
+
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -16,8 +18,10 @@ use utoipa::ToSchema;
 pub use zeabur_builder_api::build::Build;
 use zeabur_builder_api::build::{ConditionReason, NotifyType, SourceKind};
 use zeabur_builder_api::build_run::{self, BuildRun, Phase};
+use zeabur_builder_api::cluster_builder::{
+    AgentPlanner, ClusterBuilderSpec, Credential, Frontend, FrontendSpec, Planner,
+};
 pub use zeabur_builder_api::cluster_builder::{ClusterBuilder, ModelAuth, ModelSpec};
-use zeabur_builder_api::cluster_builder::{Credential, Planner};
 pub use zeabur_builder_api::common::SecretKeyRef;
 use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_builder_api::{GROUP, labels};
@@ -334,6 +338,26 @@ pub const fn agent_model(builder: &ClusterBuilder) -> Option<&ModelSpec> {
         Planner::Agent { agent } => Some(&agent.model),
         Planner::Dockerfile | Planner::Railpack { .. } => None,
     }
+}
+
+/// The `agent` `ClusterBuilder` that plans with `model`.
+#[must_use]
+pub fn agent(model: ModelSpec) -> ClusterBuilder {
+    ClusterBuilder::new(
+        AGENT,
+        ClusterBuilderSpec {
+            planner: Planner::Agent {
+                agent: AgentPlanner {
+                    resources: None,
+                    model,
+                },
+            },
+            frontend: FrontendSpec {
+                kind: Frontend::Dockerfile,
+                opts: BTreeMap::new(),
+            },
+        },
+    )
 }
 
 /// The `agent` `ClusterBuilder` among `objects`; none when nobody set it up, or when it does not
