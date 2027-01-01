@@ -16157,23 +16157,6 @@ components:
           - $ref: "#/components/schemas/WorkloadRef"
             description: Its main service, whose page a person opens.
           - type: "null"
-        releaseHistory:
-          type: array
-          items:
-            type: integer
-            format: int32
-            minimum: 0
-          description: Older revisions that can be restored.
-        releaseRevision:
-          type:
-          - integer
-          - "null"
-          format: int32
-          description: Active revision in the release index, used for upgrades and restores.
-          minimum: 0
-        releaseUnreadable:
-          type: boolean
-          description: The release records cannot be read, so the template cannot be upgraded here.
         revision:
           type:
           - string
@@ -16189,13 +16172,6 @@ components:
         template:
           type: string
           description: The template's id (`miniflux`).
-        workloadRevision:
-          type:
-          - integer
-          - "null"
-          format: int32
-          description: Revision on the workload, preferring the template's main workload.
-          minimum: 0
     DeployedTemplates:
       type: object
       description: The templates of Zeabur Catalog deployed in a project.
@@ -31577,8 +31553,8 @@ components:
           - "null"
           description: |-
             The name shown for the install's main service, as `setServiceDisplayName` sets it later.
-            It is the person's own setting: the saved release does not hold it, and an upgrade keeps
-            it. A template without a main service takes none.
+            It is the person's own setting, so an upgrade keeps it. A template without a main service
+            takes none.
           maxLength: 64
         domain:
           type:
@@ -31599,9 +31575,6 @@ components:
             type: string
           propertyNames:
             type: string
-        recordRelease:
-          type: boolean
-          description: Save the rendered base and patches as a versioned installation.
         revision:
           type: string
           description: The template's `revision` in the list the form was built from.
@@ -31801,20 +31774,6 @@ components:
             type: string
           propertyNames:
             type: string
-        releaseRevision:
-          type:
-          - integer
-          - "null"
-          format: int32
-          description: The active installation revision whose saved settings the person asks to read.
-          minimum: 0
-        restoreRevision:
-          type:
-          - integer
-          - "null"
-          format: int32
-          description: Reapply this successful revision as a new version instead of upgrading.
-          minimum: 0
         revision:
           type: string
           description: The template's `revision` in the list the form was built from.

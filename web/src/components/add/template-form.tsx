@@ -17,7 +17,6 @@ import {
   useTemplateInputs,
   type TemplateInputs,
 } from "@/components/add/template-fields"
-import { ReleaseSettings } from "@/components/add/template-history"
 import { TemplateLinks } from "@/components/add/template-links"
 import { Requirements } from "@/components/add/template-notices"
 import {
@@ -27,7 +26,6 @@ import {
   ServiceSettings,
   useObjectDraft,
 } from "@/components/add/template-settings"
-import { SwitchField } from "@/components/input-field"
 import { useDeploy } from "@/components/plan/deploy"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { usePlanner } from "@/components/plan/planner"
@@ -45,7 +43,6 @@ import {
 } from "@/model/app-templates"
 import { engineName } from "@/model/databases"
 import { madeBy } from "@/model/deploy"
-import { releaseChanges, restorePlan } from "@/model/template-release"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 /** Where a deployed template is seen: its main service, or the database or store it is. */
@@ -74,7 +71,6 @@ export function DeployTemplate({
   const router = useRouter()
   const inputs = useTemplateInputs(project, template, existing)
   const { form, check, values, host, fresh, name, domains } = inputs
-  const [record, setRecord] = useState(true)
   const [listed, setListed] = useState(false)
   const [rendered] = templateChanges(template, values, host).filter((c) => c.op === "template")
   const objects = useObjectDraft(project, rendered, listed)
@@ -89,11 +85,7 @@ export function DeployTemplate({
       title: t("add.templateDeploy", name || template.name),
       notes: Object.values(draft?.notes ?? {}).flat(),
       view: router.buildLocation(place).href,
-      changes: releaseChanges(
-        templateChanges(template, values, host, fresh, name),
-        draft?.patches ?? {},
-        record,
-      ),
+      changes: templateChanges(template, values, host, fresh, name, draft?.patches),
     })
   }
 
@@ -136,12 +128,6 @@ export function DeployTemplate({
           <FieldCard>
             <RequiredFields inputs={inputs} />
             <MoreSettings inputs={inputs}>
-              <SwitchField
-                label={t("add.recordRelease")}
-                description={t("add.recordNote")}
-                checked={record}
-                onChange={setRecord}
-              />
               <ServiceSettings template={template} state={objects} mayOpen={check} />
             </MoreSettings>
           </FieldCard>
@@ -196,7 +182,7 @@ function besides(names: readonly string[], t: Translate): Made[] {
   return [{ name: t("deploy.helpers", names.length), detail: t("common.list", [...names]) }]
 }
 
-/** Upgrades an install, or restores one of its earlier versions, through a review. */
+/** Upgrades an install through a review. */
 export function UpgradeTemplate({
   project,
   template,
@@ -210,17 +196,12 @@ export function UpgradeTemplate({
   const navigate = useNavigate()
   const inputs = useTemplateInputs(project, template, [], installed)
   const { form, check, values, host, fresh, setFresh, domains } = inputs
-  const [restore, setRestore] = useState(0)
   const place = placeOf(project, template, values.name)
   const planner = usePlanner(project, () => void navigate(place), true)
   const secrets = useSecretStep(project)
   const lacking = unready(template, domains.clusterIssuer)
 
   const review = () => {
-    if (restore) {
-      planner.plan(restorePlan(t, installed, template.revision, restore))
-      return
-    }
     if (!check() || lacking) return
     const { secret, changes } = upgradeReview(template, values, host, fresh)
     if (secret) {
@@ -229,16 +210,10 @@ export function UpgradeTemplate({
     }
     planner.plan({
       title: t("add.templateUpgrade", template.name),
-      changes: releaseChanges(changes, {}, false, installed.releaseRevision),
+      changes,
     })
   }
 
-  if (installed.releaseUnreadable)
-    return (
-      <p role="alert" className="type-body text-main">
-        {t("add.releaseUnreadable")}
-      </p>
-    )
   return (
     <form
       ref={form}
@@ -251,28 +226,23 @@ export function UpgradeTemplate({
       <DeployLayout
         aside={
           <>
-            <Button type="submit" loading={secrets.busy} disabled={lacking && !restore}>
+            <Button type="submit" loading={secrets.busy} disabled={lacking}>
               {t("edit.review")}
             </Button>
             <TemplateLinks template={template} />
           </>
         }
       >
-        {restore ? null : <Requirements template={template} issuer={domains.clusterIssuer} />}
+        <Requirements template={template} issuer={domains.clusterIssuer} />
         <FieldCard>
-          <ReleaseSettings installed={installed} restore={restore} onRestore={setRestore} />
-          {restore ? null : (
-            <>
-              <p className="type-body text-secondary">
-                {t("add.templateUpgradeBody")}
-                {Object.keys(fresh).length > 0 ? (
-                  <span className="block">{t("add.secretBeforeUpgrade")}</span>
-                ) : null}
-              </p>
-              <RequiredFields inputs={inputs} upgrading />
-              <MoreSettings inputs={inputs} />
-            </>
-          )}
+          <p className="type-body text-secondary">
+            {t("add.templateUpgradeBody")}
+            {Object.keys(fresh).length > 0 ? (
+              <span className="block">{t("add.secretBeforeUpgrade")}</span>
+            ) : null}
+          </p>
+          <RequiredFields inputs={inputs} upgrading />
+          <MoreSettings inputs={inputs} />
         </FieldCard>
       </DeployLayout>
       {planner.dialog}

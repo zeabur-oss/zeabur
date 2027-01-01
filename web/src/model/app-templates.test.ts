@@ -380,6 +380,14 @@ describe("app templates", () => {
     expect(named("")).not.toHaveProperty("displayName")
   })
 
+  test("a deploy sends the person's edits of the YAML, and nothing when there are none", () => {
+    const edited = (edits?: Record<string, string>) =>
+      templateChanges(template({}), {}, undefined, {}, "", edits)[0]
+    const edits = { "apps/v1/Deployment/miniflux": "[]" }
+    expect(edited(edits)).toHaveProperty("edits", edits)
+    expect(edited({})).not.toHaveProperty("edits")
+  })
+
   test("the form starts with every shown input empty", () => {
     const email = input({ name: "adminEmail", label: "Admin email" })
     expect(startValues(template({ inputs: [email] }))).toEqual({ adminEmail: "" })

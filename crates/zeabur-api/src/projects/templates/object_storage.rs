@@ -222,7 +222,6 @@ mod tests {
         let catalog = catalog();
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
-                record_release: false,
                 display_name: None,
                 edits: BTreeMap::new(),
                 template: "seaweedfs".to_owned(),

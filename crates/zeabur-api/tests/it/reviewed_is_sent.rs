@@ -131,15 +131,16 @@ pub(crate) mod tests {
                 "{what}"
             );
             let write: Write = serde_json::from_value(object["write"].clone()).unwrap();
-            let sends = comparable(&request.body);
+            let mut sends = comparable(&request.body);
             let trial = comparable(&zeabur_apply::trial(request).body);
+            let first = (sent.iter().take(index)).all(|earlier| earlier.target != *target);
+            // Only the apply knows the uid of an object it just made.
+            if !first && let Some(metadata) = sends["body"]["metadata"].as_object_mut() {
+                metadata.remove("uid");
+            }
             assert_eq!(sends, comparable(&zeabur_apply::body(&write)), "{what}");
             // The second write of one object only shares the ownership of fields the first wrote.
-            if sent
-                .iter()
-                .take(index)
-                .all(|earlier| earlier.target != *target)
-            {
+            if first {
                 assert!(
                     tried
                         .iter()
@@ -289,12 +290,9 @@ pub(crate) mod tests {
     async fn a_template_sends_what_the_review_showed() {
         let cluster = templates::tests::cluster();
         templates::tests::serve_cloudnative_pg(&cluster);
-        let mut restore = templates::tests::next_release(2);
-        restore["changes"][0]["restoreRevision"] = json!(1);
         for (case, request) in [
-            ("install", templates::tests::recording()),
-            ("upgrade", templates::tests::next_release(1)),
-            ("restore of a release", restore),
+            ("install", templates::tests::edited()),
+            ("upgrade", templates::tests::upgrade(&[])),
         ] {
             assert_reviewed_is_sent(case, &cluster, request).await;
         }

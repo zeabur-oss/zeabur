@@ -126,7 +126,6 @@ mod tests {
     fn request(catalog: &Catalog, id: &str, class: &str) -> PlanRequest {
         PlanRequest {
             changes: vec![Change::Template(TemplateChange {
-                record_release: false,
                 display_name: None,
                 edits: BTreeMap::new(),
                 template: id.to_owned(),

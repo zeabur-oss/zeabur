@@ -20,7 +20,6 @@ zeabur-kube.workspace = true
 zeabur-model.workspace = true
 zeabur-modules.workspace = true
 zeabur-registry.workspace = true
-zeabur-release.workspace = true
 zeabur-plan.workspace = true
 zeabur-timeline.workspace = true
 zeabur-catalog.workspace = true

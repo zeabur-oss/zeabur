@@ -3009,8 +3009,6 @@ export const zhTW: Messages = {
   "confirm.errorPageHtml": "把專案錯誤頁面寫入頁面伺服器設定檔。",
   "confirm.pageServer": "部署 Error pages 範本當作頁面伺服器，並放入這些頁面。",
   "confirm.template": (template) => `部署 ${template} 範本。`,
-  "confirm.restoreTemplate": (name, n) => `把 ${name} 還原到 v${n} 的設定。`,
-  "action.restoreTemplate": "還原設定",
   "confirm.upgradeTemplate": (template) => `把 ${template} 範本更新到最新版本。`,
   "confirm.errorPages": (route) => `讓 Ingress ${route} 底下所有網域顯示專案錯誤頁面。`,
   "confirm.errorPagesOff": (route) => `Ingress ${route} 不再顯示錯誤頁面。`,
@@ -4191,18 +4189,6 @@ export const zhTW: Messages = {
   "add.objectFields": "編輯欄位",
   "add.resetObject": "還原物件",
   "add.templateDeploy": (name) => `部署 ${name}`,
-  "add.recordRelease": "儲存部署紀錄",
-  "add.recordNote": "保留每次部署的設定和 YAML 變更，之後可以回復到較早的版本。",
-  "add.releaseDifference": (workload, recorded) =>
-    `目前執行的是 v${workload}，部署紀錄則是 v${recorded}。`,
-  "add.releaseVersion": (n) => `目前的部署版本為 v${n}`,
-  "add.releaseAction": "部署動作",
-  "add.replayNote": "更新時會保留你改過的 YAML。",
-  "add.restoreTitle": (n) => `還原到 v${n} 的設定`,
-  "add.restoreNote":
-    "會讀取該版本的機密變數，把當時的設定部署為新版本。磁碟資料和自動產生的密碼不會還原。",
-  "add.releaseUnreadable":
-    "無法讀取這個範本的部署紀錄，所以不能在這裡更新。確認你能檢視這個專案的 ConfigMap。",
   "add.templateUpgrade": (name) => `更新 ${name}`,
   "add.templateCopy": "部署項目",
   "add.copyAction": "部署方式",

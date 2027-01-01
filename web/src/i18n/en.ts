@@ -3334,9 +3334,6 @@ export const en = {
   "confirm.errorPageHtml": "Write the project's error pages to the page server's config file.",
   "confirm.pageServer": "Deploy the Error pages template as the page server, with these pages.",
   "confirm.template": (template: string) => `Deploy the ${template} template.`,
-  "confirm.restoreTemplate": (name: string, n: string) =>
-    `Restore settings for ${name} from v${n}.`,
-  "action.restoreTemplate": "Restore settings",
   "confirm.upgradeTemplate": (template: string) =>
     `Upgrade the ${template} template to its latest version.`,
   "confirm.errorPages": (route: string) =>
@@ -4623,19 +4620,6 @@ export const en = {
   "add.objectFields": "Edit fields",
   "add.resetObject": "Reset object",
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
-  "add.recordRelease": "Save deployment history",
-  "add.recordNote":
-    "Keep the settings and YAML edits of each deployment, so you can go back to an earlier one.",
-  "add.releaseDifference": (workload: string, recorded: string) =>
-    `v${workload} is running, but the last recorded deployment is v${recorded}.`,
-  "add.releaseVersion": (n: string) => `Current deployment: v${n}`,
-  "add.releaseAction": "Deployment action",
-  "add.replayNote": "An upgrade keeps the YAML edits you made.",
-  "add.restoreTitle": (n: string) => `Restore settings from v${n}`,
-  "add.restoreNote":
-    "This reads that version's secrets and deploys its settings as a new version. It doesn't restore disk data or generated passwords.",
-  "add.releaseUnreadable":
-    "Couldn't read this template's deployment history, so you can't update it here. Check that you can view ConfigMaps in this project.",
   "add.templateUpgrade": (name: string) => `Upgrade ${name}`,
   "add.templateCopy": "Deployment",
   "add.copyAction": "Deployment action",
