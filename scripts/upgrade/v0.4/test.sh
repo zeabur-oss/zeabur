@@ -105,6 +105,71 @@ EOF
 crd velero.io backupstoragelocations backupstoragelocation BackupStorageLocation Namespaced v1
 crd velero.io backups backup Backup Namespaced v1
 crd builder.zeabur.com clusterbuilders clusterbuilder ClusterBuilder Cluster v1alpha1
+crd postgresql.cnpg.io clusters cluster Cluster Namespaced v1
+# deployed <project> <install>: a template with edited YAML, as v0.3.15 deployed it.
+deployed() {
+  local manager
+  kubectl create namespace "$1"
+  for manager in zeabur-catalog zeabur; do
+    jq --arg project "$1" --arg install "$2" --arg manager "$manager" '{apiVersion: "v1", kind: "List",
+      items: [.[$install][$manager][] | .metadata.namespace = $project]}' \
+      "$scripts/../../../crates/zeabur-api/tests/kubernetes/v0.3.15-templates.json" |
+      kubectl apply --server-side --field-manager="$manager" -f -
+  done
+}
+specs() { kubectl -n "$1" get deployments,clusters.postgresql.cnpg.io,ingresses,services -o json | jq -cS '[.items[].spec]'; }
+histories() { kubectl get configmaps,secrets -A -l templates.zeabur.com/release-index -o jsonpath='{.items[*].metadata.namespace}'; }
+deployed news fields
+deployed feeds list
+# A policy that quotes a value stops the edits of one of them.
+kubectl apply -f - <<'EOF_POLICY'
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: no-edits}
+spec:
+  matchConstraints:
+    resourceRules: [{apiGroups: [apps], apiVersions: [v1], resources: [deployments], operations: [UPDATE]}]
+  validations: [{expression: "false", message: "no edits, such as made-up-value"}]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: no-edits}
+spec:
+  policyName: no-edits
+  validationActions: [Deny]
+  matchResources: {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: feeds}}}
+EOF_POLICY
+# labels <wanted>: waits until the policy lets a change of the Deployment through, or not.
+labels() {
+  for _ in $(seq 60); do
+    if kubectl -n feeds label deployment miniflux tried=yes --dry-run=server >/dev/null 2>&1; then
+      [[ "$1" == no ]] || return 0
+    else
+      [[ "$1" == yes ]] || return 0
+    fi
+    sleep 1
+  done
+  fail "the policy does not answer $1"
+}
+labels no
+news=$(specs news) feeds=$(specs feeds)
+says "news miniflux: Deployment miniflux, Cluster miniflux-db" 0008-template-edits.sh
+is "$(histories)" "feeds news feeds news"
+! output=$(bash "$scripts/0008-template-edits.sh" apply <<<y 2>&1) || fail "a refused edit is not an error"
+[[ "$output" == *"news miniflux: Deployment miniflux, Cluster miniflux-db. The history is deleted."* ]] || fail "$output"
+[[ "$output" == *"couldn't keep the edits, so its history stays"* ]] || fail "$output"
+[[ "$output" != *@(anna|made-up)* ]] || fail "a value is printed: $output"
+is "$(histories)" "feeds feeds"
+kubectl delete validatingadmissionpolicybinding,validatingadmissionpolicy no-edits
+labels yes
+# As if an earlier run stopped while it deleted the history.
+kubectl -n feeds delete configmap -l templates.zeabur.com/release-index
+changes 0008-template-edits.sh "feeds miniflux: Deployment miniflux. The history is deleted."
+is "$(histories)" ""
+is "$(specs news)" "$news"
+is "$(specs feeds)" "$feeds"
+is "$(kubectl get deployments -A -o json | jq '[.items[] | select(.metadata.annotations["templates.zeabur.com/release"])] | length')" 0
+
 helm package chart >/dev/null
 content=$(base64 <stand-in-0.1.0.tgz | tr -d '\n')
 # install <name> <namespace> <values>: as Zeabur OSS installs a component and keeps its settings.

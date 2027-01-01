@@ -45,6 +45,9 @@ use crate::conflicts::{conflicts, remove_field};
 use crate::error::ApiError;
 use crate::projects::templates::{self, Render};
 
+/// The annotation v0.3 put on the objects of a template with a deployment history.
+const SAVED_HISTORY: &str = "templates.zeabur.com/release";
+
 /// The plan of `request`'s one `upgradeTemplate` change in `project`, which renders `render`.
 ///
 /// # Errors
@@ -130,15 +133,11 @@ async fn plan_object(
     mut body: Value,
     fills: Vec<Fill>,
 ) -> Result<PlannedObject, ApiError> {
-    let recorded = found
-        .as_ref()
-        .and_then(|o| o.metadata.annotations.as_ref())
-        .and_then(|a| a.get(super::release_store::REV));
-    if recorded.is_some() && upgrade.release_revision.is_none() {
-        return Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            "Review the saved release before upgrading.",
-        )));
+    if let Some(annotations) = found.as_ref().and_then(|o| o.metadata.annotations.as_ref())
+        && annotations.contains_key(SAVED_HISTORY)
+        && upgrade.release_revision.is_none()
+    {
+        return Err(saved_history());
     }
     if upgrade.release_revision.is_none()
         && let Some(saved) = found
@@ -369,6 +368,21 @@ pub(super) fn refused(mut error: ApiError) -> ApiError {
         );
     }
     error
+}
+
+/// The refusal of an upgrade of an install whose edits v0.3 saved in its deployment history: no
+/// field shows them, so the upgrade would undo them.
+fn saved_history() -> ApiError {
+    let mut problem = Problem::new(
+        Kind::Conflict,
+        "The YAML edits made when this template was deployed are still in its old deployment history.",
+    );
+    problem.fix_for_occasion(
+        "Ask a cluster administrator to run 0008-template-edits.sh from the v0.4.0 upgrade scripts, \
+         then upgrade again. It keeps the YAML edits made when this template was deployed.",
+        Message::new("problem.conflict.fix.templateHistory"),
+    );
+    ApiError::from(problem)
 }
 
 fn internal(e: &serde_json::Error) -> ApiError {
