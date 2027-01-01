@@ -29,7 +29,7 @@ description: 每一版不相容的變更，以及升級前要先做的事。一�
 
 | 你的叢集 | 要做什麼 |
 | --- | --- |
-| 管理員登入設為**只能使用安全金鑰** | [下載腳本](#執行升級腳本)後，執行 `bash v0.4/0001-admin-sign-in.sh apply`，保留管理員的登入設定 |
+| 管理員登入設為**只能使用安全金鑰** | 這項設定改成新名稱之前，Helm 會停止升級。[下載腳本](#執行升級腳本)後，執行 `bash v0.4/0001-admin-sign-in.sh apply`，再重新執行升級。Argo CD 不會做這項檢查，請在同步之前先執行腳本 |
 | 面板會連到啟動設定沒列出的私有主機，例如映像檔倉庫或存放備份的 S3 | 把主機和連接埠加到 [`allowedPrivateHosts`](../install/existing-cluster.mdx#允許面板連線到私有主機) 或 `ZEABUR_ALLOWED_PRIVATE_HOSTS` |
 | Helm values 裡有 `proxy.*` | 在升級指令加上 `--set proxy=null`。如果 `proxy.logs.url` 指向自己的 VictoriaLogs，請改用 `logsStore.service`，格式為 `namespace/name:port` |
 | 使用自己架設的 Zeabur Catalog | [放上新的檔案，並在升級指令更改網址](catalog-v4.mdx#自己架設的-catalog) |
@@ -71,7 +71,7 @@ for script in v0.4/0*.sh; do bash "$script" apply; done
 
 | 腳本 | 做什麼 |
 | --- | --- |
-| `0001-admin-sign-in.sh` | 保留管理員的登入設定，請在[升級之前](#升級之前)執行 |
+| `0001-admin-sign-in.sh` | 把管理員的登入設定改成新名稱，執行時機見[升級之前](#升級之前) |
 | `0002-old-public-ports.sh` | 讓 v0.3.14 之前開放的連接埠重新出現**關閉**按鈕 |
 | `0003-velero-location.sh` | 把 [Velero 的存放位置](catalog-v4.mdx#velero)移出設定 |
 | `0004-ai-builder.sh` | 更新 Zeabur Builder 時[保留 AI 建置器](catalog-v4.mdx#保留-ai-建置器) |

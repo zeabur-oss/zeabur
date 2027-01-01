@@ -29,7 +29,7 @@ If the cluster has neither Zeabur Builder nor Velero, no template was deployed w
 
 | Your cluster | What to do |
 | --- | --- |
-| The sign-in setting for administrators is **Security keys only** | [Download the scripts](#run-the-upgrade-scripts), then run `bash v0.4/0001-admin-sign-in.sh apply`. It keeps the sign-in setting for administrators |
+| The sign-in setting for administrators is **Security keys only** | Helm stops until the setting has its new name. [Download the scripts](#run-the-upgrade-scripts), run `bash v0.4/0001-admin-sign-in.sh apply`, then upgrade again. Argo CD doesn't run this check, so run the script before you sync |
 | The panel reads from a private host that isn't in its startup settings, such as a registry or the S3 storage of your backups | Add its host and port to [`allowedPrivateHosts`](../install/existing-cluster.mdx#allow-private-hosts-for-the-panel) or `ZEABUR_ALLOWED_PRIVATE_HOSTS` |
 | `proxy.*` is set in your Helm values | Add `--set proxy=null` to the upgrade command. If `proxy.logs.url` pointed to your own VictoriaLogs, set `logsStore.service` in the form `namespace/name:port` |
 | It reads your own copy of Zeabur Catalog | [Put the new files in place and change the address](catalog-v4.mdx#your-own-catalog) in the upgrade command |
@@ -71,7 +71,7 @@ Each script asks before it changes something, or says `nothing to do`. If one st
 
 | Script | What it does |
 | --- | --- |
-| `0001-admin-sign-in.sh` | Keeps the sign-in setting for administrators. Run it [before the upgrade](#before-the-upgrade) |
+| `0001-admin-sign-in.sh` | Gives the sign-in setting for administrators its new name. See [Before the upgrade](#before-the-upgrade) |
 | `0002-old-public-ports.sh` | Brings back **Close** for ports opened before v0.3.14 |
 | `0003-velero-location.sh` | [Moves Velero's storage location](catalog-v4.mdx#velero) out of its settings |
 | `0004-ai-builder.sh` | [Keeps the AI builder](catalog-v4.mdx#keep-the-ai-builder) when you update Zeabur Builder |

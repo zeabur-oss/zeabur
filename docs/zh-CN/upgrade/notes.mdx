@@ -29,7 +29,7 @@ description: 每一版不兼容的变更，以及升级前要先做的事。一�
 
 | 你的集群 | 要做什么 |
 | --- | --- |
-| 管理员登录设为**只能使用安全密钥** | [下载脚本](#运行升级脚本)后，运行 `bash v0.4/0001-admin-sign-in.sh apply`，保留管理员的登录设置 |
+| 管理员登录设为**只能使用安全密钥** | 这项设置改成新名称之前，Helm 会停止升级。[下载脚本](#运行升级脚本)后，运行 `bash v0.4/0001-admin-sign-in.sh apply`，再重新运行升级。Argo CD 不会做这项检查，请在同步之前先运行脚本 |
 | 面板会连接启动配置中没有的私有主机，例如镜像仓库或存放备份的 S3 | 把主机和端口加到 [`allowedPrivateHosts`](../install/existing-cluster.mdx#配置面板可访问的私有主机) 或 `ZEABUR_ALLOWED_PRIVATE_HOSTS` |
 | Helm values 中有 `proxy.*` | 在升级命令中加上 `--set proxy=null`。如果 `proxy.logs.url` 指向自己的 VictoriaLogs，请改用 `logsStore.service`，按 `namespace/name:port` 填写 |
 | 使用自己托管的 Zeabur Catalog | [放上新的文件，并在升级命令中更改地址](catalog-v4.mdx#自己托管的-catalog) |
@@ -71,7 +71,7 @@ for script in v0.4/0*.sh; do bash "$script" apply; done
 
 | 脚本 | 做什么 |
 | --- | --- |
-| `0001-admin-sign-in.sh` | 保留管理员的登录设置，请在[升级之前](#升级之前)运行 |
+| `0001-admin-sign-in.sh` | 把管理员的登录设置改成新名称，运行时机见[升级之前](#升级之前) |
 | `0002-old-public-ports.sh` | 让 v0.3.14 之前开放的端口重新出现**关闭**按钮 |
 | `0003-velero-location.sh` | 把 [Velero 的存放位置](catalog-v4.mdx#velero)移出设置 |
 | `0004-ai-builder.sh` | 更新 Zeabur Builder 时[保留 AI 构建器](catalog-v4.mdx#保留-ai-构建器) |

@@ -28,9 +28,20 @@ for script in "$scripts"/0*.sh; do
   says "nothing to do" "${script##*/}"
 done
 
+# Zeabur's chart needs CRDs that this cluster doesn't have, so a chart with only its checks stands in.
+mkdir -p checks/templates
+printf 'apiVersion: v2\nname: checks\nversion: 0.1.0\n' >checks/Chart.yaml
+cp "$scripts/../../../deploy/chart/zeabur/templates/validate.yaml" checks/templates/
+helm install checks checks >/dev/null
+upgrade() { helm upgrade checks checks 2>&1; }
+output=$(upgrade) || fail "the upgrade stopped without the sign-in settings: $output"
+
 kubectl create namespace zeabur-identity
 kubectl -n zeabur-identity create configmap zeabur-identity-settings --from-literal=admin-aal3=true --from-literal=teams=single
+! output=$(upgrade) || fail "the upgrade did not stop at the old sign-in setting"
+[[ "$output" == *"Run bash v0.4/0001-admin-sign-in.sh apply"* ]] || fail "$output"
 changes 0001-admin-sign-in.sh patched
+output=$(upgrade) || fail "the upgrade stopped after the script: $output"
 is "$(kubectl -n zeabur-identity get configmap zeabur-identity-settings -o jsonpath='{.data}')" \
   '{"admin-sign-in":"device-bound-passkey","teams":"single"}'
 
