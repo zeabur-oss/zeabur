@@ -218,7 +218,7 @@ pub fn restore(
         &mut spec.rest,
         "restore",
         &Restore {
-            source_name: source.name.clone(),
+            source_name: source.id.name.clone(),
             source_namespace: namespace.to_owned(),
             point: backup.from.clone(),
             job_config: job_config(
@@ -227,9 +227,9 @@ pub fn restore(
                 backup.place.endpoint.as_deref().unwrap_or_default(),
                 store
                     .and_then(|s| s.secret_name.clone())
-                    .unwrap_or_else(|| Names::of(&source.name).secret),
-                source.storage.as_deref(),
-                source.storage_class.as_deref(),
+                    .unwrap_or_else(|| Names::of(&source.id.name).secret),
+                source.overview.storage.as_deref(),
+                source.overview.storage_class.as_deref(),
             ),
         },
     )
@@ -284,7 +284,7 @@ pub(crate) fn set_up_backups(
     current: Option<&Target>,
     keys: KeysSecret,
 ) -> Changes {
-    let name = database.name.as_str();
+    let name = database.id.name.as_str();
     let names = Names::of(name);
     let mut changes = Vec::new();
     if current.is_none() {
@@ -301,8 +301,8 @@ pub(crate) fn set_up_backups(
     let policy = |target: &Target| {
         policy(
             name,
-            database.storage.as_deref(),
-            database.storage_class.as_deref(),
+            database.overview.storage.as_deref(),
+            database.overview.storage_class.as_deref(),
             target,
         )
     };

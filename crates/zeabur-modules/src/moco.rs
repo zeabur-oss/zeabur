@@ -48,8 +48,6 @@
 pub mod crd;
 pub mod writes;
 
-use std::collections::BTreeMap;
-
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
@@ -66,10 +64,9 @@ use self::crd::{BackupPolicy, ConditionStatus, MySQLCluster};
 use crate::backups::{
     Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, stored_and_newest,
 };
-use crate::database_standing::Standing;
 use crate::databases::{
-    self, AppUser, ArchiveBreak, ArchiveBreakReason, Backups, Connection, Database, Engine,
-    RecoveryWindow, RestoreCause, State, Store,
+    self, AppUser, ArchiveBreak, ArchiveBreakReason, Backups, Connection, Database, DatabaseRead,
+    Details, Engine, Overview, RecoveryWindow, RestoreCause, State, Store,
 };
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
@@ -383,16 +380,13 @@ fn backups_of(
             .then(|| store.endpoint.clone())
             .into_iter()
             .collect(),
-        mariadb: BTreeMap::new(),
         store: Some(store),
         schedules,
         runs,
         stored,
-        current: None,
-        standing: Standing::default(),
         recovery_window,
-        archive_failure: None,
         errors,
+        ..Backups::default()
     }
 }
 
@@ -463,22 +457,21 @@ pub fn explain_restore(database: &mut Database, log: &str) {
     else {
         return;
     };
-    if let Some(restored) = &mut database.restored
+    if let Some(restored) = &mut database.details.restored
         && error == "no available backup"
     {
         restored.cause = Some(RestoreCause::NoEarlierBackup);
     }
-    database.message = Some(format!(
+    database.details.message = Some(format!(
         "The Job {} could not restore the backup: {error}",
-        restore_job(&database.name)
+        restore_job(&database.id.name)
     ));
 }
 
 /// One `MySQLCluster` as a database, with its `BackupPolicy` and its backup Jobs.
 ///
-/// The `MySQLCluster` also stays as read for [`Database::object`], so an edit starts from every
-/// field the cluster has. A `BackupPolicy` of it that does not read is a gap of the backups,
-/// named in `Backups::errors`: what backups can do is not known, and the cluster still shows.
+/// A `BackupPolicy` of it that does not read is a gap of the backups, named in `Backups::errors`:
+/// what backups can do is not known, and the cluster still shows.
 ///
 /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
 /// kind, so one that does not read is named.
@@ -499,7 +492,7 @@ pub fn database(
     object: &DynamicObject,
     policies: &[DynamicObject],
     jobs: &[DynamicObject],
-) -> Result<Database, NotReadable> {
+) -> Result<DatabaseRead, NotReadable> {
     let cluster = try_parsed::<MySQLCluster>(object)?;
     let spec = &cluster.spec;
     let status = cluster.status.as_ref();
@@ -561,60 +554,46 @@ pub fn database(
         secret_name: format!("moco-{name}"),
         password_key: WRITABLE_KEY.to_owned(),
     });
-    Ok(Database {
-        display_name: databases::display_name(&object.metadata),
-        provenance: zeabur_graph::provenance(&object.metadata),
-        group: None,
-        origin: zeabur_model::ObjectReference::complete(
-            "moco.cybozu.com/v1beta2",
-            "MySQLCluster",
-            Some(namespace),
-            &name,
-        ),
-        engine: Engine::Mysql,
-        provider: MODULE.id.to_owned(),
-        api_version: format!("{}/{}", CLUSTERS.group, CLUSTERS.version),
-        api_group: CLUSTERS.group.to_owned(),
-        api_group_version: CLUSTERS.version.to_owned(),
-        kind: CLUSTERS.kind.to_owned(),
-        resource: CLUSTERS.resource.to_owned(),
-        state,
-        readiness: Some(readiness_of(&cluster)),
-        conditions: crate::conditions(object)?,
-        phase: healthy.and_then(|c| c.reason.clone()),
-        message: job_problem.or_else(|| {
-            healthy
-                .filter(|c| c.status != ConditionStatus::True)
-                .and_then(|c| filled(c.message.as_ref()))
-        }),
-        members,
-        ready: status.and_then(|s| s.synced_replicas).unwrap_or(0),
-        primary: (!conditions.is_empty())
-            .then(|| status.and_then(|s| s.current_primary_index))
-            .flatten()
-            .map(|index| format!("moco-{name}-{index}")),
-        version: image.as_deref().and_then(databases::tag).map(str::to_owned),
-        patch_version: None,
-        automatic_updates: None,
-        image,
-        storage: claim
-            .and_then(|c| c.resources.as_ref())
-            .and_then(|r| r.requests.get("storage"))
-            .and_then(databases::quantity),
-        storage_class: claim.and_then(|c| filled(c.storage_class_name.as_ref())),
-        claims: Vec::new(),
-        resources: mysqld.and_then(|c| c.resources.clone()),
-        connection: Connection {
-            host: format!("moco-{name}-primary.{namespace}.svc"),
-            port: 3306,
-            database: app.database.clone(),
-            username: Some(app.username.clone()),
-            secret_name: app.secret_name.clone(),
-            username_key: None,
-            password_key: app.password_key.clone(),
-            options: None,
+    Ok(DatabaseRead {
+        overview: Overview {
+            state,
+            members,
+            ready: status.and_then(|s| s.synced_replicas).unwrap_or(0),
+            primary: (!conditions.is_empty())
+                .then(|| status.and_then(|s| s.current_primary_index))
+                .flatten()
+                .map(|index| format!("moco-{name}-{index}")),
+            version: image.as_deref().and_then(databases::tag).map(str::to_owned),
+            storage: claim
+                .and_then(|c| c.resources.as_ref())
+                .and_then(|r| r.requests.get("storage"))
+                .and_then(databases::quantity),
+            storage_class: claim.and_then(|c| filled(c.storage_class_name.as_ref())),
+            connection: Connection {
+                host: format!("moco-{name}-primary.{namespace}.svc"),
+                port: 3306,
+                database: app.database.clone(),
+                username: Some(app.username.clone()),
+                secret_name: app.secret_name.clone(),
+                username_key: None,
+                password_key: app.password_key.clone(),
+                options: None,
+            },
+            app: Some(app),
         },
-        app: Some(app),
+        details: Details {
+            readiness: Some(readiness_of(&cluster)),
+            phase: healthy.and_then(|c| c.reason.clone()),
+            message: job_problem.or_else(|| {
+                healthy
+                    .filter(|c| c.status != ConditionStatus::True)
+                    .and_then(|c| filled(c.message.as_ref()))
+            }),
+            image,
+            resources: mysqld.and_then(|c| c.resources.clone()),
+            restored: databases::restored(&object.metadata, state, copy),
+            ..Details::default()
+        },
         backups: backups_of(
             namespace,
             &name,
@@ -625,16 +604,6 @@ pub fn database(
             &jobs,
             gaps.into_iter().flatten().collect(),
         ),
-        backup_abilities: None,
-        shell: None,
-        created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        per_thread_caches: None,
-        object: databases::written(object),
-        pods: Vec::new(),
-        restored: databases::restored(&object.metadata, state, copy),
-        unmanaged: false,
-        errors: Vec::new(),
-        name,
     })
 }
 
@@ -662,7 +631,12 @@ mod tests {
         policies: &[DynamicObject],
         jobs: &[DynamicObject],
     ) -> Database {
-        super::database(namespace, object, policies, jobs).unwrap()
+        crate::cases::database(
+            &CLUSTERS,
+            namespace,
+            object,
+            &[(BACKUP_POLICIES, policies), (databases::JOBS, jobs)],
+        )
     }
 
     fn object(value: Value) -> DynamicObject {
@@ -711,7 +685,7 @@ mod tests {
                 "status": status
             }));
             let copy = database("shop", &copy, &[], &[job]);
-            (copy.restored.unwrap().stage, copy.message)
+            (copy.details.restored.unwrap().stage, copy.details.message)
         };
         assert_eq!(
             stage(serde_json::json!({"active": 1})).0,
@@ -780,11 +754,14 @@ mod tests {
             &[policy],
             &jobs,
         );
-        assert_eq!(db.state, State::Ready);
-        assert_eq!(db.primary.as_deref(), Some("moco-mysql-1"));
-        assert_eq!(db.version.as_deref(), Some("8.4.10"));
-        assert_eq!(db.connection.host, "moco-mysql-primary.shop.svc");
-        assert_eq!(db.app.as_ref().and_then(|a| a.database.as_deref()), None);
+        assert_eq!(db.overview.state, State::Ready);
+        assert_eq!(db.overview.primary.as_deref(), Some("moco-mysql-1"));
+        assert_eq!(db.overview.version.as_deref(), Some("8.4.10"));
+        assert_eq!(db.overview.connection.host, "moco-mysql-primary.shop.svc");
+        assert_eq!(
+            db.overview.app.as_ref().and_then(|a| a.database.as_deref()),
+            None
+        );
         let store = db.backups.store.unwrap();
         assert_eq!(store.destination.as_deref(), Some("s3://b/moco/shop/mysql"));
         assert_eq!(store.secret_name.as_deref(), Some("mysql-backups-s3"));
@@ -811,7 +788,10 @@ mod tests {
                 ),
             ]
         );
-        assert_eq!(db.restored.unwrap().stage, databases::RestoreStage::Unknown);
+        assert_eq!(
+            db.details.restored.unwrap().stage,
+            databases::RestoreStage::Unknown
+        );
     }
 
     #[test]
@@ -823,6 +803,7 @@ mod tests {
                 &[],
                 &[],
             )
+            .overview
             .state
         };
         assert_eq!(with(serde_json::json!([])), State::Progressing);
@@ -850,7 +831,7 @@ mod tests {
         }));
         changed.metadata.generation = Some(2);
         assert_eq!(
-            database("shop", &changed, &[], &[]).state,
+            database("shop", &changed, &[], &[]).overview.state,
             State::Progressing
         );
     }
@@ -877,16 +858,19 @@ mod tests {
             }))
         };
         let with = |conditions: Value| database("shop", &annotated, &[], &[setup(conditions)]);
-        assert_eq!(with(serde_json::json!([])).state, State::Progressing);
+        assert_eq!(
+            with(serde_json::json!([])).overview.state,
+            State::Progressing
+        );
         let failed = with(serde_json::json!([{"type": "Failed", "status": "True"}]));
-        assert_eq!(failed.state, State::Failed);
-        assert!(failed.message.unwrap().contains("mysql-app-setup"));
+        assert_eq!(failed.overview.state, State::Failed);
+        assert!(failed.details.message.unwrap().contains("mysql-app-setup"));
         let done = with(serde_json::json!([{"type": "Complete", "status": "True"}]));
-        assert_eq!(done.state, State::Ready);
-        assert_eq!(done.connection.username.as_deref(), Some("app"));
-        assert_eq!(done.connection.database.as_deref(), Some("app"));
-        assert_eq!(done.connection.secret_name, "mysql-app");
-        assert_eq!(done.connection.password_key, "password");
+        assert_eq!(done.overview.state, State::Ready);
+        assert_eq!(done.overview.connection.username.as_deref(), Some("app"));
+        assert_eq!(done.overview.connection.database.as_deref(), Some("app"));
+        assert_eq!(done.overview.connection.secret_name, "mysql-app");
+        assert_eq!(done.overview.connection.password_key, "password");
     }
 
     #[test]
@@ -944,7 +928,7 @@ mod tests {
         fresh.data.as_object_mut().unwrap().remove("status");
         let db = database("shop", &fresh, &[], &[]);
         assert_eq!(
-            (db.state, db.ready, db.primary),
+            (db.overview.state, db.overview.ready, db.overview.primary),
             (State::Progressing, 0, None)
         );
     }
@@ -960,9 +944,9 @@ mod tests {
         }));
         let plain = database("shop", &named, &[], &[]);
         let db = database("shop", &named, &[policy], &[]);
-        assert_eq!(db.state, plain.state);
-        assert_eq!(db.connection.host, plain.connection.host);
-        assert_eq!(db.errors, plain.errors);
+        assert_eq!(db.overview.state, plain.overview.state);
+        assert_eq!(db.overview.connection.host, plain.overview.connection.host);
+        assert_eq!(db.id.errors, plain.id.errors);
         assert!(!db.backups.ready);
         assert_daily_unread(&db.backups.errors);
     }
@@ -989,7 +973,7 @@ mod tests {
             "spec": {"schedule": 7}
         }));
         let db = database("shop", &broken, &[policy], &[]);
-        assert_eq!(db.errors, []);
+        assert_eq!(db.id.errors, []);
         assert!(!db.backups.ready);
         assert_daily_unread(&db.backups.errors);
     }
@@ -1016,8 +1000,8 @@ mod tests {
                 "bucketConfig": {"bucketName": "b", "backendType": "aNewBackend"}}}
         }));
         let db = database("shop", &newer, &[policy], &[]);
-        assert_eq!(db.version.as_deref(), Some("8.4.10"));
-        assert_eq!(db.state, State::Ready);
+        assert_eq!(db.overview.version.as_deref(), Some("8.4.10"));
+        assert_eq!(db.overview.state, State::Ready);
         assert_eq!(db.backups.errors, []);
         assert_eq!(db.backups.schedules[0].cron, "0 3 * * *");
     }
@@ -1036,10 +1020,10 @@ mod tests {
         ));
         cluster.data["spec"]["backupPolicyName"] = serde_json::json!("daily");
         let db = database("default", &cluster, &[policy], &[]);
-        assert_eq!(db.members, 3);
-        assert_eq!(db.version.as_deref(), Some("8.4.10"));
-        assert_eq!(db.storage.as_deref(), Some("1Gi"));
-        assert!(db.resources.is_some());
+        assert_eq!(db.overview.members, 3);
+        assert_eq!(db.overview.version.as_deref(), Some("8.4.10"));
+        assert_eq!(db.overview.storage.as_deref(), Some("1Gi"));
+        assert!(db.details.resources.is_some());
         assert_eq!(db.backups.errors, []);
         assert_eq!(db.backups.schedules[0].cron, "@daily");
         let store = db.backups.store.unwrap();
@@ -1073,7 +1057,10 @@ mod tests {
                 conditions.as_ref(),
             );
             let db = database("shop", &cluster(&status), &[], &[]);
-            assert_eq!(db.readiness.map(|r| (r.status, r.reason)), Some(readiness));
+            assert_eq!(
+                db.details.readiness.map(|r| (r.status, r.reason)),
+                Some(readiness)
+            );
             assert_eq!(db.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }

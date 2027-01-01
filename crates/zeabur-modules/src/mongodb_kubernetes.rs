@@ -41,7 +41,7 @@ pub mod crd;
 use zeabur_kube::DynamicObject;
 
 use self::crd::{MongoDBCommunity, MongoDBCommunitySpec, Phase};
-use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State};
+use crate::databases::{self, AppUser, Connection, DatabaseRead, Details, Overview, State};
 use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
@@ -148,7 +148,7 @@ fn options(spec: &MongoDBCommunitySpec, name: &str) -> String {
     clippy::disallowed_types,
     reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
 )]
-pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, NotReadable> {
+pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<DatabaseRead, NotReadable> {
     let name = cluster.metadata.name.clone().unwrap_or_default();
     let parsed = try_parsed::<MongoDBCommunity>(cluster)?;
     let spec = &parsed.spec;
@@ -177,69 +177,42 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         .find(|c| c.name == MONGOD)
         .and_then(|c| c.resources.clone());
     let user = first_user(spec, &name);
-    Ok(Database {
-        display_name: databases::display_name(&cluster.metadata),
-        provenance: zeabur_graph::provenance(&cluster.metadata),
-        group: None,
-        origin: zeabur_model::ObjectReference::complete(
-            "mongodbcommunity.mongodb.com/v1",
-            "MongoDBCommunity",
-            Some(namespace),
-            &name,
-        ),
-        engine: Engine::Mongodb,
-        provider: MODULE.id.to_owned(),
-        api_version: format!("{}/{}", CLUSTERS.group, CLUSTERS.version),
-        api_group: CLUSTERS.group.to_owned(),
-        api_group_version: CLUSTERS.version.to_owned(),
-        kind: CLUSTERS.kind.to_owned(),
-        resource: CLUSTERS.resource.to_owned(),
-        state,
-        readiness: None,
-        conditions: crate::conditions(cluster)?,
-        phase: phase.and_then(wire_name),
-        message: status.and_then(|s| filled(s.message.as_ref())),
-        members,
-        ready: if state == State::Ready { members } else { 0 },
-        primary: None,
-        version: status
-            .and_then(|s| filled(s.version.as_ref()))
-            .or_else(|| filled(spec.version.as_ref())),
-        patch_version: None,
-        automatic_updates: None,
-        image: None,
-        storage: Some(
-            claim
-                .and_then(|c| c.resources.as_ref())
-                .and_then(|r| r.requests.as_ref())
-                .and_then(|r| r.get("storage"))
-                .map_or_else(|| "10G".to_owned(), |q| q.0.clone()),
-        ),
-        storage_class: claim.and_then(|c| c.storage_class_name.clone()),
-        claims: Vec::new(),
-        resources,
-        connection: Connection {
-            host: format!("{service}.{namespace}.svc"),
-            port,
-            database: user.as_ref().and_then(|u| u.database.clone()),
-            username: user.as_ref().map(|u| u.username.clone()),
-            secret_name: user.as_ref().map_or_default(|u| u.secret_name.clone()),
-            username_key: Some("username".to_owned()),
-            password_key: "password".to_owned(),
-            options: Some(options(spec, &name)),
+    Ok(DatabaseRead {
+        overview: Overview {
+            state,
+            members,
+            ready: if state == State::Ready { members } else { 0 },
+            version: status
+                .and_then(|s| filled(s.version.as_ref()))
+                .or_else(|| filled(spec.version.as_ref())),
+            storage: Some(
+                claim
+                    .and_then(|c| c.resources.as_ref())
+                    .and_then(|r| r.requests.as_ref())
+                    .and_then(|r| r.get("storage"))
+                    .map_or_else(|| "10G".to_owned(), |q| q.0.clone()),
+            ),
+            storage_class: claim.and_then(|c| c.storage_class_name.clone()),
+            connection: Connection {
+                host: format!("{service}.{namespace}.svc"),
+                port,
+                database: user.as_ref().and_then(|u| u.database.clone()),
+                username: user.as_ref().map(|u| u.username.clone()),
+                secret_name: user.as_ref().map_or_default(|u| u.secret_name.clone()),
+                username_key: Some("username".to_owned()),
+                password_key: "password".to_owned(),
+                options: Some(options(spec, &name)),
+            },
+            app: user,
+            ..Overview::default()
         },
-        app: user,
-        backups: Backups::default(),
-        backup_abilities: None,
-        shell: None,
-        created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        per_thread_caches: None,
-        object: databases::written(cluster),
-        pods: Vec::new(),
-        restored: None,
-        unmanaged: true,
-        errors: Vec::new(),
-        name,
+        details: Details {
+            phase: phase.and_then(wire_name),
+            message: status.and_then(|s| filled(s.message.as_ref())),
+            resources,
+            ..Details::default()
+        },
+        ..DatabaseRead::default()
     })
 }
 
@@ -248,6 +221,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::databases::Database;
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
@@ -266,7 +240,7 @@ mod tests {
     }
 
     fn database(namespace: &str, cluster: &DynamicObject) -> Database {
-        super::database(namespace, cluster).unwrap()
+        crate::cases::database(&CLUSTERS, namespace, cluster, &[])
     }
 
     #[test]
@@ -292,19 +266,28 @@ mod tests {
                 ),
             ),
         );
-        assert!(db.unmanaged);
-        assert_eq!((db.state, db.members, db.ready), (State::Ready, 3, 3));
-        assert_eq!(db.version.as_deref(), Some("8.0.4"));
+        assert!(db.id.unmanaged);
         assert_eq!(
-            (db.storage.as_deref(), db.storage_class.as_deref()),
+            (db.overview.state, db.overview.members, db.overview.ready),
+            (State::Ready, 3, 3)
+        );
+        assert_eq!(db.overview.version.as_deref(), Some("8.0.4"));
+        assert_eq!(
+            (
+                db.overview.storage.as_deref(),
+                db.overview.storage_class.as_deref()
+            ),
             (Some("5Gi"), Some("local-path"))
         );
-        let c = &db.connection;
+        let c = &db.overview.connection;
         assert_eq!((c.host.as_str(), c.port), ("mongo-svc.shop.svc", 27017));
         assert_eq!(c.secret_name, "mongo-admin-my-user");
         assert_eq!(c.username.as_deref(), Some("my-user"));
         assert_eq!(c.options.as_deref(), Some("replicaSet=mongo"));
-        assert_eq!(db.app.as_ref().unwrap().secret_name, "mongo-admin-my-user");
+        assert_eq!(
+            db.overview.app.as_ref().unwrap().secret_name,
+            "mongo-admin-my-user"
+        );
         assert!(db.backups.store.is_none() && db.backups.runs.is_empty());
         let shell = db.terminal();
         assert_eq!(
@@ -330,9 +313,9 @@ mod tests {
                 Some(json!({"phase": "Pending", "message": "ReplicaSet is not yet ready"})),
             ),
         );
-        assert_eq!(db.state, State::Progressing);
-        assert_eq!(db.storage.as_deref(), Some("10G"));
-        let c = &db.connection;
+        assert_eq!(db.overview.state, State::Progressing);
+        assert_eq!(db.overview.storage.as_deref(), Some("10G"));
+        let c = &db.overview.connection;
         assert_eq!((c.host.as_str(), c.port), ("db.shop.svc", 27018));
         assert_eq!(c.secret_name, "shop-login");
         assert_eq!(c.options.as_deref(), Some("replicaSet=mongo&tls=true"));
@@ -363,16 +346,19 @@ mod tests {
                 Some(json!({"phase": "Failed", "message": "error"})),
             ),
         );
-        assert_eq!((db.state, db.ready), (State::Failed, 0));
-        assert_eq!(db.connection.secret_name, "");
-        assert_eq!(db.app, None);
+        assert_eq!((db.overview.state, db.overview.ready), (State::Failed, 0));
+        assert_eq!(db.overview.connection.secret_name, "");
+        assert_eq!(db.overview.app, None);
     }
 
     #[test]
     fn a_replica_set_without_status_is_progressing_and_a_status_that_does_not_read_is_a_gap() {
         let spec = json!({"members": 1, "users": []});
         let db = database("shop", &cluster(spec.clone(), None));
-        assert_eq!((db.state, db.phase), (State::Progressing, None));
+        assert_eq!(
+            (db.overview.state, db.details.phase),
+            (State::Progressing, None)
+        );
         for status in [
             json!("Running"),
             json!({"phase": 3}),
@@ -401,7 +387,7 @@ mod tests {
     #[test]
     fn a_replica_set_without_members_has_none() {
         let db = database("shop", &cluster(json!({"users": []}), None));
-        assert_eq!(db.members, 0);
+        assert_eq!(db.overview.members, 0);
     }
 
     #[test]
@@ -413,8 +399,8 @@ mod tests {
                 Some(json!({"phase": "Hibernating", "futureStatus": 1})),
             ),
         );
-        assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.phase.as_deref(), Some("Hibernating"));
+        assert_eq!(db.overview.state, State::Unknown);
+        assert_eq!(db.details.phase.as_deref(), Some("Hibernating"));
     }
 
     #[test]
@@ -424,9 +410,15 @@ mod tests {
         ))
         .unwrap();
         let db = database("shop", &cluster);
-        assert_eq!((db.state, db.members), (State::Progressing, 3));
-        assert_eq!(db.version.as_deref(), Some("6.0.5"));
-        assert_eq!(db.connection.secret_name, "example-mongodb-admin-my-user");
+        assert_eq!(
+            (db.overview.state, db.overview.members),
+            (State::Progressing, 3)
+        );
+        assert_eq!(db.overview.version.as_deref(), Some("6.0.5"));
+        assert_eq!(
+            db.overview.connection.secret_name,
+            "example-mongodb-admin-my-user"
+        );
     }
 
     #[test]
@@ -436,7 +428,7 @@ mod tests {
             let spec = json!({"members": 1, "type": "ReplicaSet", "version": "8.0.4",
                 "security": {"authentication": {"modes": ["SCRAM"]}}, "users": []});
             let db = database("shop", &cluster(spec, Some(status)));
-            assert_eq!(db.readiness, None, "{readiness:?}");
+            assert_eq!(db.details.readiness, None, "{readiness:?}");
             assert_eq!(db.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }

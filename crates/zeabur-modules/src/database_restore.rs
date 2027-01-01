@@ -99,11 +99,13 @@ impl Point {
                 }),
             }),
             (None, Some(location)) => Err(NoPoint::Elsewhere(location.clone())),
-            (None, None) if run.location_unknown => Err(if database.engine == Engine::Postgresql {
-                NoPoint::PlaceChanged
-            } else {
-                NoPoint::PlaceUnknown
-            }),
+            (None, None) if run.location_unknown => {
+                Err(if database.id.engine == Engine::Postgresql {
+                    NoPoint::PlaceChanged
+                } else {
+                    NoPoint::PlaceUnknown
+                })
+            }
             _ => Err(missing()),
         }
     }
@@ -131,7 +133,7 @@ impl Point {
         if standing.any_time_from.is_some_and(|from| second < from) || time > to {
             return Err(outside());
         }
-        let start = if database.engine == Engine::Mysql {
+        let start = if database.id.engine == Engine::Mysql {
             // MOCO looks for the backup before the time itself, in one bucket.
             Start::Backup(StoredBackup {
                 from: second.to_string(),
@@ -194,7 +196,7 @@ fn metadata(source: &Database, name: &str, point: &Point) -> Result<ObjectMeta, 
         .into_iter()
         .filter(|(key, _)| key == APP_DATABASE || key == APP_SECRET)
         .collect();
-    annotations.insert(RESTORED_FROM.to_owned(), source.name.clone());
+    annotations.insert(RESTORED_FROM.to_owned(), source.id.name.clone());
     annotations.insert(RESTORED_BACKUP.to_owned(), point.name.clone());
     annotations.extend(
         point
@@ -265,7 +267,7 @@ pub fn copy(
     point: &Point,
 ) -> Result<Copy, serde_json::Error> {
     let metadata = metadata(source, name, point)?;
-    let restore = DatabaseProvider::managed(source.engine).and_then(|p| p.restore);
+    let restore = DatabaseProvider::managed(source.id.engine).and_then(|p| p.restore);
     restore.map_or_else(
         || Ok(Copy::default()),
         |restore| restore(source, namespace, name, metadata, &point.start),
@@ -279,8 +281,8 @@ pub(crate) fn database(
     spec: &impl Serialize,
 ) -> Result<Json, serde_json::Error> {
     serde_json::to_value(New {
-        api_version: &source.api_version,
-        kind: &source.kind,
+        api_version: &source.id.api_version,
+        kind: &source.id.kind,
         metadata,
         spec,
     })

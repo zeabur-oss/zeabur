@@ -331,13 +331,13 @@ async fn workloads_of(
             .clone()
             .filter(|s| !part_of_database(s, &databases))
             .map(|s| s.status.health)
-            .chain(databases.iter().map(|d| d.state.health())),
+            .chain(databases.iter().map(|d| d.overview.state.health())),
     );
     let paused = health.services > 0
         && services.clone().all(at_rest)
         && databases
             .iter()
-            .all(|d| d.state == zeabur_modules::databases::State::Paused);
+            .all(|d| d.overview.state == zeabur_modules::databases::State::Paused);
     Ok(ProjectWorkloads {
         health,
         paused,
@@ -373,7 +373,9 @@ fn part_of_database(
 ) -> bool {
     zeabur_graph::OwnerGraph::workload_controller(&service.workload).is_some_and(|r| {
         databases.iter().any(|d| {
-            d.kind == r.kind && d.name == r.name && d.api_group == api_group(&r.api_version)
+            d.id.kind == r.kind
+                && d.id.name == r.name
+                && d.id.api_group == api_group(&r.api_version)
         })
     })
 }
@@ -712,7 +714,7 @@ impl ProjectWithStores {
         let databases_move = databases
             .items
             .iter()
-            .any(|d| moves(d.status.health, &d.pods));
+            .any(|d| moves(d.overview.state.health(), &d.members.pods));
         let stores_move = stores
             .items
             .iter()

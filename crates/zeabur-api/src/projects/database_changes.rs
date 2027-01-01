@@ -113,9 +113,9 @@ pub(super) async fn find_with_backups(
     let database = found
         .items
         .into_iter()
-        .find(|d| d.name == name)
+        .find(|d| d.id.name == name)
         .ok_or_else(|| missing(project, &format!("database {name}")))?;
-    if database.unmanaged {
+    if database.id.unmanaged {
         return Err(invalid(format!(
             "Zeabur does not manage database {name}; edit its YAML instead."
         )));
@@ -174,8 +174,8 @@ async fn keys_of(
     project: &str,
     database: &Database,
 ) -> Result<KeysSecret, ApiError> {
-    let name = Names::of(&database.name).secret;
-    let region = secret_keys(database.engine).and_then(|k| k.region);
+    let name = Names::of(&database.id.name).secret;
+    let region = secret_keys(database.id.engine).and_then(|k| k.region);
     match cluster.find::<Secret>(Some(project), &name).await {
         Ok(Some(secret)) => Ok(KeysSecret {
             exist: true,
@@ -340,7 +340,7 @@ pub(crate) async fn shape(
         return Err(invalid("A database has at least one member.".to_owned()));
     }
     let storage = form.storage.trim();
-    check_storage(database.storage.as_deref(), storage).map_err(invalid)?;
+    check_storage(database.overview.storage.as_deref(), storage).map_err(invalid)?;
     let resources: Option<Value> = form
         .resources
         .as_ref()
@@ -423,12 +423,12 @@ pub(crate) async fn automatic_updates(
     Json(form): Json<AutomaticUpdatesForm>,
 ) -> Result<Json<Draft>, ApiError> {
     let database = find(cluster.as_ref(), &project, engine, &name).await?;
-    if database.automatic_updates.is_none() {
+    if database.details.automatic_updates.is_none() {
         return Err(invalid(format!(
             "The operator of database {name} has no automatic updates."
         )));
     }
-    let apply = percona_mongodb::writes::updates(form.enabled, database.version.as_deref())
+    let apply = percona_mongodb::writes::updates(form.enabled, database.overview.version.as_deref())
         .ok_or_else(|| {
             invalid(format!(
                 "The version of database {name} is unknown, so its automatic updates cannot be turned on."
@@ -458,7 +458,11 @@ pub(crate) async fn per_thread_caches(
         )));
     }
     let database = find(cluster.as_ref(), &project, engine, &name).await?;
-    let version = database.version.as_deref().or(database.image.as_deref());
+    let version = database
+        .overview
+        .version
+        .as_deref()
+        .or(database.details.image.as_deref());
     let edit = database.edit(|spec| {
         percona_mongodb::writes::per_thread_caches(spec, version);
     })?;

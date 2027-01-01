@@ -18,7 +18,6 @@ use std::collections::BTreeMap;
 
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeSpec, Pod};
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ResourceRef};
 use zeabur_modules::databases::PROVIDERS;
 use zeabur_modules::velero::holds::Holds;
@@ -85,8 +84,7 @@ pub(super) async fn compute(
         .into_iter()
         .filter_map(|p| p.metadata.name)
         .collect();
-    let (backups, project_backup_unknown) =
-        backups(cluster, project, objects.read_at, &mut unreadable).await?;
+    let (backups, project_backup_unknown) = backups(cluster, project, &mut unreadable).await?;
     let deletion = DeletionInput {
         zeabur_namespaces,
         databases,
@@ -285,7 +283,7 @@ fn refuse_unreadable(databases: &[zeabur_modules::databases::Database]) -> Resul
         Kind::Conflict,
         format!(
             "Database {} has an object that does not read as its definition, so Zeabur cannot tell which backups the deletion loses: {reason}",
-            database.name
+            database.id.name
         ),
     )))
 }
@@ -314,7 +312,7 @@ fn database_backups(databases: &[zeabur_modules::databases::Database]) -> Vec<Pr
         }
         out.extend(stores.into_iter().map(|store| ProjectBackup {
             kind: BackupKind::Database,
-            name: database.name.clone(),
+            name: database.id.name.clone(),
             store,
         }));
     }
@@ -332,13 +330,14 @@ fn database_backups(databases: &[zeabur_modules::databases::Database]) -> Vec<Pr
 async fn backups(
     cluster: &dyn Cluster,
     project: &str,
-    now: Timestamp,
     unreadable: &mut Vec<Denied>,
 ) -> Result<(Vec<ProjectBackup>, bool), ApiError> {
     let mut out = Vec::new();
     let mut project_backup_unknown = false;
     if let Some(databases) = allowed(
-        crate::projects::databases::read(cluster, &[], project, now).await,
+        crate::projects::databases::read_found(cluster, &[], project, |_| true)
+            .await
+            .map_err(|e| ApiError::from(e.into_problem(&format!("databases of {project}")))),
         unreadable,
     )? {
         unreadable.extend(
@@ -490,8 +489,7 @@ pub(super) async fn delete_tools_pods(planner: &Planner<'_>, cluster: &dyn Clust
 
 #[cfg(test)]
 mod tests {
-    use zeabur_modules::NotReadable;
-    use zeabur_modules::databases::{Database, PROVIDERS};
+    use zeabur_modules::databases::{Database, Objects, PROVIDERS};
 
     use super::*;
 
@@ -501,13 +499,7 @@ mod tests {
             "metadata": {"name": "db", "namespace": "shop"}
         }))
         .unwrap();
-        let error = NotReadable {
-            api_version: "postgresql.cnpg.io/v1".to_owned(),
-            kind: "Cluster".to_owned(),
-            name: "db".to_owned(),
-            error: "missing field `spec`".to_owned(),
-        };
-        Database::unreadable(&PROVIDERS[0], "shop", &object, &error)
+        PROVIDERS[0].database("shop", &object, &Objects::default())
     }
 
     #[test]
@@ -524,7 +516,7 @@ mod tests {
     #[test]
     fn a_backup_run_that_does_not_read_refuses_the_deletion() {
         let mut database = unreadable_database();
-        database.errors.clear();
+        database.id.errors.clear();
         database.backups.runs.push(zeabur_modules::backups::Run {
             name: "odd".to_owned(),
             provider: "cloudnative-pg".to_owned(),
@@ -553,14 +545,14 @@ mod tests {
     #[test]
     fn a_backup_field_that_does_not_read_leaves_the_backups_unknown_and_does_not_refuse() {
         let mut database = unreadable_database();
-        database.errors.clear();
+        database.id.errors.clear();
         database
             .backups
             .errors
             .push(zeabur_model::Status::invalid_field(
                 "postgresql.cnpg.io/v1",
                 "Cluster",
-                &database.name,
+                &database.id.name,
                 "spec.plugins",
                 &"invalid type",
             ));
@@ -573,7 +565,7 @@ mod tests {
     #[test]
     fn readable_databases_do_not_refuse() {
         let mut database = unreadable_database();
-        database.errors.clear();
+        database.id.errors.clear();
         assert!(refuse_unreadable(&[database]).is_ok());
     }
 }

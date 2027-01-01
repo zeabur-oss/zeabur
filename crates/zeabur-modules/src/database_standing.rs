@@ -295,7 +295,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
     let recovery_window = backups.recovery_window.as_ref().filter(|_| stored);
     let window = recovery_window.and_then(|w| any_time(w, now));
     let finished = read().find(|r| r.outcome != Outcome::Running);
-    let stalled = stalled(database.engine, &backups.runs, now);
+    let stalled = stalled(database.id.engine, &backups.runs, now);
     let active: Vec<_> = backups
         .schedules
         .iter()
@@ -360,7 +360,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
 mod tests {
     use super::*;
     use crate::backups::Coverage;
-    use crate::databases::{ArchiveFailure, Backups, DatabaseProvider, Store};
+    use crate::databases::{ArchiveFailure, Backups, DatabaseProvider, Objects, Store};
 
     fn at(time: &str) -> Timestamp {
         time.parse().unwrap()
@@ -393,18 +393,8 @@ mod tests {
             "apiVersion": kind.0, "kind": kind.1, "metadata": {"name": "db"}
         }))
         .unwrap();
-        let mut database = Database::unreadable(
-            provider,
-            "shop",
-            &object,
-            &crate::NotReadable {
-                api_version: kind.0.to_owned(),
-                kind: kind.1.to_owned(),
-                name: "db".to_owned(),
-                error: String::new(),
-            },
-        );
-        database.errors.clear();
+        let mut database = provider.database("shop", &object, &Objects::default());
+        database.id.errors.clear();
         database.backups = Backups {
             store: Some(Store {
                 name: "db-backups".to_owned(),
@@ -602,9 +592,9 @@ mod tests {
             )
         });
         let mut db = database(MYSQL, failed.collect());
-        let row = |mut db: Database| {
-            db.backups.standing = of(&db);
-            Coverage::from(db)
+        let row = |db: Database| {
+            let standing = of(&db);
+            Coverage::of_database(db, standing)
         };
         assert!(!row(db.clone()).backed_up);
         db.backups

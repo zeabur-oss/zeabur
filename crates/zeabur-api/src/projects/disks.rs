@@ -239,13 +239,13 @@ impl DatabaseDisk {
         Self {
             key,
             used_by: DiskUse::Database {
-                name: database.name,
-                engine: database.engine,
-                provider: database.provider,
-                unmanaged: database.unmanaged,
+                name: database.id.name,
+                engine: database.id.engine,
+                provider: database.id.provider,
+                unmanaged: database.id.unmanaged,
             },
-            size: database.storage,
-            storage_class: database.storage_class,
+            size: database.overview.storage,
+            storage_class: database.overview.storage_class,
         }
     }
 }

@@ -26,7 +26,9 @@ pub mod writes;
 use zeabur_kube::DynamicObject;
 
 use self::crd::{Dragonfly, Phase};
-use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State};
+use crate::databases::{
+    self, AppUser, Connection, Database, DatabaseRead, Details, Overview, State,
+};
 use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
@@ -73,7 +75,7 @@ const fn state(phase: Option<&Phase>, members: i64) -> State {
     clippy::disallowed_types,
     reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
 )]
-pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotReadable> {
+pub fn database(namespace: &str, store: &DynamicObject) -> Result<DatabaseRead, NotReadable> {
     let name = store.metadata.name.clone().unwrap_or_default();
     let parsed = try_parsed::<Dragonfly>(store)?;
     let spec = &parsed.spec;
@@ -100,66 +102,40 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         .and_then(|r| r.get("storage"))
         .and_then(databases::quantity);
     let storage_class = claim.and_then(|c| filled(c.storage_class_name.as_ref()));
-    Ok(Database {
-        display_name: databases::display_name(&store.metadata),
-        provenance: zeabur_graph::provenance(&store.metadata),
-        group: None,
-        origin: zeabur_model::ObjectReference::complete(
-            "dragonflydb.io/v1alpha1",
-            "Dragonfly",
-            Some(namespace),
-            &name,
-        ),
-        engine: Engine::Dragonfly,
-        provider: MODULE.id.to_owned(),
-        api_version: format!("{}/{}", STORES.group, STORES.version),
-        api_group: STORES.group.to_owned(),
-        api_group_version: STORES.version.to_owned(),
-        kind: STORES.kind.to_owned(),
-        resource: STORES.resource.to_owned(),
-        state,
-        readiness: None,
-        conditions: crate::conditions(store)?,
-        phase: phase.and_then(wire_name),
-        message: None,
-        members,
-        ready: if state == State::Ready { members } else { 0 },
-        primary: None,
-        version: image.as_deref().and_then(version),
-        patch_version: None,
-        automatic_updates: None,
-        image,
-        storage,
-        storage_class,
-        claims: Vec::new(),
-        resources: spec.resources.clone(),
-        connection: Connection {
-            host: format!("{name}.{namespace}.svc"),
-            port: 6379,
-            database: None,
-            username: None,
-            secret_name: password.0.clone().unwrap_or_default(),
-            username_key: None,
-            password_key: password.1.clone(),
-            options: None,
+    Ok(DatabaseRead {
+        overview: Overview {
+            state,
+            members,
+            ready: if state == State::Ready { members } else { 0 },
+            version: image.as_deref().and_then(version),
+            storage,
+            storage_class,
+            connection: Connection {
+                host: format!("{name}.{namespace}.svc"),
+                port: 6379,
+                database: None,
+                username: None,
+                secret_name: password.0.clone().unwrap_or_default(),
+                username_key: None,
+                password_key: password.1.clone(),
+                options: None,
+            },
+            app: password.0.map(|secret| AppUser {
+                username: "default".to_owned(),
+                database: None,
+                secret_name: secret,
+                password_key: password.1,
+            }),
+            ..Overview::default()
         },
-        app: password.0.map(|secret| AppUser {
-            username: "default".to_owned(),
-            database: None,
-            secret_name: secret,
-            password_key: password.1,
-        }),
-        backups: Backups::default(),
-        backup_abilities: None,
-        shell: None,
-        created_at: store.metadata.creation_timestamp.as_ref().map(|t| t.0),
-        per_thread_caches: None,
-        object: databases::written(store),
-        pods: Vec::new(),
-        restored: databases::restored(&store.metadata, state, crate::backups::Outcome::Unknown),
-        unmanaged: false,
-        errors: Vec::new(),
-        name,
+        details: Details {
+            phase: phase.and_then(wire_name),
+            image,
+            resources: spec.resources.clone(),
+            restored: databases::restored(&store.metadata, state, crate::backups::Outcome::Unknown),
+            ..Details::default()
+        },
+        ..DatabaseRead::default()
     })
 }
 
@@ -169,9 +145,9 @@ fn version(image: &str) -> Option<String> {
 
 /// Show the running image for a store that follows the operator's default.
 pub fn running_image(database: &mut Database, image: &str) {
-    if database.image.is_none() {
-        database.version = version(image);
-        database.image = Some(image.to_owned());
+    if database.details.image.is_none() {
+        database.overview.version = version(image);
+        database.details.image = Some(image.to_owned());
     }
 }
 
@@ -198,12 +174,12 @@ mod tests {
     }
 
     fn database(namespace: &str, store: &DynamicObject) -> Database {
-        super::database(namespace, store).unwrap()
+        crate::cases::database(&STORES, namespace, store, &[])
     }
 
     #[test]
     fn snapshots_in_a_bucket_are_not_backups() {
-        let db = database(
+        let mut db = database(
             "shop",
             &store(
                 json!({
@@ -218,15 +194,12 @@ mod tests {
                 Some(json!({"phase": "Ready"})),
             ),
         );
-        assert_eq!((db.state, db.ready), (State::Ready, 2));
-        assert_eq!(db.version.as_deref(), Some("1.34.1"));
-        assert_eq!(db.connection.secret_name, "cache-auth");
+        assert_eq!((db.overview.state, db.overview.ready), (State::Ready, 2));
+        assert_eq!(db.overview.version.as_deref(), Some("1.34.1"));
+        assert_eq!(db.overview.connection.secret_name, "cache-auth");
         assert!(db.backups.store.is_none());
-        let shell = Database {
-            primary: Some("cache-1".to_owned()),
-            ..db
-        }
-        .terminal();
+        db.overview.primary = Some("cache-1".to_owned());
+        let shell = db.terminal();
         assert_eq!(shell.pod, "cache-1");
         assert_eq!(
             shell.command,
@@ -249,17 +222,20 @@ mod tests {
                 Some(json!({"phase": "Configuring"})),
             ),
         );
-        assert_eq!(db.state, State::Progressing);
-        assert_eq!(db.storage.as_deref(), Some("2Gi"));
+        assert_eq!(db.overview.state, State::Progressing);
+        assert_eq!(db.overview.storage.as_deref(), Some("2Gi"));
         assert!(db.backups.store.is_none());
-        assert_eq!(db.app, None);
+        assert_eq!(db.overview.app, None);
     }
 
     #[test]
     fn a_store_without_status_is_progressing_and_a_status_that_does_not_read_is_a_gap() {
         let spec = json!({"replicas": 1});
         let db = database("shop", &store(spec.clone(), None));
-        assert_eq!((db.state, db.phase), (State::Progressing, None));
+        assert_eq!(
+            (db.overview.state, db.details.phase),
+            (State::Progressing, None)
+        );
         for status in [json!("Ready"), json!({"phase": 3})] {
             let error = super::database("shop", &store(spec.clone(), Some(status))).unwrap_err();
             assert_eq!(error.name, "cache");
@@ -289,7 +265,7 @@ mod tests {
     #[test]
     fn a_store_without_replicas_has_none() {
         let db = database("shop", &store(json!({}), None));
-        assert_eq!(db.members, 0);
+        assert_eq!(db.overview.members, 0);
     }
 
     #[test]
@@ -301,8 +277,8 @@ mod tests {
                 Some(json!({"phase": "Hibernating", "futureStatus": 1})),
             ),
         );
-        assert_eq!(db.state, State::Unknown);
-        assert_eq!(db.phase.as_deref(), Some("Hibernating"));
+        assert_eq!(db.overview.state, State::Unknown);
+        assert_eq!(db.details.phase.as_deref(), Some("Hibernating"));
     }
 
     #[test]
@@ -312,8 +288,11 @@ mod tests {
         ))
         .unwrap();
         let db = database("shop", &store);
-        assert_eq!((db.state, db.members), (State::Progressing, 2));
-        assert!(db.resources.is_some());
+        assert_eq!(
+            (db.overview.state, db.overview.members),
+            (State::Progressing, 2)
+        );
+        assert!(db.details.resources.is_some());
     }
 
     #[test]
@@ -321,7 +300,7 @@ mod tests {
         for (conditions, readiness) in crate::cases::conditions() {
             let status = crate::cases::with(json!({"phase": "Ready"}), conditions.as_ref());
             let db = database("shop", &store(json!({"replicas": 1}), Some(status)));
-            assert_eq!(db.readiness, None, "{readiness:?}");
+            assert_eq!(db.details.readiness, None, "{readiness:?}");
             assert_eq!(db.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }
