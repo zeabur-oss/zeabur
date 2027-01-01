@@ -13,7 +13,7 @@ pub(crate) mod tests {
     use zeabur_telemetry::Feature;
 
     use crate::common::{app, send};
-    use crate::support::{TestApi, recorder, taken};
+    use crate::support::{TestApi, apply_setting, recorder, taken};
 
     fn node(name: &str) -> Node {
         serde_json::from_value(json!({
@@ -96,8 +96,10 @@ pub(crate) mod tests {
     }
 
     /// The apply body of `planned`.
-    fn applied(planned: &Value) -> Value {
-        json!({"request": {"action": planned["action"]}, "writes": planned["writes"]})
+    async fn apply(app: &axum::Router, planned: &Value) -> (StatusCode, Value) {
+        let setting =
+            json!({"type": "nodeMaintenance", "node": "vps-3", "action": planned["action"]});
+        apply_setting(app, setting, planned).await
     }
 
     #[tokio::test]
@@ -126,13 +128,7 @@ pub(crate) mod tests {
                 .find(|n| n.metadata.name.as_deref() == Some("vps-3"));
             node.unwrap().metadata.uid = Some("uid-new".to_owned());
         });
-        let (status, body) = send(
-            &app,
-            "POST",
-            "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&applied(&planned)),
-        )
-        .await;
+        let (status, body) = apply(&app, &planned).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(cluster.inspect(|s| s.nodes.len()), Some(2));
     }
@@ -143,13 +139,7 @@ pub(crate) mod tests {
         let app = app(&cluster);
         let mut planned = plan(&app, "remove").await;
         planned["action"] = json!("cordon");
-        let (status, body) = send(
-            &app,
-            "POST",
-            "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&applied(&planned)),
-        )
-        .await;
+        let (status, body) = apply(&app, &planned).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert_eq!(cluster.inspect(|s| s.nodes.len()), Some(2));
     }
@@ -161,24 +151,12 @@ pub(crate) mod tests {
         let planned = plan(&app, "cordon").await;
         assert_eq!(planned["cordoned"], false);
         assert!(!unschedulable(&cluster), "a plan writes nothing");
-        let (status, body) = send(
-            &app,
-            "POST",
-            "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&applied(&planned)),
-        )
-        .await;
+        let (status, body) = apply(&app, &planned).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(unschedulable(&cluster));
 
         let planned = plan(&app, "uncordon").await;
-        let (status, _) = send(
-            &app,
-            "POST",
-            "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&applied(&planned)),
-        )
-        .await;
+        let (status, _) = apply(&app, &planned).await;
         assert_eq!(status, StatusCode::OK);
         assert!(!unschedulable(&cluster));
     }
@@ -192,15 +170,8 @@ pub(crate) mod tests {
             planned["warnings"],
             json!([{"type": "podsLeft", "pods": 2}])
         );
-        let (status, body) = send(
-            &app,
-            "POST",
-            "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&applied(&planned)),
-        )
-        .await;
+        let (status, body) = apply(&app, &planned).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["removed"], true);
         let names = cluster.inspect(|s| {
             s.nodes
                 .iter()
@@ -431,8 +402,7 @@ pub(crate) mod tests {
 
         let app = app(&cluster);
         let planned = plan(&app, "cordon").await;
-        let path = "/api/v1/cluster/nodes/vps-3/maintenance/apply";
-        send(&app, "POST", path, Some(&applied(&planned))).await;
+        apply(&app, &planned).await;
         let body = drain(&cluster).await;
         assert_eq!(body["waiting"][0]["pod"], "web-2", "{body}");
         assert_eq!(body["waiting"][0]["message"], message);
@@ -773,22 +743,15 @@ pub(crate) mod tests {
         let cluster = cluster();
         let (used, seen) = recorder();
         let app = TestApi::new(&cluster).with_used(used).router();
-        let apply = |planned: Value| {
-            let app = app.clone();
-            async move {
-                send(
-                    &app,
-                    "POST",
-                    "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-                    Some(&applied(&planned)),
-                )
-                .await
-                .0
-            }
-        };
-        assert_eq!(apply(plan(&app, "cordon").await).await, StatusCode::OK);
+        assert_eq!(
+            apply(&app, &plan(&app, "cordon").await).await.0,
+            StatusCode::OK
+        );
         assert_eq!(taken(&seen), [Feature::NodeMaintenance]);
-        assert_eq!(apply(plan(&app, "uncordon").await).await, StatusCode::OK);
+        assert_eq!(
+            apply(&app, &plan(&app, "uncordon").await).await.0,
+            StatusCode::OK
+        );
         assert_eq!(taken(&seen), [Feature::NodeMaintenance]);
 
         let refused = self::cluster();
@@ -798,13 +761,7 @@ pub(crate) mod tests {
         refused.update(|s| {
             s.forbidden_writes.insert("Node/vps-3".to_owned());
         });
-        let (status, _) = send(
-            &app,
-            "POST",
-            "/api/v1/cluster/nodes/vps-3/maintenance/apply",
-            Some(&applied(&planned)),
-        )
-        .await;
+        let (status, _) = apply(&app, &planned).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(taken(&seen), Vec::<Feature>::new());
     }

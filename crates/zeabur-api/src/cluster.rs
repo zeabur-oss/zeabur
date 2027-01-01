@@ -84,6 +84,7 @@ pub mod restore_copy;
 pub mod s3;
 pub mod s3_destinations;
 pub(crate) mod server_terminal;
+pub mod setting_writes;
 mod store_disks;
 pub mod store_fences;
 pub mod templates;

@@ -4,7 +4,7 @@
 //! read `builder-system` is told which read was refused.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,14 +30,14 @@ mod tests {
     use zeabur_telemetry::Feature;
 
     use crate::common::send;
-    use crate::support::{TestApi, recorder, taken};
+    use crate::support::{TestApi, apply_setting, recorder, taken};
 
     const BASE: &str = "/api/v1/cluster/github-app";
     const CLIENT_ID: &str = "Iv23liexample";
     const WEBHOOK_SECRET: &str = "very-secret-webhook-secret";
-    const INSTALLATION: i64 = 4242;
+    pub(crate) const INSTALLATION: i64 = 4242;
 
-    struct Fake {
+    pub(crate) struct Fake {
         pem: String,
         public: Vec<u8>,
         incomplete: AtomicBool,
@@ -265,7 +265,7 @@ mod tests {
         })
     }
 
-    async fn setup() -> (MemoryCluster, Router, Arc<Fake>) {
+    pub(crate) async fn setup() -> (MemoryCluster, Router, Arc<Fake>) {
         setup_with(None).await
     }
 
@@ -301,18 +301,13 @@ mod tests {
     }
 
     async fn apply(app: &Router, planned: &Value) -> Value {
-        let (status, done) = send(
-            app,
-            "POST",
-            &format!("{BASE}/apply"),
-            Some(&json!({"writes": planned["writes"]})),
-        )
-        .await;
+        let (status, done) = apply_setting(app, json!({"type": "githubApp"}), planned).await;
         assert_eq!(status, StatusCode::OK, "{done}");
         done
     }
 
-    async fn made(app: &Router, fake: &Fake) {
+    /// The plan that stores a new App.
+    pub(crate) async fn converted(app: &Router, fake: &Fake) -> Value {
         let state = start(app).await;
         let state = form_urlencoded::parse(format!("s={state}").as_bytes())
             .next()
@@ -326,7 +321,11 @@ mod tests {
         assert!(!planned.to_string().contains(key_line), "{planned}");
         assert!(!planned.to_string().contains(WEBHOOK_SECRET), "{planned}");
         assert!(planned["expiresAt"].is_string(), "{planned}");
-        apply(app, &planned).await;
+        planned
+    }
+
+    async fn made(app: &Router, fake: &Fake) {
+        apply(app, &converted(app, fake).await).await;
     }
 
     #[tokio::test]
@@ -348,11 +347,10 @@ mod tests {
         writes[0]["target"]["kind"] = json!("Secret");
         writes[0]["target"]["plural"] = json!("secrets");
         let before = cluster.inspect(|s| s.writes.len());
-        let (status, refused) = send(
+        let (status, refused) = apply_setting(
             &app,
-            "POST",
-            &format!("{BASE}/apply"),
-            Some(&json!({"writes": writes})),
+            json!({"type": "githubApp"}),
+            &json!({"writes": writes}),
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
@@ -773,13 +771,7 @@ mod tests {
         cluster.update(|s| {
             s.forbidden_namespaces.insert("builder-system".to_owned());
         });
-        let (status, _) = send(
-            &app,
-            "POST",
-            &format!("{BASE}/apply"),
-            Some(&json!({"writes": planned["writes"]})),
-        )
-        .await;
+        let (status, _) = apply_setting(&app, json!({"type": "githubApp"}), &planned).await;
         assert_ne!(status, StatusCode::OK);
         assert_eq!(taken(&seen), [Feature::GithubAppConnected]);
     }

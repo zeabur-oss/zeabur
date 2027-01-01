@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
 import { refreshAiBuilder, type AiPlan, type AiRequest } from "@/api/ai-builder"
+import { applySetting } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { ProjectsField } from "@/components/ai-builder/projects-field"
 import { PlanLines } from "@/components/ai-builder/review"
@@ -58,7 +59,7 @@ function useAiChange(onClose: () => void) {
     gcTime: 0,
   })
   const apply = useMutation({
-    mutationFn: async ({ plan: { writes } }: Reviewed) => await zeabur.applyAiBuilder({ writes }),
+    mutationFn: (reviewed: Reviewed) => applySetting({ type: "aiBuilder" }, reviewed.plan),
     onSuccess: onClose,
     onError: () => setReview(undefined),
     onSettled: refreshAiBuilder,

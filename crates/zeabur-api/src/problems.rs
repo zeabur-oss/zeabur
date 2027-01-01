@@ -1,4 +1,5 @@
-//! What is wrong ([`zeabur_gaps::problems`]) in one project or in the whole cluster.
+//! What is wrong ([`zeabur_gaps::Causes`], [`zeabur_gaps::service_problems`]) in one project or in
+//! the whole cluster.
 //!
 //! Each cause is told once, ranked, with the services, nodes and domains it reaches. Every page
 //! that lists problems shows one of these two answers, so they agree on what is wrong and how bad
@@ -22,14 +23,16 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Denied, Kind, Status, StatusDetails};
-use zeabur_gaps::{Component, Reach, Resolved};
+use zeabur_gaps::{
+    Causes, Component, Explained, IngressClassFact, NodeState, Resolved, Unresolved,
+};
 use zeabur_kube::k8s_openapi::Metadata;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_model::{
-    AffectedNode, Diagnosis, DiagnosisKind, DiagnosisSeverity, DnsRecord, ListedProblem, Service,
+    AffectedNode, DiagnosisKind, DiagnosisSeverity, DnsRecord, ListedProblem, Service,
 };
 
 use crate::cluster::node_health::{NodeIssueGroup, NodeIssueKind, percent};
@@ -105,138 +108,119 @@ pub(crate) async fn components(
     Ok((found.flatten().collect(), !refused))
 }
 
-/// What keeps the addresses of one project's services from working.
-#[derive(Default)]
-struct Addresses {
-    /// By the service's id.
-    found: BTreeMap<String, Vec<Diagnosis>>,
-    /// The certificates that could not be read.
-    errors: Vec<Status>,
-    /// The lookup of a domain did not answer.
-    unanswered: bool,
+/// The cluster around the projects, as far as the person may list it.
+struct Surroundings {
+    components: Vec<Component>,
+    nodes: Vec<NodeState>,
+    classes: Vec<IngressClassFact>,
+    entrances: Entrances,
 }
 
-/// Checks the addresses of every service in `projects` the way its own page does. The domains of
-/// all of them are looked up together.
-async fn addresses(
-    state: &AppState,
-    cluster: &dyn Cluster,
-    projects: &[Arc<ProjectRead>],
-    entrances: &Entrances,
-) -> Vec<Addresses> {
-    let issued: Vec<(Issued, Vec<Status>)> = futures_util::stream::iter(projects.iter().cloned())
-        .map(|read| async move {
-            // Only an Ingress asks for a certificate.
-            if read.snapshot.ingresses.is_empty() {
-                return (Issued::NotInstalled, Vec::new());
-            }
-            let mut errors = Vec::new();
-            let project = &read.document.project.namespace;
-            let issued = Issued::read(cluster, project, &mut errors).await;
-            let issued = issued.unwrap_or_else(|error| {
-                errors.push(error.0.to_status());
-                Issued::Refused
-            });
-            (issued, errors)
+impl Surroundings {
+    async fn read(
+        state: &AppState,
+        cluster: &dyn Cluster,
+        unreadable: &mut Vec<Status>,
+    ) -> Result<Self, ApiError> {
+        let mut unlisted = Vec::new();
+        let (components, nodes) =
+            futures_util::join!(components(cluster, unreadable), cluster.list::<Node>(None));
+        let nodes = allowed(nodes, list_of::<Node>(None), &mut unlisted)?;
+        let refused = unlisted.len();
+        let classes = crate::gaps::ingress_class_facts(cluster, &mut unlisted).await?;
+        let all_classes = unlisted.len() == refused;
+        let (components, all_components) = components?;
+        let (public, unread) =
+            crate::settings::public_addresses::read(cluster, &state.settings).await;
+        unlisted.extend(unread);
+        unreadable.extend(unlisted);
+        Ok(Self {
+            entrances: Entrances {
+                classes: all_classes.then(|| classes.clone()),
+                components: all_components.then(|| components.clone()),
+                records: public.records,
+            },
+            nodes: zeabur_gaps::node_states(&nodes),
+            components,
+            classes,
         })
-        .buffered(CONCURRENCY)
-        .collect()
-        .await;
-    let none = BTreeMap::new();
-    let names: Vec<BTreeSet<String>> = projects
-        .iter()
-        .zip(&issued)
-        .map(|(read, (issued, _))| {
-            let input = trace::input(read, entrances, issued, &none);
-            listed(read)
-                .flat_map(|service| zeabur_gaps::names_to_resolve(&input, service))
-                .collect()
-        })
-        .collect();
-    let every: BTreeSet<String> = names.iter().flatten().cloned().collect();
-    let records: Vec<DnsRecord> = projects
-        .iter()
-        .flat_map(|read| zeabur_gaps::ingress_records(&read.snapshot, &entrances.records))
-        .collect();
-    let resolved = crate::resolve::all(
-        state.resolver.as_ref(),
-        every.into_iter().collect(),
-        &records,
-    )
-    .await;
-    projects
-        .iter()
-        .zip(issued)
-        .zip(names)
-        .map(|((read, (issued, errors)), names)| {
-            let input = trace::input(read, entrances, &issued, &resolved);
-            let found = listed(read)
-                .map(|service| {
-                    let traces = zeabur_gaps::trace(&input, service);
-                    let found = zeabur_gaps::trace_diagnoses(&traces, service);
-                    (service.id.clone(), found)
-                })
-                .filter(|(_, found)| !found.is_empty())
-                .collect();
-            Addresses {
-                found,
-                errors,
-                unanswered: names
-                    .iter()
-                    .any(|name| matches!(resolved.get(name), Some(Resolved::Unknown))),
-            }
-        })
-        .collect()
+    }
+
+    fn causes(&self) -> Causes<'_> {
+        Causes::new(&self.components, &self.nodes, &self.classes)
+    }
 }
 
-/// The services of `read` whose problems are listed.
-fn listed(read: &ProjectRead) -> impl Iterator<Item = &Service> {
-    let services = read.document.project.services.iter();
-    services.filter(|service| zeabur_gaps::has_problems(service))
+/// What cert-manager says of the certificates of `read`, and what of it could not be read.
+async fn issued(cluster: &dyn Cluster, read: &ProjectRead) -> (Issued, Vec<Status>) {
+    // Only an Ingress asks for a certificate.
+    if read.snapshot.ingresses.is_empty() {
+        return (Issued::NotInstalled, Vec::new());
+    }
+    let mut errors = Vec::new();
+    let project = &read.document.project.namespace;
+    let issued = Issued::read(cluster, project, &mut errors).await;
+    let issued = issued.unwrap_or_else(|error| {
+        errors.push(error.0.to_status());
+        Issued::Refused
+    });
+    (issued, errors)
 }
 
-/// What is wrong with the services of `projects` and their addresses, and with the components and
-/// nodes under them, as far as the person may list those. The second answer says for each project
-/// what of its addresses was not checked.
-async fn of_projects(
-    state: &AppState,
-    cluster: &dyn Cluster,
-    projects: &[Arc<ProjectRead>],
-    unreadable: &mut Vec<Status>,
-) -> Result<(Vec<ListedProblem>, Vec<Addresses>), ApiError> {
-    let mut unlisted = Vec::new();
-    let (components, nodes) =
-        futures_util::join!(components(cluster, unreadable), cluster.list::<Node>(None));
-    let nodes = allowed(nodes, list_of::<Node>(None), &mut unlisted)?;
-    let refused = unlisted.len();
-    let classes = crate::gaps::ingress_class_facts(cluster, &mut unlisted).await?;
-    let all_classes = unlisted.len() == refused;
-    let (components, all_components) = components?;
-    let (public, unread) = crate::settings::public_addresses::read(cluster, &state.settings).await;
-    unlisted.extend(unread);
-    unreadable.extend(unlisted);
-    let entrances = Entrances {
-        classes: all_classes.then(|| classes.clone()),
-        components: all_components.then(|| components.clone()),
-        records: public.records,
-    };
-    let addresses = addresses(state, cluster, projects, &entrances).await;
-    let reach: Vec<Reach<'_>> = projects
-        .iter()
-        .zip(&addresses)
-        .map(|(read, addresses)| Reach {
-            project: &read.document.project,
-            snapshot: &read.snapshot,
-            addresses: &addresses.found,
-        })
-        .collect();
-    let found = zeabur_gaps::problems(
-        &components,
-        &zeabur_gaps::node_states(&nodes),
-        &classes,
-        &reach,
-    );
-    Ok((found, addresses))
+/// A project that is checked but for its domains, which are still to be looked up. A lookup can
+/// take seconds, so it keeps nothing of the project's objects.
+struct Checked {
+    project: String,
+    /// The services whose problems are listed.
+    services: Vec<(Service, Unresolved)>,
+    explained: Explained,
+}
+
+impl Checked {
+    fn of(
+        read: &ProjectRead,
+        issued: &Issued,
+        entrances: &Entrances,
+        causes: &mut Causes<'_>,
+    ) -> Self {
+        let input = trace::input(read, entrances, issued);
+        let project = &read.document.project;
+        let services = project.services.iter();
+        let services: Vec<_> = services
+            .filter(|service| zeabur_gaps::has_problems(service))
+            .map(|service| (service.clone(), zeabur_gaps::trace(&input, service)))
+            .collect();
+        Self {
+            project: project.namespace.clone(),
+            explained: causes.add(project, &read.snapshot),
+            services,
+        }
+    }
+
+    fn ways(&self) -> impl Iterator<Item = &Unresolved> {
+        self.services.iter().map(|(_, ways)| ways)
+    }
+
+    /// What is wrong with its services and their addresses, checked the way the service's own page
+    /// does, and whether every lookup answered.
+    fn conclude(self, resolved: &BTreeMap<String, Resolved>) -> (Vec<ListedProblem>, bool) {
+        let answered = self.ways().all(|ways| {
+            let targets = ways.records().filter_map(DnsRecord::host);
+            let mut names = ways.domains().map(str::to_owned).chain(targets);
+            names.all(|name| !matches!(resolved.get(&name), Some(Resolved::Unknown)))
+        });
+        let services: Vec<_> = self
+            .services
+            .into_iter()
+            .map(|(service, ways)| {
+                let ways = ways.conclude(&service, resolved);
+                let addresses = zeabur_gaps::trace_diagnoses(&ways, &service);
+                (service, addresses)
+            })
+            .collect();
+        let found = zeabur_gaps::service_problems(&self.project, &services, &self.explained);
+        (found, answered)
+    }
 }
 
 /// The refusals of `read` that may hide a problem.
@@ -264,16 +248,22 @@ pub(crate) async fn project(
         .get(&cluster, &project, state.clock)
         .await?;
     let mut errors: Vec<Status> = hiding(&read).cloned().collect();
-    let (mut items, addresses) =
-        of_projects(&state, cluster.as_ref(), &[read], &mut errors).await?;
+    let around = Surroundings::read(&state, cluster.as_ref(), &mut errors).await?;
+    let (issued, unread) = issued(cluster.as_ref(), &read).await;
+    let mut causes = around.causes();
+    let checked = Checked::of(&read, &issued, &around.entrances, &mut causes);
+    drop(read);
+    let resolved = crate::resolve::ways(state.resolver.as_ref(), checked.ways()).await;
+    let (own, answered) = checked.conclude(&resolved);
+    let mut items = causes.finish();
     items.retain(|p| !p.services.is_empty());
+    items.extend(own);
     zeabur_gaps::rank(&mut items);
-    let unanswered = addresses.iter().any(|a| a.unanswered);
-    errors.extend(addresses.into_iter().flat_map(|a| a.errors));
+    errors.extend(unread);
     Ok(Json(ProblemList {
         items,
         errors,
-        unchecked: unanswered.then_some(project).into_iter().collect(),
+        unchecked: (!answered).then_some(project).into_iter().collect(),
     }))
 }
 
@@ -292,22 +282,11 @@ pub(crate) async fn cluster(
         list_read("", "namespaces", None),
         &mut errors,
     )?;
-    let (reads, nodes) = futures_util::join!(
-        read_projects(&state, &cluster, namespaces),
+    let (found, nodes) = futures_util::join!(
+        of_everything(&state, &cluster, namespaces, &mut errors),
         crate::cluster::node_list(&state, cluster.as_ref()),
     );
-    let Reads {
-        read,
-        mut unchecked,
-        ..
-    } = reads;
-    let (mut items, addresses) = of_projects(&state, cluster.as_ref(), &read, &mut errors).await?;
-    for (read, addresses) in read.iter().zip(addresses) {
-        let name = &read.document.project.namespace;
-        if (addresses.unanswered || !addresses.errors.is_empty()) && !unchecked.contains(name) {
-            unchecked.push(name.clone());
-        }
-    }
+    let (mut items, unchecked) = found?;
     match nodes {
         Ok(nodes) => {
             items.extend(nodes.attention.iter().filter_map(on_nodes));
@@ -320,7 +299,7 @@ pub(crate) async fn cluster(
                     .filter(|error| !error.is_not_found()),
             );
         }
-        // `of_projects` already named the refusal to list nodes.
+        // `Surroundings` already named the refusal to list nodes.
         Err(error) if error.0.kind == Kind::Forbidden => {}
         Err(error) => errors.push(error.0.to_status()),
     }
@@ -332,10 +311,68 @@ pub(crate) async fn cluster(
     }))
 }
 
+/// What is wrong with the components, the nodes and the services of every project among
+/// `namespaces`, and the projects that were not checked in full. The objects of a project are
+/// dropped as soon as they are checked. The domains of all projects are looked up together, so a
+/// name that they share takes the time of one lookup.
+async fn of_everything(
+    state: &AppState,
+    cluster: &Arc<dyn Cluster>,
+    namespaces: Vec<Namespace>,
+    unreadable: &mut Vec<Status>,
+) -> Result<(Vec<ListedProblem>, Vec<String>), ApiError> {
+    let around = Surroundings::read(state, cluster.as_ref(), unreadable).await?;
+    let mut causes = around.causes();
+    let names: Vec<String> = project_names(namespaces).collect();
+    let (mut unread, mut partly) = (BTreeSet::new(), BTreeSet::new());
+    let mut checked = Vec::new();
+    let mut reads = futures_util::stream::iter(names.clone())
+        .map(|name| async move {
+            let read = state.project_reads.get(cluster, &name, state.clock).await;
+            let read = match read.map(reduced) {
+                Ok(read) => {
+                    let issued = issued(cluster.as_ref(), &read).await;
+                    Ok((read, issued))
+                }
+                Err(error) => Err(error),
+            };
+            (name, read)
+        })
+        .buffer_unordered(CONCURRENCY);
+    while let Some((name, read)) = reads.next().await {
+        match read {
+            Ok((read, (issued, errors))) => {
+                checked.push(Checked::of(&read, &issued, &around.entrances, &mut causes));
+                if hiding(&read).next().is_some() {
+                    unread.insert(name);
+                } else if !errors.is_empty() {
+                    partly.insert(name);
+                }
+            }
+            Err(error) if error.0.kind == Kind::Forbidden => {}
+            Err(_) => {
+                unread.insert(name);
+            }
+        }
+    }
+    drop(reads);
+    let mut found = causes.finish();
+    let ways = checked.iter().flat_map(Checked::ways);
+    let resolved = crate::resolve::ways(state.resolver.as_ref(), ways).await;
+    for project in checked {
+        let name = project.project.clone();
+        let (problems, answered) = project.conclude(&resolved);
+        found.extend(problems);
+        if !answered && !unread.contains(&name) {
+            partly.insert(name);
+        }
+    }
+    let of = |set: BTreeSet<String>| names.iter().filter(move |n| set.contains(*n)).cloned();
+    Ok((found, of(unread).chain(of(partly)).collect()))
+}
+
 pub(crate) struct Reads {
     pub(crate) read: Vec<Arc<ProjectRead>>,
-    /// The projects not read, or not all of them.
-    unchecked: Vec<String>,
     /// Why the projects that are not in `read` were not read.
     pub(crate) errors: Vec<Status>,
 }
@@ -373,13 +410,8 @@ fn reduced(read: Arc<ProjectRead>) -> Arc<ProjectRead> {
     Arc::new(read)
 }
 
-/// Reads every project among `namespaces`. One the person has no right to is left out.
-pub(crate) async fn read_projects(
-    state: &AppState,
-    cluster: &Arc<dyn Cluster>,
-    namespaces: Vec<Namespace>,
-) -> Reads {
-    let names = namespaces
+fn project_names(namespaces: Vec<Namespace>) -> impl Iterator<Item = String> {
+    namespaces
         .into_iter()
         .filter(|n| {
             n.metadata
@@ -387,9 +419,17 @@ pub(crate) async fn read_projects(
                 .as_ref()
                 .is_some_and(|labels| labels.contains_key(LABEL_PROJECT))
         })
-        .filter_map(|n| n.metadata.name);
+        .filter_map(|n| n.metadata.name)
+}
+
+/// Reads every project among `namespaces`. One the person has no right to is left out.
+pub(crate) async fn read_projects(
+    state: &AppState,
+    cluster: &Arc<dyn Cluster>,
+    namespaces: Vec<Namespace>,
+) -> Reads {
     let answers: Vec<(String, Result<Arc<ProjectRead>, ApiError>)> =
-        futures_util::stream::iter(names)
+        futures_util::stream::iter(project_names(namespaces))
             .map(|name| async move {
                 let read = state.project_reads.get(cluster, &name, state.clock).await;
                 (name, read.map(reduced))
@@ -399,26 +439,19 @@ pub(crate) async fn read_projects(
             .await;
     let mut out = Reads {
         read: Vec::new(),
-        unchecked: Vec::new(),
         errors: Vec::new(),
     };
     for (name, answer) in answers {
         match answer {
-            Ok(read) => {
-                if hiding(&read).next().is_some() {
-                    out.unchecked.push(name);
-                }
-                out.read.push(read);
-            }
+            Ok(read) => out.read.push(read),
             Err(error) if error.0.kind == Kind::Forbidden => {}
             Err(error) => {
                 out.errors
                     .push(error.0.to_status().with_details(StatusDetails {
                         kind: "namespaces".to_owned(),
-                        name: name.clone(),
+                        name,
                         ..StatusDetails::default()
                     }));
-                out.unchecked.push(name);
             }
         }
     }
@@ -427,7 +460,7 @@ pub(crate) async fn read_projects(
 
 /// The problem `group` is, when it takes services down or is about to: the worst thing wrong with
 /// its nodes, and in `also` what else is, so one server is one problem. A node that is not ready is
-/// told with the services on it, by [`zeabur_gaps::problems`].
+/// told with the services on it, by [`zeabur_gaps::Causes`].
 fn on_nodes(group: &NodeIssueGroup) -> Option<ListedProblem> {
     let (kind, name) = match group.kind {
         NodeIssueKind::MemoryPressure => (DiagnosisKind::NodeMemoryPressure, "nodeMemoryPressure"),
