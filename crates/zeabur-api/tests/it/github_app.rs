@@ -565,54 +565,6 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn an_older_builder_is_updated_before_a_grant_is_saved() {
-        let (cluster, app, fake) = setup().await;
-        made(&app, &fake).await;
-        granted(&cluster, "shop");
-        let install = |labels: Value| {
-            let deployment = json!({"metadata": {"name": "zeabur-builder",
-                "namespace": "builder-system", "labels": labels}});
-            cluster.update(|s| {
-                s.objects
-                    .entry("builder-system".to_owned())
-                    .or_default()
-                    .deployments = vec![serde_json::from_value(deployment).unwrap()];
-            });
-        };
-        // A chart before 0.4.0 sets no version.
-        install(json!({"app.kubernetes.io/name": "zeabur-builder"}));
-        let (_, found) = send(&app, "GET", BASE, None).await;
-        assert_eq!(
-            found["builderUpdate"],
-            json!({"needed": "0.4.0"}),
-            "{found}"
-        );
-        assert_eq!(grants(&found), json!({"shop": "granted"}));
-        let (status, refused) = plan(&app, json!(["shop"])).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
-        assert_eq!(
-            plan(&app, json!([])).await.0,
-            StatusCode::OK,
-            "taking it from every project works with any version"
-        );
-
-        install(json!({"app.kubernetes.io/version": "0.4.0"}));
-        let (_, found) = send(&app, "GET", BASE, None).await;
-        assert_eq!(found["builderUpdate"], Value::Null, "{found}");
-        assert_eq!(grants(&found), json!({"shop": "unsaved"}));
-        assert_eq!(plan(&app, json!(["shop"])).await.0, StatusCode::OK);
-
-        cluster.update(|s| {
-            s.forbidden_in_namespaces
-                .insert("deployments.apps".to_owned());
-        });
-        let (status, refused) = plan(&app, json!(["shop"])).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
-        assert_eq!(refused["denied"]["resource"], "deployments", "{refused}");
-        assert_eq!(plan(&app, json!([])).await.0, StatusCode::OK);
-    }
-
-    #[tokio::test]
     async fn an_uninstalled_app_can_lose_projects_but_cannot_gain_them() {
         let (_, app, fake) = setup().await;
         made(&app, &fake).await;

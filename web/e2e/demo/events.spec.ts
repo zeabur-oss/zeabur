@@ -16,8 +16,8 @@ test("a service's events are on Logs, a row for each cause", async ({ page }) =>
   await expect(events).toContainText("about one hour")
 })
 
-test("the old address of a replica's events still opens them", async ({ page }) => {
-  await page.goto(`${web}?tab=deployments&mode=events&pod=web-7c9d8-abcde`)
+test("a replica's events open from their address", async ({ page }) => {
+  await page.goto(`${web}?tab=logs&source=events&pod=web-7c9d8-abcde`)
   const events = page.getByRole("region", { name: "Events" })
   await expect(events).toContainText("No events for this replica in the last hour")
   await events.getByRole("button", { name: "Show all replicas" }).click()

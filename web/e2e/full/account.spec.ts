@@ -53,8 +53,7 @@ test("a member renames, adds and removes passkeys, and cannot remove the last on
       await signInAtZeaburIdentity(page, identity)
       await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible()
 
-      // The old address of the account page opens the settings page.
-      await page.goto("/account")
+      await page.goto("/settings")
       await expect(page).toHaveURL(/\/settings$/)
       await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible()
       const manage = page.getByRole("link", { name: /^Manage sign-in methods/ })

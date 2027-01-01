@@ -34,7 +34,7 @@ const reads: { page: string; path: string; kept: string; none?: RegExp }[] = [
   { page: "/cluster/disks", path: "cluster/disks", kept: "old-uploads", none: /no disks/i },
   { page: "/members", path: "members", kept: "Alice Wang", none: /no one can sign in/i },
   { page: "/members/tokens", path: "members", kept: "grafana", none: /no API tokens/i },
-  { page: "/account", path: "account", kept: "MacBook Pro" },
+  { page: "/settings", path: "account", kept: "MacBook Pro" },
   { page: "/projects/shop", path: "projects/shop", kept: "nightly-report" },
   {
     page: "/projects/shop/data",

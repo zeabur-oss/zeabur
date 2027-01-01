@@ -5731,11 +5731,6 @@ export const en = {
   "clusterSettings.github.recreated":
     "Deleted and created again. Check it to let it use the account",
   "clusterSettings.github.gone": "Deleted. It leaves the list when you save",
-  "clusterSettings.github.updateBuilder": "Update Zeabur Builder first",
-  "clusterSettings.github.updateBuilderHint": (needed: string) =>
-    `Choosing projects needs version ${needed} or later`,
-  "clusterSettings.github.updateFirst": "Update Zeabur Builder first",
-  "clusterSettings.github.components": "Open Components",
   "clusterSettings.github.who": (account: string) => `Who can use ${account}`,
   "clusterSettings.github.grantHint":
     "Members of the projects you check can deploy the repositories the App can read on this account.",
@@ -6331,10 +6326,6 @@ export const en = {
   "sentence.problem.summary.githubApiUrl": () => "The GitHub App's api-url must be an https URL.",
   "sentence.problem.githubApiUrl.fix": () =>
     "Set api-url in the github-app Secret to the https address of GitHub's API.",
-  "sentence.problem.summary.githubGrantBuilder": (p: P) =>
-    `Choosing projects needs Zeabur Builder ${p.needed ?? ""} or later.`,
-  "sentence.problem.githubGrantBuilder.fix": (p: P) =>
-    `Update Zeabur Builder to ${p.needed ?? ""} or later in Cluster → Components, then save again.`,
   "sentence.problem.summary.githubGrantGone": (p: P) =>
     `${p.project ?? ""} doesn't exist or is being deleted.`,
   "sentence.problem.githubGrantGone.fix": () =>

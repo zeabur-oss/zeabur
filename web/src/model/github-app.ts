@@ -82,9 +82,7 @@ export function connectStep(
     (i) => !i.missing && !i.everyNamespace && !projectsIn(i, "granted").includes(project),
   )
   // Adding a project saves the whole list, so a list to check is saved where it can be seen.
-  const ready = data.builderUpdate
-    ? []
-    : grantable.filter((i) => projectsIn(i, "unsaved").length === 0)
+  const ready = grantable.filter((i) => projectsIn(i, "unsaved").length === 0)
   if (ready.length > 0) return { step: "grant", installations: ready }
   if (grantable.length > 0) return { step: "settings" }
   return { step: "install", installUrl: data.app.installUrl }
