@@ -192,7 +192,7 @@ utoipa = { version = "=6.0.0", default-features = false, features = ["macros", "
 utoipa-axum = "=0.3.0"
 # Names the struct `#[utoipa::path]` generates for a handler (zeabur-api `described!`); already in
 # the tree through utoipa-axum.
-pastey = "=0.2.3"
+pastey = "=0.2.4"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 
 [workspace.lints.rust]
