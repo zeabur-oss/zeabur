@@ -95,6 +95,25 @@ describe("componentsBehind", () => {
     expect(componentsBehind({ items: [{ installations: [] }] }, t)).toBeUndefined()
     expect(componentsBehind(undefined, t)).toBeUndefined()
   })
+
+  test("an old Zeabur Builder is not said to still run", () => {
+    const old = (component: string): Schemas.Installation => ({
+      component,
+      displayName: component,
+      source: "zeabur",
+      running: true,
+      version: "0.3.9",
+      tested: "0.5.0",
+      upgrade: "behind-minor",
+    })
+    const detail = (...names: string[]) =>
+      componentsBehind({ items: [{ installations: names.map(old) }] }, t)?.detail
+    expect(detail("zeabur-builder")).toBe(
+      '"Build again" and folder uploads may not work until you update Zeabur Builder. Upgrade it under Components.',
+    )
+    expect(detail("velero", "zeabur-builder")).toBe(detail("zeabur-builder"))
+    expect(detail("velero")).toContain("It still runs")
+  })
 })
 
 const date = (d: string) => d

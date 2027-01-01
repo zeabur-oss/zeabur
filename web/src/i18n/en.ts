@@ -324,6 +324,8 @@ export const en = {
   "cluster.attSkew.fix": "Use a kubelet of the same minor version as the control plane.",
   "cluster.attComponents": (n: number) => `${n} components are older than the tested versions`,
   "cluster.attComponent.why": "It still runs, but Zeabur OSS was tested with a newer version.",
+  "cluster.attBuilder.why":
+    '"Build again" and folder uploads may not work until you update Zeabur Builder.',
   "cluster.attComponent.fix": "Upgrade it under Components.",
   "cluster.versionOf": (version: string, tested: string) => `${version}, tested ${tested}`,
   "cluster.showMembers": (n: number) => `Show all ${n}`,
@@ -6151,6 +6153,8 @@ export const en = {
     `Ask a cluster administrator for ${p.rule}, for example with a ClusterRole granting it and a ClusterRoleBinding to you.`,
   "sentence.problem.forbidden.fix.sendGrant": () =>
     "Send this to an admin. It grants only that permission, and only in this project.",
+  "sentence.problem.invalid.fix.olderBuilder": () =>
+    "Update it under Cluster → Components, or ask an administrator to. Then try again.",
   "sentence.problem.conflict.fix.olderCrd": () =>
     "Upgrade the CRD where it was installed, then review the changes again.",
   "sentence.problem.conflict.fix.storedVersionDropped": () =>
@@ -6280,6 +6284,7 @@ export const en = {
     "Velero's storage location still uses the old settings, and this update would stop your backups. Follow the steps to move it, then update.",
   "sentence.problem.summary.builderAgent": () =>
     "From this version on, you manage the AI builder yourself, so this update would delete it or fail. Follow the steps to keep it, then update.",
+  "sentence.problem.summary.olderBuilder": () => "Zeabur Builder is too old to start this build.",
   "sentence.problem.summary.backupKey": () => "This backup was made with another backup key",
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,

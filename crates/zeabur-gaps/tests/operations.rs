@@ -95,6 +95,16 @@ mod tests {
         external["spec"]["selector"] = Value::Null;
         assert_eq!(check("service-selector", vec![external], false), []);
     }
+    /// `CloudNativePG` keeps `db-ro` for replicas that a database with one instance does not have.
+    #[test]
+    fn a_service_of_an_operator_can_match_nothing() {
+        let mut read_only = svc();
+        read_only["metadata"]["name"] = json!("db-ro");
+        let by_hand = read_only.clone();
+        read_only["metadata"]["ownerReferences"] = json!([{"apiVersion":"postgresql.cnpg.io/v1",
+            "kind":"Cluster","name":"db","uid":"1","controller":true}]);
+        pair("service-selector", vec![by_hand], vec![read_only]);
+    }
     /// The diagnosis of the workload tells about its Service, and about the one its replicas use.
     #[test]
     fn a_service_of_a_workload_is_left_to_its_diagnosis() {

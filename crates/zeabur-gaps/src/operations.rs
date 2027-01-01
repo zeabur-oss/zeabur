@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use zeabur_graph::workloads;
+use zeabur_graph::{controller_of, workloads};
 use zeabur_model::{Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, WorkloadKind};
 
 use crate::diagnose::traffic::{governing, matches, selector_of, written};
@@ -121,7 +121,8 @@ fn metric(check: &Check, input: &Input<'_>) -> Vec<Gap> {
 
 /// A Service whose selector matches nothing. One with the name of a workload, or that gives a
 /// workload's replicas their names, is in the diagnosis of that service; no other tells whose it
-/// is.
+/// is. A controller writes the selector of a Service it owns, and can mean it to match nothing yet,
+/// as `CloudNativePG` does for the read-only Service of a database with one instance.
 fn unmatched(check: &Check, input: &Input<'_>) -> Vec<Gap> {
     if !input.services_readable || input.cluster.workloads_incomplete {
         return vec![];
@@ -142,6 +143,7 @@ fn unmatched(check: &Check, input: &Input<'_>) -> Vec<Gap> {
     snap.services
         .iter()
         .filter(|service| !told.contains(name(&service.metadata)))
+        .filter(|service| controller_of(&service.metadata).is_none())
         .filter_map(|service| Some((service, selector_of(service)?)))
         .filter(|(_, selector)| !labels.iter().any(|l| matches(selector, l)))
         .map(|(service, selector)| {

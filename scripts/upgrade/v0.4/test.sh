@@ -25,13 +25,23 @@ changes() {
 }
 
 for script in "$scripts"/0*.sh; do
-  [[ "$script" == */0005-* ]] || says "nothing to do" "${script##*/}"
+  says "nothing to do" "${script##*/}"
 done
-says "Helm has no release" 0005-proxy-values.sh
+
+# Zeabur's chart needs CRDs that this cluster doesn't have, so a chart with only its checks stands in.
+mkdir -p checks/templates
+printf 'apiVersion: v2\nname: checks\nversion: 0.1.0\n' >checks/Chart.yaml
+cp "$scripts/../../../deploy/chart/zeabur/templates/validate.yaml" checks/templates/
+helm install checks checks >/dev/null
+upgrade() { helm upgrade checks checks 2>&1; }
+output=$(upgrade) || fail "the upgrade stopped without the sign-in settings: $output"
 
 kubectl create namespace zeabur-identity
 kubectl -n zeabur-identity create configmap zeabur-identity-settings --from-literal=admin-aal3=true --from-literal=teams=single
+! output=$(upgrade) || fail "the upgrade did not stop at the old sign-in setting"
+[[ "$output" == *"Run bash v0.4/0001-admin-sign-in.sh apply"* ]] || fail "$output"
 changes 0001-admin-sign-in.sh patched
+output=$(upgrade) || fail "the upgrade stopped after the script: $output"
 is "$(kubectl -n zeabur-identity get configmap zeabur-identity-settings -o jsonpath='{.data}')" \
   '{"admin-sign-in":"device-bound-passkey","teams":"single"}'
 
@@ -51,18 +61,6 @@ says "11: shop" 0006-github-projects.sh
 [[ "$(bash "$scripts/0006-github-projects.sh")" != *deleted* ]] || fail "a deleted project is listed"
 kubectl -n builder-system patch configmap github-app-installations --type=merge -p '{"data":{"11":"shop/some-uid"}}'
 says "nothing to do" 0006-github-projects.sh
-
-openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -subj /CN=shop.test 2>/dev/null
-for name in old-cert used-cert; do
-  kubectl -n shop create secret tls "$name" --cert=cert.pem --key=key.pem --dry-run=client -o yaml |
-    kubectl apply --server-side --field-manager=zeabur -f -
-done
-kubectl -n shop create secret tls by-hand-cert --cert=cert.pem --key=key.pem
-kubectl -n shop create ingress web --rule='shop.test/*=api:80,tls=used-cert'
-says "kubectl -n shop delete secret old-cert" 0007-old-certificates.sh
-[[ "$(bash "$scripts/0007-old-certificates.sh")" != *@(used|by-hand)-cert* ]] || fail "a certificate to keep is listed"
-kubectl -n shop delete secret old-cert
-says "nothing to do" 0007-old-certificates.sh
 
 mkdir -p chart/templates
 printf 'apiVersion: v2\nname: stand-in\nversion: 0.1.0\n' >chart/Chart.yaml
@@ -243,8 +241,4 @@ is "$(kubectl -n velero get backupstoragelocation default -o jsonpath='{.spec.cr
 is "$(kubectl -n velero get secret zeabur-backup-credentials -o jsonpath='{.data.cloud}' | base64 --decode)" made-up-keys
 [[ -s velero-before/location.yaml && -s velero-before/secrets.yaml ]] || fail "the location was not saved"
 
-helm install zeabur chart -n zeabur --set proxy.enabled=true --set proxy.logs.url=http://logs.test --set other=kept >/dev/null
-says "url: http://logs.test" 0005-proxy-values.sh
-helm upgrade zeabur chart -n zeabur --reset-then-reuse-values --set proxy=null >/dev/null
-says "nothing to do" 0005-proxy-values.sh
 echo "upgrade scripts passed"

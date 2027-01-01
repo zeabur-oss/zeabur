@@ -9,19 +9,36 @@ description: 每一版不相容的變更，以及升級前要先做的事。一�
 
 ## v0.3 → v0.4.0
 
-升級前，請把其他啟動設定沒列出的私有主機和連接埠加到 [`allowedPrivateHosts`](../install/existing-cluster.mdx#允許面板連線到私有主機) 或 `ZEABUR_ALLOWED_PRIVATE_HOSTS`。請特別看 Velero 下載網址的 S3 端點、映像檔倉庫和它的登入與下載主機、GitHub App 機密變數裡的 API 位址，以及目錄裡的下載網址。少了這些項目，面板就讀不到對應的內容。Velero 仍能建立備份。`builds.registry`、指標和日誌服務、目錄和 GitHub API 的啟動設定不用再填一次。
+有些叢集要先做[升級之前](#升級之前)的調整，接著分三步升級：
 
-Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。[為 v0.4.0 調整元件和自己架設的 Catalog](catalog-v4.mdx) 說明怎麼檢查你的叢集需不需要手動調整，以及什麼時候做。
+1. 用 Helm 升級 Zeabur 開源版，也可以[用 Argo CD 或 Flux](steps.mdx#用-argo-cd-升級)：
+
+   ```sh
+   helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+     --version 0.4.0 \
+     --namespace zeabur --reset-then-reuse-values
+   kubectl -n zeabur rollout status deployment/zeabur
+   ```
+
+2. 用一個指令[執行升級腳本](#執行升級腳本)。
+3. 到**叢集** → **元件**更新 [Zeabur Builder](#更新-zeabur-builder) 和 [Velero](catalog-v4.mdx#velero)。
+
+如果叢集沒有裝 Zeabur Builder 和 Velero，部署範本時沒有開啟過**儲存部署紀錄**，也沒有在 v0.3.14 之前開放過連接埠，只要做第一步。
+
+### 升級之前
+
+| 你的叢集 | 要做什麼 |
+| --- | --- |
+| 管理員登入設為**只能使用安全金鑰** | 這項設定改成新名稱之前，Helm 會停止升級。[下載腳本](#執行升級腳本)後，執行 `bash v0.4/0001-admin-sign-in.sh apply`，再重新執行升級。Argo CD 不會做這項檢查，請在同步之前先執行腳本 |
+| 面板會連到啟動設定沒列出的私有主機，例如映像檔倉庫或存放備份的 S3 | 把主機和連接埠加到 [`allowedPrivateHosts`](../install/existing-cluster.mdx#允許面板連線到私有主機) 或 `ZEABUR_ALLOWED_PRIVATE_HOSTS` |
+| Helm values 裡有 `proxy.*` | 在升級指令加上 `--set proxy=null`。如果 `proxy.logs.url` 指向自己的 VictoriaLogs，請改用 `logsStore.service`，格式為 `namespace/name:port` |
+| 使用自己架設的 Zeabur Catalog | [放上新的檔案，並在升級指令更改網址](catalog-v4.mdx#自己架設的-catalog) |
+| 最後一次在**元件**更改 Velero 時，還是 v0.3.5 或更早的版本 | 先把 Zeabur 開源版升級到 v0.3.15，再到**叢集** → **元件**更新一次 Velero |
+| 還需要範本某個舊版的設定 | 用 v0.3 回復 |
 
 ### 執行升級腳本
 
-有八支小腳本會找出 v0.3 留在叢集裡、需要調整的東西。你需要 `bash`、`kubectl`、`helm`、`jq` 和叢集管理員的權限。升級之前，先下載並全部執行一次。沒有加上 `apply` 時，腳本不會更改任何東西，只會告訴你需不需要處理：
-
-```sh
-curl -fsSL https://github.com/zeabur-oss/zeabur/archive/refs/tags/v0.4.0.tar.gz |
-  tar -xz --strip-components=3 zeabur-0.4.0/scripts/upgrade/v0.4
-for script in v0.4/0*.sh; do bash "$script"; done
-```
+腳本需要 `bash`、`kubectl`、`helm`、`jq` 和叢集管理員的權限。
 
 如果伺服器是用 [Zeatend](../install/one-command.mdx) 設定的，請先切換到 root。K3s：
 
@@ -37,18 +54,29 @@ sudo -i
 export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/bin"
 ```
 
-腳本說有東西要改時，加上 `apply` 再執行一次，例如 `bash v0.4/0001-admin-sign-in.sh apply`。更改之前，腳本會先問你。每支腳本都可以單獨執行，也可以重複執行；中途停下來的話，再執行一次就會接著做。
+下載腳本：
 
-| 腳本 | 做什麼 | 什麼時候執行 |
-| --- | --- | --- |
-| `0001-admin-sign-in.sh` | 保留管理員的**只能使用安全金鑰**，這項設定換了名稱 | 升級之前 |
-| `0002-old-public-ports.sh` | 讓 v0.3.14 之前開放的連接埠重新出現**關閉**按鈕 | 隨時 |
-| `0003-velero-location.sh` | 把 [Velero 的存放位置](catalog-v4.mdx#velero)移出設定 | 升級 Zeabur 開源版之後、更新 Velero 之前 |
-| `0004-ai-builder.sh` | [保留 AI 建置器](catalog-v4.mdx#保留-ai-建置器) | 更新 Zeabur Builder 之前 |
-| `0005-proxy-values.sh` | 列出 Helm values 裡的 `proxy.*`，請把它們移除。如果 `proxy.logs.url` 指向自己的 VictoriaLogs，請改用 `logsStore.service`，格式為 `namespace/name:port` | 和升級一起做 |
-| `0006-github-projects.sh` | 列出哪些 GitHub 帳號的[專案清單要再儲存一次](#每個-github-帳號的專案清單都要儲存一次) | 升級之後 |
-| `0007-old-certificates.sh` | 列出已經沒有網域使用的自備憑證 Secret，並附上刪除指令 | 隨時 |
-| `0008-template-edits.sh` | [保留部署範本時改過的 YAML](#範本的部署紀錄) | 升級 Zeabur 開源版之後、更新範本之前 |
+```sh
+curl -fsSL https://github.com/zeabur-oss/zeabur/archive/refs/tags/v0.4.0.tar.gz |
+  tar -xz --strip-components=3 zeabur-0.4.0/scripts/upgrade/v0.4
+```
+
+升級 Zeabur 開源版之後、更新元件之前，執行全部腳本：
+
+```sh
+for script in v0.4/0*.sh; do bash "$script" apply; done
+```
+
+每支腳本都會先問過你再更改，不需要處理時會印出 `nothing to do`。如果有腳本停下來，照訊息改好，再執行一次同樣的指令。想先看會改什麼，拿掉 `apply` 就好。
+
+| 腳本 | 做什麼 |
+| --- | --- |
+| `0001-admin-sign-in.sh` | 把管理員的登入設定改成新名稱，執行時機見[升級之前](#升級之前) |
+| `0002-old-public-ports.sh` | 讓 v0.3.14 之前開放的連接埠重新出現**關閉**按鈕 |
+| `0003-velero-location.sh` | 把 [Velero 的存放位置](catalog-v4.mdx#velero)移出設定 |
+| `0004-ai-builder.sh` | 更新 Zeabur Builder 時[保留 AI 建置器](catalog-v4.mdx#保留-ai-建置器) |
+| `0006-github-projects.sh` | 列出哪些 GitHub 帳號的[專案清單要再儲存一次](#每個-github-帳號的專案清單都要儲存一次) |
+| `0008-template-edits.sh` | [保留部署範本時改過的 YAML](#範本的部署紀錄) |
 
 ### 其他變更
 
@@ -62,7 +90,7 @@ export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/
 
 範本不再儲存部署紀錄，所以**儲存部署紀錄**開關和回復舊版設定的功能都移除了。部署範本時改過的 YAML，現在和部署後才改的一樣：更新時會保留你的值，並在旁邊列出範本的值。
 
-升級 Zeabur 開源版之後，請執行 `bash v0.4/0008-template-edits.sh apply`。它會保留用 v0.3 部署時改過的內容，再刪掉舊的部署紀錄。執行之前，有部署紀錄的範本無法更新，畫面會請你執行這支腳本。如果還需要某個舊版的設定，請在升級前先用 v0.3 回復。
+`0008-template-edits.sh` 會保留用 v0.3 部署時改過的內容，再刪掉舊的部署紀錄。[執行升級腳本](#執行升級腳本)之前，有部署紀錄的範本無法更新，畫面會請你執行這支腳本。
 
 ### 還原 v0.3 的備份
 
@@ -83,7 +111,7 @@ export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH="$PATH:/var/lib/rancher/rke2/
 
 2. 如果在 `extraArgs` 設定過 `--buildkitd-pending-grace`，把它移除，否則 Zeabur Builder 會無法啟動。
 3. 等所有建置結束。更新途中還在進行的建置，完成後不會有映像檔，要重新建置一次。
-4. 升級 Zeabur 開源版，再更新 Zeabur Builder。如果是 Zeabur 開源版裝的，到**叢集** → **元件**更新；如果是 Helm、Flux 或 Argo CD 裝的，用對應的工具更新。
+4. 更新 Zeabur Builder。如果是 Zeabur 開源版裝的，到**叢集** → **元件**更新；如果是 Helm、Flux 或 Argo CD 裝的，用對應的工具更新。
 
 腳本如果用 `builder.zeabur.com/rebuild` annotation 重新建置，或讀取 Build 的 `status.latestImage`，就需要修改，請看[用 kubectl 做同樣的事](../deploy/git.mdx#用-kubectl-做同樣的事)。[Zeabur Builder 的變更紀錄](https://github.com/zeabur-oss/builder/blob/main/CHANGELOG.md)列出所有改名的欄位。
 

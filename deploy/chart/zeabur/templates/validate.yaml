@@ -1,3 +1,10 @@
 {{- if .Values.proxy }}
 {{- fail "Zeabur Proxy is no longer part of this chart. Add --set proxy=null to the upgrade command. If you set proxy.logs.url, set logsStore.service instead." }}
 {{- end }}
+{{- if .Release.IsUpgrade }}
+{{- /* `lookup` finds nothing under `helm template` or Argo CD, so the upgrade notes name the script too. */}}
+{{- $signIn := (lookup "v1" "ConfigMap" "zeabur-identity" "zeabur-identity-settings").data | default dict }}
+{{- if and (eq (get $signIn "admin-aal3") "true") (not (get $signIn "admin-sign-in")) }}
+{{- fail "The sign-in setting for administrators still has its old name. Run bash v0.4/0001-admin-sign-in.sh apply, then upgrade again. The upgrade notes show how to get the script: https://oss.zeabur.com/docs/zeabur/upgrade/notes#run-the-upgrade-scripts" }}
+{{- end }}
+{{- end }}

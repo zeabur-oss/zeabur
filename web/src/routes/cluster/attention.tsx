@@ -66,6 +66,7 @@ export function componentsBehind(
     (i) => i.upgrade === "behind-major" || i.upgrade === "behind-minor",
   )
   if (behind.length === 0) return undefined
+  const builder = behind.some((i) => i.component === "zeabur-builder")
   return {
     key: "components-behind",
     health: "warn",
@@ -78,7 +79,10 @@ export function componentsBehind(
             behind[0]?.tested ?? "",
           )
         : t("cluster.attComponents", behind.length),
-    detail: t("common.sentences", [t("cluster.attComponent.why"), t("cluster.attComponent.fix")]),
+    detail: t("common.sentences", [
+      t(builder ? "cluster.attBuilder.why" : "cluster.attComponent.why"),
+      t("cluster.attComponent.fix"),
+    ]),
     members:
       behind.length > 1
         ? behind.map((i) => ({

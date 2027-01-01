@@ -13,9 +13,11 @@ use serde_json::Value;
 use zeabur_apply::redact::SecretValues;
 use zeabur_apply::refusals::{already_exist, refused, refused_field};
 use zeabur_apply::{effect, waits};
+use zeabur_core::message::Message;
 use zeabur_core::problem::{FailedWrite, Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, ClusterError, ServedResource, WriteRequest};
 use zeabur_model::Gap;
+use zeabur_modules::zeabur_builder::BUILD_RUNS;
 use zeabur_plan::{Change, Plan, PlanRequest, PlannedObject, RouteKind, ServedKind, Write};
 
 use super::shown;
@@ -183,18 +185,40 @@ pub(super) async fn dry_run(
                         object: effect(&write, None),
                     });
                 }
+                // Set for an object that a person wrote, whose mistakes are their own.
                 if let Some(change) = object.change {
                     problem.at = Some(ProblemAt {
                         change,
                         line: None,
                         field: refused_field(&problem),
                     });
+                } else {
+                    older_builder(&mut problem, &write);
                 }
                 return Err(ApiError::from(problem));
             }
         }
     }
     Ok(())
+}
+
+/// Names the cause when the cluster refuses the fields of a `BuildRun` that Zeabur made. Zeabur
+/// writes them from the types of the Zeabur Builder it was made for, so the one installed is
+/// another.
+fn older_builder(problem: &mut Problem, write: &WriteRequest) {
+    let resource = &write.target.resource;
+    if problem.kind != Kind::Invalid
+        || problem.fields.is_empty()
+        || (resource.group.as_str(), resource.resource.as_str())
+            != (BUILD_RUNS.group, BUILD_RUNS.resource)
+    {
+        return;
+    }
+    problem.summary = Message::new("problem.summary.olderBuilder");
+    problem.fix_for_occasion(
+        "Update Zeabur Builder under Cluster > Components, or ask an administrator to. Then try again.",
+        Message::new("problem.invalid.fix.olderBuilder"),
+    );
 }
 
 /// `problem`, the `409` to the create at `first`, naming every later create of `plan` whose name
