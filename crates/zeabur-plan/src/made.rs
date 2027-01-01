@@ -7,10 +7,10 @@
 //!   garbage collector, and the deletion lists it already.
 //! - **Used by nothing else.** A Secret that another database or object store, or what Zeabur made
 //!   for one, names stays, with the reason.
-//! - **Two of one name.** Operators of two engines can each have a database `pg`, and the label
+//! - **Several of one name.** The operator of each engine can have a database `pg`, and the label
 //!   does not say which one an object is for. Then an object goes only when its operator's kind or
-//!   a reference from this root leads to it; one that the other database names, or that nothing
-//!   leads to, stays.
+//!   a reference from this root leads to it; one that another of these databases leads to, or that
+//!   nothing leads to, stays.
 //! - **Not listed.** The resources that could not be listed are named in a warning, with the label
 //!   that finds what they hold.
 
@@ -111,9 +111,11 @@ fn used_by(object: &Fetched, database: &str) -> Warning {
     }
 }
 
-/// An object of [`MadeReads::objects`], by its plural and name.
-fn key(object: &Fetched) -> (&str, &str) {
-    (&object.resource.resource, &object.name)
+/// An object of [`MadeReads::objects`], by its group, plural and name: two operators have
+/// `backups`.
+fn key(object: &Fetched) -> [&str; 3] {
+    let resource = &object.resource;
+    [&resource.group, &resource.resource, &object.name]
 }
 
 /// The API group of the databases whose operator reads the kinds of `group`: the backup plugin of
@@ -126,14 +128,14 @@ fn operator(group: &str) -> &str {
 }
 
 /// The objects of `reads` that the operator of root `name`, a `resource`, has a kind for, and
-/// those that the root or one of these names. An object of a kind of `other`, the operator of the
-/// other root of this name, is not among them: it can have the name of one that this root names.
+/// those that the root or one of these names. An object of a kind of another of `operators`, those
+/// of the roots of this name, is not among them: it can have the name of one that this root names.
 fn reached<'a>(
     reads: &'a MadeReads,
     resource: &ResourceRef,
     name: &str,
-    other: &str,
-) -> BTreeSet<(&'a str, &'a str)> {
+    operators: &BTreeSet<&str>,
+) -> BTreeSet<[&'a str; 3]> {
     let root = reads
         .roots
         .iter()
@@ -146,7 +148,8 @@ fn reached<'a>(
     let mut sources: Vec<&Fetched> = root.chain(own).collect();
     while let Some(source) = sources.pop() {
         for object in &reads.objects {
-            if operator(&object.resource.group) != other
+            let group = operator(&object.resource.group);
+            if (group == resource.group || !operators.contains(group))
                 && mentions(&source.object, &object.name)
                 && out.insert(key(object))
             {
@@ -191,13 +194,21 @@ pub(crate) fn made(
             })
         })
     };
-    let twin = reads.roots.iter().find(|d| {
-        d.name == name && d.resource.group != resource.group && label_of(&d.resource) == label
-    });
-    let split = twin.map(|twin| {
-        let ours = reached(reads, resource, name, &twin.resource.group);
-        let theirs = reached(reads, &twin.resource, name, &resource.group);
-        (ours, theirs)
+    let others: Vec<&ResourceRef> = reads
+        .roots
+        .iter()
+        .filter(|d| d.name == name && label_of(&d.resource) == label)
+        .map(|d| &d.resource)
+        .filter(|other| other.group != resource.group)
+        .collect();
+    let split = (!others.is_empty()).then(|| {
+        let operators = others.iter().chain([&resource]).map(|r| r.group.as_str());
+        let operators = operators.collect();
+        let theirs: BTreeSet<_> = others
+            .iter()
+            .flat_map(|other| reached(reads, other, name, &operators))
+            .collect();
+        (reached(reads, resource, name, &operators), theirs)
     });
     for (object, meta) in &objects {
         if !made_for(meta, None, Some((label, name))) || owned(meta) || object.resource == *resource

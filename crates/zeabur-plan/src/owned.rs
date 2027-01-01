@@ -21,15 +21,16 @@
 //! - **The person chooses.** An offered object Zeabur made is chosen by default: one labelled
 //!   `zeabur.com/service: <service>`, which "Deploy an image", "Deploy from Git", "Add domain" and
 //!   Zeabur's other writes for a service put on what they create, or one a template's install
-//!   labelled `templates.zeabur.com/template`, and the `<route>-tls` certificate Secret of such a
-//!   route. The label is in the object, so YAML exported from Zeabur and applied again with
-//!   `kubectl` or a GitOps tool keeps it. `app.kubernetes.io/name` alone does not count: other
-//!   tools and hand-written YAML write it too. An older object Zeabur made before it wrote
-//!   `zeabur.com/service`, and a route named `<service>-<host>` without the label, are offered but
-//!   not chosen by default, as is any other offered object: the graph cannot see an app that reads
-//!   it through the Kubernetes API. A PersistentVolumeClaim, which holds data, is never chosen by
-//!   default. A delete change can name the objects to take (`with`); an offered object not chosen
-//!   stays, named with [`KeptReason::NotSelected`].
+//!   labelled `templates.zeabur.com/template`, and the `<route>-tls` Secret that cert-manager
+//!   filled for such a route. A person's own certificate can have that name. The label is in the
+//!   object, so YAML exported from Zeabur and applied again with `kubectl` or a GitOps tool keeps
+//!   it. `app.kubernetes.io/name` alone does not count: other tools and hand-written YAML write it
+//!   too. An older object Zeabur made before it wrote `zeabur.com/service`, and a route named
+//!   `<service>-<host>` without the label, are offered but not chosen by default, as is any other
+//!   offered object: the graph cannot see an app that reads it through the Kubernetes API. A
+//!   PersistentVolumeClaim, which holds data, is never chosen by default. A delete change can name
+//!   the objects to take (`with`); an offered object not chosen stays, named with
+//!   [`KeptReason::NotSelected`].
 
 use std::collections::BTreeSet;
 
@@ -57,6 +58,13 @@ const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 
 /// The ConfigMap kube-apiserver publishes into every namespace.
 const ROOT_CA_CONFIG_MAP: &str = "kube-root-ca.crt";
+
+/// The Certificate that cert-manager filled a Secret for, which it writes on each such Secret
+/// (`CertificateNameKey`) [cm-secret]. A Certificate made for an Ingress has the name of the
+/// Secret.
+///
+/// [cm-secret]: https://github.com/cert-manager/cert-manager/blob/v1.22.0/pkg/controller/certificates/issuing/internal/secret.go
+const CERTIFICATE_NAME: &str = "cert-manager.io/certificate-name";
 
 /// What deleting a workload offers to delete besides it, and what it uses that stays.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -360,7 +368,9 @@ pub fn owned(
             continue;
         }
         if decide(&mut out, ("", "Secret"), &secret.metadata, certificate) {
-            if labelled(&secret.metadata, name) || made_certificates.contains(object) {
+            let filled = label(secret.metadata.annotations.as_ref(), CERTIFICATE_NAME);
+            let issued = made_certificates.contains(object) && filled == Some(object);
+            if labelled(&secret.metadata, name) || issued {
                 out.made.insert(ObjectName::of("Secret", object));
             }
             out.offered
@@ -463,7 +473,7 @@ fn offer_ingresses(
 ) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
     let mut certificates: BTreeSet<String> = BTreeSet::new();
     let mut kept_certificates: BTreeSet<String> = BTreeSet::new();
-    // The certificate Secret `<route>-tls` of a route Zeabur made.
+    // The Secret `<route>-tls` that a route Zeabur made has cert-manager fill.
     let mut made_certificates: BTreeSet<String> = BTreeSet::new();
     for ingress in &snapshot.ingresses {
         let object = ingress.metadata.name.as_deref().unwrap_or_default();

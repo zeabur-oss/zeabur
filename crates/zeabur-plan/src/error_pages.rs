@@ -340,11 +340,15 @@ impl Planner<'_> {
         }
     }
 
-    /// The maintenance Ingress of Ingress `owner` for `hostname`, by name.
+    /// The name of the maintenance Ingress of Ingress `owner` for `hostname`.
     pub(crate) fn maintenance_ingress(&self, owner: &str, hostname: &str) -> Option<String> {
-        self.input.snapshot.ingresses.iter().find_map(|i| {
+        let ingresses = &self.input.snapshot.ingresses;
+        let owner = ingresses
+            .iter()
+            .find(|i| i.metadata.name.as_deref() == Some(owner))?;
+        ingresses.iter().find_map(|i| {
             let (of, hosts) = zeabur_graph::maintenance_of(i)?;
-            (of == owner && hosts.iter().any(|h| h == hostname))
+            (owner.metadata.uid.as_ref() == Some(&of.uid) && hosts.iter().any(|h| h == hostname))
                 .then(|| i.metadata.name.clone())
                 .flatten()
         })
