@@ -446,18 +446,17 @@ fn bounded<'a, T: Send + 'a>(
     Box::pin(within(deadline, call))
 }
 
-impl UserClient {
-    async fn send_list(
-        &self,
-        request: &ListRequest<'_>,
-        params: &ListParams,
-    ) -> Result<Result<String, kube::Error>, ClusterError> {
-        let list = objects::list_request(request, params)?;
-        within(self.deadline, async {
-            Ok(self.kube().request_text(list).await)
-        })
-        .await
-    }
+/// The answer to one LIST within the deadline; kube-apiserver's own error is the inner one.
+async fn send_list(
+    cluster: &UserClient,
+    request: &ListRequest<'_>,
+    params: &ListParams,
+) -> Result<Result<String, kube::Error>, ClusterError> {
+    let list = objects::list_request(request, params)?;
+    within(cluster.deadline, async {
+        Ok(cluster.kube().request_text(list).await)
+    })
+    .await
 }
 
 impl Cluster for UserClient {
@@ -758,14 +757,14 @@ impl Cluster for UserClient {
             names::optional_namespace(request.namespace)?;
             let mut params = request.params.clone();
             params.label_selector = request.labels.as_ref().map(ToString::to_string);
-            let mut answer = self.send_list(request, &params).await?;
+            let mut answer = send_list(self, request, &params).await?;
             if let Err(kube::Error::Api(status)) = &answer
                 && status.code == 410
                 && params.continue_token.is_some()
                 && let Some(rest) = status.metadata.as_ref().and_then(|m| m.continue_.clone())
             {
                 params.continue_token = Some(rest);
-                answer = self.send_list(request, &params).await?;
+                answer = send_list(self, request, &params).await?;
             }
             Ok(RawList::new(request.resource, answer?.into_bytes()))
         })

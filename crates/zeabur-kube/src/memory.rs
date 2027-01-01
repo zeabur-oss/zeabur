@@ -257,7 +257,11 @@ pub struct PrinterColumn {
     clippy::disallowed_types,
     reason = "the objects are of any kind, and a printer column holds any JSON"
 )]
-fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) -> Value {
+fn render_table(
+    items: &[DynamicObject],
+    columns: &[PrinterColumn],
+    now: i64,
+) -> (Vec<TableColumnDefinition>, Vec<Value>) {
     let age = [PrinterColumn {
         name: "Age".to_owned(),
         type_: "date".to_owned(),
@@ -304,7 +308,7 @@ fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) ->
             json!({"cells": cells, "object": {"metadata": item.metadata}})
         })
         .collect::<Vec<_>>();
-    json!({"columnDefinitions": column_definitions, "rows": rows})
+    (column_definitions, rows)
 }
 
 /// The value at `path` in `value`, for the JSON paths printer columns use: `.field`, `[*]`,
@@ -344,6 +348,12 @@ fn json_path<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
 }
 
 /// Whether the field selector `fields` matches `object`. A field that is not there is empty.
+///
+/// Edge: a field selector names a path into an object of any kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a field selector names a path into an object of any kind"
+)]
 fn selected_by(fields: &str, object: &DynamicObject) -> bool {
     let value = serde_json::to_value(object).unwrap_or_default();
     fields.split(',').all(|term| {
@@ -1582,6 +1592,10 @@ impl Cluster for MemoryCluster {
         })
     }
 
+    #[expect(
+        clippy::disallowed_types,
+        reason = "the cluster port lists objects of any kind"
+    )]
     fn list_page<'a>(&'a self, request: &'a ListRequest<'a>) -> Answer<'a, RawList> {
         Box::pin(async move {
             let (resource, params) = (request.resource, &request.params);
@@ -1603,21 +1617,23 @@ impl Cluster for MemoryCluster {
             let end = params
                 .limit
                 .map_or(items.len(), |limit| start + limit as usize);
-            let next = (end < items.len()).then(|| end.to_string());
+            let metadata = json!({ "continue": (end < items.len()).then(|| end.to_string()) });
             let items: Vec<_> = items.into_iter().take(end).skip(start).collect();
-            let mut body = match request.form {
-                ListForm::Object => json!({ "items": items }),
+            let body = match request.form {
+                ListForm::Object => json!({ "metadata": metadata, "items": items }),
                 ListForm::Metadata => {
                     let only = |o: &DynamicObject| json!({ "metadata": o.metadata });
-                    json!({ "items": items.iter().map(only).collect::<Vec<_>>() })
+                    let items: Vec<_> = items.iter().map(only).collect();
+                    json!({ "metadata": metadata, "items": items })
                 }
                 ListForm::Table => {
                     let columns = state.printer_columns.get(&resource.key());
-                    render_table(&items, columns.map_or(&[], Vec::as_slice), state.now)
+                    let columns = columns.map_or(&[][..], Vec::as_slice);
+                    let (columns, rows) = render_table(&items, columns, state.now);
+                    json!({ "metadata": metadata, "columnDefinitions": columns, "rows": rows })
                 }
             };
             drop(state);
-            body["metadata"] = json!({ "continue": next });
             let body =
                 serde_json::to_vec(&body).map_err(|e| ClusterError::Decode(e.to_string()))?;
             Ok(RawList::new(resource, body))
@@ -2922,6 +2938,41 @@ mod tests {
         assert_eq!(cluster.list_objects(&plans, None).await, Ok(None));
         let secrets = ResourceRef::new("", "v1", "secrets", "Secret");
         assert!(cluster.list_objects(&secrets, Some("shop")).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn every_form_of_a_list_has_the_selected_objects_page_by_page() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespaces = [("a", "x"), ("b", "x"), ("c", "y"), ("d", "x")]
+                .map(|(name, team)| {
+                    let metadata = json!({"name": name, "labels": {"team": team}});
+                    serde_json::from_value(json!({ "metadata": metadata })).unwrap()
+                })
+                .into();
+        });
+        let namespaces = ResourceRef::of::<Namespace>();
+        for form in [ListForm::Object, ListForm::Metadata, ListForm::Table] {
+            let mut request = ListRequest::new(&namespaces, None)
+                .form(form)
+                .labels(kube::core::Expression::Equal("team".into(), "x".into()))
+                .fields("metadata.name!=a");
+            request.params.limit = Some(1);
+            let first = cluster.list_page(&request).await.unwrap();
+            let first: Value = serde_json::from_slice(&first.body).unwrap();
+            request.params.continue_token = Some("1".to_owned());
+            let last = cluster.list_page(&request).await.unwrap();
+            let last: Value = serde_json::from_slice(&last.body).unwrap();
+            let name = |page: &Value| match form {
+                ListForm::Table => page["rows"][0]["object"]["metadata"]["name"].clone(),
+                ListForm::Object | ListForm::Metadata => {
+                    page["items"][0]["metadata"]["name"].clone()
+                }
+            };
+            assert_eq!((name(&first), name(&last)), (json!("b"), json!("d")));
+            assert_eq!(first["metadata"]["continue"], "1", "{form:?}");
+            assert_eq!(last["metadata"]["continue"], Value::Null, "{form:?}");
+        }
     }
 
     #[tokio::test]

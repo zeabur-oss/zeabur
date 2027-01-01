@@ -1,5 +1,5 @@
 //! Cluster-wide reads for the cluster pages: nodes, every pod (slim) and event, and any list whose
-//! objects are reduced as they arrive ([`list_each`]).
+//! objects are reduced as they arrive ([`ClusterExt::list_pages`](crate::ClusterExt::list_pages)).
 //!
 //! # Pods are read in pages and decoded slim
 //!
@@ -11,7 +11,7 @@
 //! phase and the containers' requests and limits; the rest of each pod (environment, volumes,
 //! status) is skipped by the decoder instead of being held as full `Pod` objects. The read
 //! stops after a limit the caller gives (5,000 pods for the overview) and says so
-//! ([`ClusterPods::truncated`]), so a very large cluster gives a partial sum rather than a slow
+//! ([`ClusterPods::truncated`](crate::ClusterPods::truncated)), so a very large cluster gives a partial sum rather than a slow
 //! page.
 //!
 //! [kubectl-describe]: https://github.com/kubernetes/kubectl/blob/master/pkg/describe/describe.go

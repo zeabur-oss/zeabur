@@ -111,8 +111,8 @@ async fn metadata_is_asked_for_as_a_partial_object_metadata_list() {
     let query = "labelSelector=owner=helm";
     assert_eq!(sent(&seen), [format!("{path}?{query}{METADATA}")]);
 
-    let named = client.named_metadata(&secrets, namespace, "key");
-    named.await.unwrap();
+    let one = client.named_metadata(&secrets, namespace, "key");
+    one.await.unwrap();
     let query = "fieldSelector=metadata.name=key";
     assert_eq!(sent(&seen), [format!("{path}?{query}{METADATA}")]);
 
@@ -120,8 +120,8 @@ async fn metadata_is_asked_for_as_a_partial_object_metadata_list() {
     let query = "resourceVersion=0&resourceVersionMatch=NotOlderThan";
     assert_eq!(sent(&seen), [format!("{path}?{query}{METADATA}")]);
 
-    let listed = client.list_metadata(&secrets, namespace).await.unwrap();
-    let names: Vec<_> = listed.unwrap().into_iter().map(|m| m.name).collect();
+    let all = client.list_metadata(&secrets, namespace).await.unwrap();
+    let names: Vec<_> = all.unwrap().into_iter().map(|m| m.name).collect();
     assert_eq!(names, [Some("a".to_owned()), Some("b".to_owned())]);
     assert_eq!(
         sent(&seen),
