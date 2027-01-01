@@ -47,7 +47,7 @@ use crate::changes::{Edit, NoChange, edit_spec};
 use crate::database_backups::BackupChanges;
 use crate::database_restore::Restore;
 use crate::merge_patch::{diff, object, spec_of};
-use crate::{Module, Read};
+use crate::{Module, NotReadable, Read, try_parsed};
 
 #[expect(
     clippy::disallowed_types,
@@ -102,27 +102,58 @@ pub enum Engine {
     clippy::disallowed_types,
     reason = "holds the generic lists (`crate::Reading::Objects`) a provider reads its databases with"
 )]
-pub struct Objects(Vec<(Read, Vec<DynamicObject>)>);
+pub struct Objects {
+    /// The `Job`s, each read once for all the databases.
+    jobs: Vec<Job>,
+    /// The first `Job` that does not read.
+    unread_job: Option<NotReadable>,
+    others: Vec<(Read, Vec<DynamicObject>)>,
+}
 
 /// Edge: holds the generic lists ([`crate::Reading::Objects`]) a provider reads its databases with.
 impl Objects {
+    /// Only the project's `Job`s.
+    #[must_use]
+    pub fn of_jobs(jobs: Vec<Job>) -> Self {
+        Self {
+            jobs,
+            ..Self::default()
+        }
+    }
+
     /// Adds the objects `read` gave.
     #[expect(
         clippy::disallowed_types,
         reason = "a module reads any kind through the generic list path"
     )]
     pub fn insert(&mut self, read: Read, objects: Vec<DynamicObject>) {
-        self.0.push((read, objects));
+        if read == JOBS {
+            match objects.iter().map(try_parsed).collect() {
+                Ok(jobs) => self.jobs = jobs,
+                Err(error) => self.unread_job = Some(error),
+            }
+        } else {
+            self.others.push((read, objects));
+        }
     }
 
-    /// The objects `read` gave; none when it was not read.
+    /// The `Job`s; none when they were not read.
+    ///
+    /// # Errors
+    ///
+    /// When a `Job` does not read as its kind.
+    pub fn jobs(&self) -> Result<&[Job], NotReadable> {
+        self.unread_job.clone().map_or(Ok(&self.jobs), Err)
+    }
+
+    /// The objects `read` gave, but for [`JOBS`]; none when it was not read.
     #[must_use]
     #[expect(
         clippy::disallowed_types,
         reason = "a module reads any kind through the generic list path"
     )]
     pub fn of(&self, read: &Read) -> &[DynamicObject] {
-        self.0
+        self.others
             .iter()
             .find(|(r, _)| r == read)
             .map_or(&[], |(_, objects)| objects)
@@ -146,7 +177,7 @@ pub struct DatabaseProvider {
     ///
     /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
     /// kind, so one that does not read is named.
-    pub read: fn(&str, &ListedObject, &Objects) -> Result<DatabaseRead, crate::NotReadable>,
+    pub read: fn(&str, &ListedObject, &Objects) -> Result<DatabaseRead, NotReadable>,
     /// Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
     /// restore or export them.
     pub unmanaged: bool,
@@ -322,15 +353,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Mysql,
         clusters: crate::moco::CLUSTERS,
         with: &[crate::moco::BACKUP_POLICIES, JOBS],
-        read: |namespace, cluster, with| {
-            use crate::moco::{BACKUP_POLICIES, database};
-            database(
-                namespace,
-                cluster,
-                with.of(&BACKUP_POLICIES),
-                with.of(&JOBS),
-            )
-        },
+        read: crate::moco::database,
         unmanaged: false,
         restart: false,
         backups: Some(BackupChanges {
@@ -355,10 +378,7 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         engine: Engine::Mariadb,
         clusters: crate::mariadb_operator::SERVERS,
         with: &[crate::mariadb_operator::BACKUPS, JOBS],
-        read: |namespace, server, with| {
-            use crate::mariadb_operator::{BACKUPS, database};
-            database(namespace, server, with.of(&BACKUPS), with.of(&JOBS))
-        },
+        read: crate::mariadb_operator::database,
         unmanaged: false,
         restart: false,
         backups: Some(BackupChanges {

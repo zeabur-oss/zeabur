@@ -464,9 +464,7 @@ impl Planner<'_> {
                 format!("{name} already uses these nodes."),
             ));
         }
-        for operation in operations {
-            self.patch(index, operation)?;
-        }
+        self.patch(index, operations)?;
         if let Some(kind) = WorkloadKind::parse(&kind) {
             self.impact.insert(WorkloadRef {
                 kind,

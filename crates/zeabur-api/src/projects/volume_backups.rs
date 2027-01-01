@@ -570,7 +570,7 @@ pub(crate) async fn now(
             )
         })?
         .ok_or_else(|| missing(&project, &format!("claim {claim}")))?;
-    let schedules = k8up::schedules(&schedules(cluster, &project).await?)
+    let schedules = k8up::each(&schedules(cluster, &project).await?)
         .complete()
         .map_err(|e| unread(e.status()))?;
     let volume = k8up::Volume {
