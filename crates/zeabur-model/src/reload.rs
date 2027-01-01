@@ -1,6 +1,7 @@
 //! Which ConfigMaps and Secrets a workload asks Stakater Reloader to restart it for.
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// What a workload's Reloader annotations ask for [reloader]: its pods are replaced when one of
 /// these ConfigMaps or Secrets changes, whoever changed it, while Reloader runs in the cluster.
@@ -10,8 +11,7 @@ use serde::{Deserialize, Serialize};
 /// are not part of this.
 ///
 /// [reloader]: https://github.com/stakater/Reloader#how-to-use-reloader
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigReload {
     /// `reloader.stakater.com/auto: "true"`: every ConfigMap and Secret it reads. This is what

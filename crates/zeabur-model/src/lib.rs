@@ -26,7 +26,6 @@ mod image_updates;
 pub mod kernel;
 mod network;
 pub mod node_match;
-#[cfg(feature = "openapi")]
 pub mod object_schema;
 pub mod placement;
 mod pod_security;

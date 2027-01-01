@@ -3,6 +3,7 @@
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 use crate::kernel::object::api_group;
 use crate::provenance::Provenance;
@@ -11,8 +12,7 @@ use crate::source::ObjectReference;
 use crate::start_command::StartCommand;
 
 /// One pod of a workload.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PodSummary {
     /// Its resource name, `projects/<project>/pods/<name>`; see [`crate::id`].
@@ -57,8 +57,7 @@ pub struct PodSummary {
 /// One container's state in a pod [k8s-container-states].
 ///
 /// [k8s-container-states]: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-states
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ContainerStatusSummary {
     /// The container's name.
@@ -85,8 +84,7 @@ pub struct ContainerStatusSummary {
 }
 
 /// Why a container is waiting.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ContainerWaiting {
     /// `CrashLoopBackOff`, `ImagePullBackOff`, `ErrImagePull`, `CreateContainerConfigError`, …
@@ -98,8 +96,7 @@ pub struct ContainerWaiting {
 }
 
 /// How a container run ended.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ContainerTermination {
     /// `Error`, `Completed`, `OOMKilled`, `ContainerCannotRun`, …
@@ -124,9 +121,22 @@ pub struct ContainerTermination {
 /// The workload kinds Zeabur projects.
 ///
 /// Declared in alphabetical order, so the derived [`Ord`] sorts as the kind names do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(strum::EnumString, strum::IntoStaticStr, strum::VariantArray)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    ToSchema,
+    strum::EnumString,
+    strum::IntoStaticStr,
+    strum::VariantArray,
+)]
 #[strum(ascii_case_insensitive)]
 pub enum WorkloadKind {
     /// `batch/v1` `CronJob`.
@@ -256,8 +266,7 @@ pub fn pod_template_path(api_version: &str, kind: &str) -> Option<&'static [&'st
 }
 
 /// Where a workload is listed.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Classification {
     /// The group the group label (`zeabur.com/group`) names, else `app.kubernetes.io/part-of`.
@@ -267,8 +276,7 @@ pub struct Classification {
 }
 
 /// Ready and desired replicas (per node for a DaemonSet, completions for a Job).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Replicas {
     /// Ready (or, for a Job, succeeded) pods.
@@ -278,8 +286,7 @@ pub struct Replicas {
 }
 
 /// A workload as lists show it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkloadSummary {
     /// The workload's kind.
@@ -318,18 +325,14 @@ pub struct WorkloadSummary {
     pub origin: ObjectReference,
     /// Its `metadata.ownerReferences`.
     #[serde(default)]
-    #[cfg_attr(
-        feature = "openapi",
-        schema(value_type = Vec<crate::object_schema::OwnerReference>)
-    )]
+    #[schema(value_type = Vec<crate::object_schema::OwnerReference>)]
     pub owner_references: Vec<OwnerReference>,
 }
 
 /// When a CronJob runs [k8s-cronjob].
 ///
 /// [k8s-cronjob]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskSchedule {
     /// The cron expression (`spec.schedule`).
@@ -358,8 +361,7 @@ pub struct TaskSchedule {
 /// A CronJob's `concurrencyPolicy` [k8s-concurrency].
 ///
 /// [k8s-concurrency]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#concurrency-policy
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[derive(strum::EnumString, strum::IntoStaticStr)]
 pub enum TaskConcurrency {

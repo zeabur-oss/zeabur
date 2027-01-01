@@ -15,12 +15,12 @@
 
 use k8s_openapi::api::core::v1::{EnvFromSource, EnvVar};
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 const SHELL: [&str; 2] = ["/bin/sh", "-c"];
 
 /// What a container runs in place of its image's own command.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum StartCommand {
     /// One line, or a script, that `/bin/sh -c` runs.
