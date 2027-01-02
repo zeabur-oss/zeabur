@@ -15032,11 +15032,12 @@ components:
       description: A disk or a database that a deletion takes or offers to take.
       required:
       - object
-      - lastBackup
       properties:
         lastBackup:
-          $ref: "#/components/schemas/LastBackup"
-          description: Its newest backup.
+          oneOf:
+          - $ref: "#/components/schemas/LastBackup"
+            description: Its newest backup; absent for a disk of a database, which is backed up with it.
+          - type: "null"
         object:
           $ref: "#/components/schemas/ObjectName"
           description: The object.
@@ -16080,7 +16081,7 @@ components:
             $ref: "#/components/schemas/Change"
           description: |-
             The changes that take it back, planned like any other; absent when it cannot be taken back.
-            The deletion of an object that the plan creates gets its `resourceVersion` from the apply.
+            The deletion of an object that the plan creates gets its `uid` from the apply.
     Decisions:
       type: object
       description: What CrowdSec decided.
@@ -16157,10 +16158,14 @@ components:
       description: What a deletion takes with it that the plan's objects do not say.
       properties:
         affected:
-          type: array
+          type:
+          - array
+          - "null"
           items:
             $ref: "#/components/schemas/WorkloadRef"
-          description: The services that connect to what goes, as the project shows its connections.
+          description: |-
+            The services that connect to what goes, as the project shows its connections; absent when
+            that did not read.
         data:
           type: array
           items:

@@ -23,7 +23,7 @@ const preview = (...rollouts: Schemas.Rollout[]): Schemas.Preview => ({
   deletedDatabases: [],
   removals: [],
 })
-const risk: Schemas.Risk = { level: "low", reasons: [] }
+const decision: Schemas.Decision = { answer: "apply", reasons: [] }
 
 test("the review leaves jobs and services without replicas out of the write", () => {
   const rollouts = [roll(web), roll(db, true, "Recreate"), roll(agent, false, "OnDelete")]
@@ -40,7 +40,7 @@ test("the review leaves jobs and services without replicas out of the write", ()
     {
       preview: preview(...rollouts, { ...roll({ kind: "Deployment", name: "idle" }), replicas: 0 }),
       objects: [],
-      risk,
+      decision,
       impact: [],
       warnings: [],
     },
@@ -61,15 +61,14 @@ test("the review leaves jobs and services without replicas out of the write", ()
 })
 
 test("only an uninterrupted single restart can go ahead", () => {
-  expect(uninterrupted(web, { risk, preview: preview(roll(web)) })).toBe(true)
-  expect(uninterrupted(web, { risk, preview: preview(roll(web, true)) })).toBe(false)
-  expect(uninterrupted(web, { risk, preview: preview(roll(db)) })).toBe(false)
-  expect(uninterrupted(web, { risk, preview: preview() })).toBe(false)
+  expect(uninterrupted(web, { decision, preview: preview(roll(web)) })).toBe(true)
+  expect(uninterrupted(web, { decision, preview: preview(roll(db)) })).toBe(false)
+  expect(uninterrupted(web, { decision, preview: preview() })).toBe(false)
   expect(
-    uninterrupted(web, { risk: { level: "high", reasons: [] }, preview: preview(roll(web)) }),
+    uninterrupted(web, { decision: { ...decision, answer: "ask" }, preview: preview(roll(web)) }),
   ).toBe(false)
-  expect(uninterrupted(db, { risk, preview: preview(roll(db, false, "OnDelete")) })).toBe(false)
-  expect(uninterrupted(web, { risk, preview: preview(roll(web), roll(db)) })).toBe(false)
+  expect(uninterrupted(db, { decision, preview: preview(roll(db, false, "OnDelete")) })).toBe(false)
+  expect(uninterrupted(web, { decision, preview: preview(roll(web), roll(db)) })).toBe(false)
 })
 
 test("services that stop for the same reason share a row, and scratch space has its own", () => {

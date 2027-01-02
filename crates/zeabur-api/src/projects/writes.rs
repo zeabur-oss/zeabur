@@ -594,9 +594,8 @@ async fn build_plan(
     if let Some(snapshot) = snapshot
         && matches!(class, PlanClass::Objects)
     {
-        let components = &crate::cluster::catalog::current(state).await.components;
-        decision.deletion =
-            decision::facts(cluster.as_ref(), components, snapshot, &plan, now).await;
+        let catalog = crate::cluster::catalog::current(state).await;
+        decision.deletion = decision::facts(cluster.as_ref(), &catalog, snapshot, &plan, now).await;
     }
     Ok(PlanResponse {
         plan,

@@ -5,6 +5,9 @@ import { renderToString } from "react-dom/server"
 import { useRestorePlanner } from "@/components/volume-restore"
 import { DraftProvider, type Draft } from "@/components/plan/draft"
 
+// Sonner closes a toast in the browser's next frame.
+globalThis.requestAnimationFrame ??= (run) => Number(setTimeout(run))
+
 describe("the steps after a restore", () => {
   test("open their plan at once instead of waiting in the page's draft", () => {
     const staged: unknown[] = []

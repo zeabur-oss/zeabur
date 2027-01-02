@@ -114,9 +114,9 @@ export const objectOps: OpsOf<
   create: {
     sentence: (t, c) =>
       t("confirm.create", kindName(t, c.object?.kind ?? ""), c.object?.metadata.name ?? ""),
-    action: (t, c, _, risk) => {
-      if (c.object?.kind !== "NetworkPolicy" || !risk) return t("action.create")
-      return risk.reasons.some((r) => r.reason === "isolates" || r.reason === "isolatesProject")
+    action: (t, c, _, decision) => {
+      if (c.object?.kind !== "NetworkPolicy" || !decision) return t("action.create")
+      return decision.reasons.some((r) => r.reason === "isolates" || r.reason === "isolatesProject")
         ? t("action.isolate")
         : t("action.allow")
     },

@@ -14,7 +14,10 @@ use zeabur_modules::databases::DatabaseProvider;
 use zeabur_plan::{KeptReason, ObjectName, Plan, Warning, Write};
 
 use super::{DataFacts, DeletionFacts, LastBackup};
+use crate::cluster::catalog;
 use crate::projects::backups::{self, ProjectBackups};
+use crate::projects::databases::{self, DatabaseList};
+use crate::projects::readers::{Root, Users};
 
 const CLAIM: &str = "PersistentVolumeClaim";
 
@@ -22,7 +25,7 @@ const CLAIM: &str = "PersistentVolumeClaim";
 /// data. The backups are read only when data is in question.
 pub(in super::super) async fn facts(
     cluster: &dyn Cluster,
-    catalogue: &[zeabur_catalog::Component],
+    catalog: &catalog::Current,
     snapshot: &Snapshot,
     plan: &Plan,
     now: Timestamp,
@@ -53,12 +56,18 @@ pub(in super::super) async fn facts(
     let backups = if data.is_empty() {
         None
     } else {
-        backups::of_snapshot(cluster, catalogue, snapshot, now, None)
+        backups::of_snapshot(cluster, &catalog.components, snapshot, now, None)
             .await
             .ok()
     };
+    let affected = database_users(cluster, catalog, snapshot, &data)
+        .await
+        .map(|mut users| {
+            users.append(&mut callers(snapshot, &workloads));
+            users.into_iter().collect()
+        });
     Some(DeletionFacts {
-        affected: callers(snapshot, &workloads),
+        affected,
         data: data
             .into_iter()
             .map(|(kind, object)| DataFacts {
@@ -89,18 +98,53 @@ fn offered_disks(plan: &Plan) -> BTreeSet<(TargetKind, ObjectName)> {
 }
 
 /// The services that connect to one of `gone` and stay.
-fn callers(snapshot: &Snapshot, gone: &BTreeSet<WorkloadRef>) -> Vec<WorkloadRef> {
+fn callers(snapshot: &Snapshot, gone: &BTreeSet<WorkloadRef>) -> BTreeSet<WorkloadRef> {
     if gone.is_empty() {
-        return Vec::new();
+        return BTreeSet::new();
     }
     zeabur_graph::project(snapshot)
         .connections
         .into_iter()
         .filter(|c| gone.contains(&c.to) && !gone.contains(&c.from))
         .map(|c| c.from)
-        .collect::<BTreeSet<_>>()
-        .into_iter()
         .collect()
+}
+
+/// The services that use a database in `data`; `None` when the databases do not read.
+async fn database_users(
+    cluster: &dyn Cluster,
+    catalog: &catalog::Current,
+    snapshot: &Snapshot,
+    data: &BTreeSet<(TargetKind, ObjectName)>,
+) -> Option<BTreeSet<WorkloadRef>> {
+    let gone: BTreeSet<&str> = data
+        .iter()
+        .filter(|(kind, _)| *kind == TargetKind::Database)
+        .map(|(_, object)| object.name.as_str())
+        .collect();
+    if gone.is_empty() {
+        return Some(BTreeSet::new());
+    }
+    let components = &catalog.components;
+    let found = databases::read_found(cluster, components, &snapshot.namespace, |_| true)
+        .await
+        .ok()?;
+    let read = DatabaseList::new(found, snapshot);
+    let services = zeabur_graph::project(snapshot).services;
+    let roots: Vec<Root<'_>> = read.items.iter().map(Root::from).collect();
+    let listed = |name: &&str| read.items.iter().any(|d| d.id.name == **name);
+    if !gone.iter().all(listed) {
+        return None;
+    }
+    let users = read
+        .items
+        .iter()
+        .zip(Users::new(snapshot, &services).of_each(&roots))
+        .filter(|(database, _)| gone.contains(database.id.name.as_str()))
+        .flat_map(|(_, readers)| readers)
+        .map(|reader| reader.workload)
+        .collect();
+    Some(users)
 }
 
 fn size(snapshot: &Snapshot, object: &ObjectName) -> Option<String> {
@@ -126,14 +170,23 @@ fn capacity(claim: &PersistentVolumeClaim) -> Option<String> {
 }
 
 /// The newest backup: a stored one, else a run that succeeded. There is none only when everything
-/// that could show one was read.
-fn last_backup(backups: Option<&ProjectBackups>, kind: TargetKind, name: &str) -> LastBackup {
-    let Some((all, found)) = backups.and_then(|all| {
-        let is = |c: &&Coverage| c.target.kind == kind && c.target.name == name;
-        Some((all, all.coverage.iter().find(is)?))
-    }) else {
-        return LastBackup::Unread;
+/// that could show one was read. `None` for a disk of a database, which is backed up with it.
+fn last_backup(
+    backups: Option<&ProjectBackups>,
+    kind: TargetKind,
+    name: &str,
+) -> Option<LastBackup> {
+    let Some(all) = backups else {
+        return Some(LastBackup::Unread);
     };
+    let is = |c: &&Coverage| c.target.kind == kind && c.target.name == name;
+    all.coverage
+        .iter()
+        .find(is)
+        .map(|found| newest(all, found, kind))
+}
+
+fn newest(all: &ProjectBackups, found: &Coverage, kind: TargetKind) -> LastBackup {
     let standing = found.standing.as_ref().and_then(|s| s.restorable_to);
     if let Some(at) = found.restorable_to.or(standing) {
         return LastBackup::Restorable { at };

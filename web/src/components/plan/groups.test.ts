@@ -1,7 +1,7 @@
 import { describe as group, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { describe, undoTitle } from "@/components/plan/describe"
+import { describe } from "@/components/plan/describe"
 import { bounded, editGroups, outcomeGroups, segments } from "@/components/plan/groups"
 import { translator, type Translate } from "@/i18n"
 import { en } from "@/i18n/en"
@@ -16,7 +16,7 @@ const english = translator(en)
 
 type Plan = Pick<Schemas.PlanResponse, "objects" | "impact" | "warnings"> & {
   preview?: Schemas.Preview
-  risk?: Schemas.Risk
+  decision?: Pick<Schemas.Decision, "reasons">
 }
 const api = { kind: "Deployment", name: "api" } as const
 
@@ -338,8 +338,7 @@ group("describe at 1, 5 and 45 changes", () => {
       { changes: names.map((name) => ({ op: "restart" as const, workload: workload(name) })) },
       plan({
         preview: preview({ rollouts }),
-        risk: {
-          level: "high",
+        decision: {
           reasons: [{ reason: "interrupts", workloads: names.slice(0, 3).map(workload) }],
         },
       }),
@@ -355,22 +354,19 @@ group("describe at 1, 5 and 45 changes", () => {
     expect(d.action).toBe("action.restartMany(45)")
   })
 
-  test("pausing 45 services names the verb, the risk once and the way back", () => {
+  test("pausing 45 services names the verb and the risk once", () => {
     const changes = names.map((name) => ({
       op: "scale" as const,
       workload: workload(name),
       replicas: 0,
     }))
-    const risk: Schemas.Risk = {
-      level: "high",
-      reasons: [{ reason: "scaleToZero", workloads: changes.map((c) => c.workload) }],
+    const decision = {
+      reasons: [{ reason: "stops" as const, workloads: changes.map((c) => c.workload) }],
     }
-    const d = describe(t, { changes }, plan({ risk, preview: paused }), pods(known))
+    const d = describe(t, { changes }, plan({ decision, preview: paused }), pods(known))
     expect(d.action).toBe("action.pauseMany(45)")
-    expect(d.risk).toStartWith("common.sentences([risk.scaleToZero(")
-    expect(d.cost).toBe("common.sentences([plan.cost.undo])")
+    expect(d.risk).toStartWith("common.sentences([risk.stops(")
     expect(d.facts?.map((f) => f.text)).toStrictEqual(["plan.outcome.stops.count(45)"])
-    expect(undoTitle(t, changes, changes)).toBe("undo.scaleUp(45)")
   })
 
   test("restarting a StatefulSet says its data stays on its volume", () => {
@@ -382,7 +378,7 @@ group("describe at 1, 5 and 45 changes", () => {
       pods({ db: { desired: 1, ready: 1 } }),
       () => ["/data"],
     )
-    expect(d.cost).toBe("common.sentences([plan.cost.dataStaysOne(db, common.list([/data]))])")
+    expect(d.cost).toBe("plan.cost.dataStaysOne(db, common.list([/data]))")
   })
 
   test("resources say what each value was", () => {

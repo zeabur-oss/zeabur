@@ -2000,21 +2000,11 @@ export const en = {
   "disk.delete.noPolicy":
     "Couldn't read this disk's reclaim policy, so its files may be deleted too. Copy out any files you want to keep.",
   "disk.delete.hint": "The next step shows whether the files are kept.",
-  "disk.delete.title": (disk: string) => `Delete ${disk}`,
+  "disk.delete.title": (disk: string) => `Delete disk ${disk}`,
   "disk.delete.withoutPod":
     "A stopped service or a scheduled job has no Pod, but may still need this disk.",
   "disk.delete.unused": (service: string, path: string) =>
     `${service} can no longer read the files in ${path}.`,
-  "disk.delete.lastBackup": (at: string) => `Its last backup is from ${at}.`,
-  "disk.delete.lastRun": (at: string) =>
-    `Its last backup ended ${at}. No disk restore point is listed. Back up the disk before deleting it.`,
-  "disk.delete.noBackup": "This disk has no backup.",
-  "disk.delete.backupUnknown":
-    "Disk backup records unavailable. Save a copy of the files before deleting this disk.",
-  "disk.delete.understood": (disk: string, kept: boolean) =>
-    kept
-      ? `I understand the service can no longer read the files on ${disk}`
-      : `I understand the files on ${disk} will be deleted`,
   "disk.delete.backUpFirst": "Back up first",
   "storage.dataAfterDelete": (kept: boolean): string =>
     kept ? "Data stays after the disk is deleted." : "Deleting the disk deletes its data.",
@@ -2996,6 +2986,17 @@ export const en = {
   "plan.delete": "Deleted",
   "plan.typeName": (name: string) => `Type ${name} to confirm`,
   "plan.fillName": "Fill in the name",
+  "deletionRow.gone": "Deletes",
+  "deletionRow.affected": "Affects",
+  "deletionRow.kept": "Keeps",
+  "deletionRow.backup": "Backup",
+  "deletionRow.cantReach": (names: string) => `${names} can no longer connect to it.`,
+  "deletionRow.affectedUnread": "Couldn't read which services connect to it.",
+  "deletionRow.lastBackup": (at: string) => `Last backup ${at}`,
+  "deletionRow.lastRun": (at: string) =>
+    `Last backup finished ${at}, but what it can restore couldn't be read`,
+  "deletionRow.noBackup": "No backup",
+  "deletionRow.backupUnread": "Couldn't read the backup records, so there may be a backup",
   "plan.added": "added",
   "plan.removed": "removed",
   "plan.changed": "changed",
@@ -3010,7 +3011,6 @@ export const en = {
   "plan.namedDisks": "Other disks with a matching name",
   "plan.namedDisksHint":
     "They aren't in use here and may hold the data of an older database or store of the same name. Select a disk to delete it too.",
-  "plan.ownedChoiceData": "holds data",
   "plan.alsoRestart": (count: number): string =>
     count === 1 ? "Restart it too" : "Restart them too",
   "plan.restartByItself": "Restart automatically next time",
@@ -3062,17 +3062,20 @@ export const en = {
     n === 1
       ? "Data on the disk stays."
       : `Data stays on the disks of the ${n} services that have one.`,
-  "plan.cost.undo": "After applying the change, select Undo to restore the previous replica count.",
-  "risk.scaleToZero": (names: string, n: number) =>
+  "risk.stops": (names: string, n: number) =>
     `${names} ${n === 1 ? "stops" : "stop"}: nothing serves ${n === 1 ? "it" : "them"} until scaled up again.`,
   "risk.deletesKeys": "A deleted value can't be restored here.",
-  "risk.rollback":
-    "Changes to the image, variables, resources, and other settings made after that revision are undone.",
   "risk.storage":
     "A disk can't shrink once it grows, and changing its mount path replaces the replicas.",
   "risk.removesDomain": "Requests to a removed domain no longer reach this project.",
   "risk.opensPort": "Anyone on the internet can connect to it without a password from Zeabur OSS.",
   "risk.deletes": "Deleting can't be undone.",
+  "risk.otherOwner": "Something else also manages some of these fields and may change them back.",
+  "risk.opensAccess": "People or services kept out until now can connect.",
+  "risk.makesPublic": "Anyone can open the service at its domain.",
+  "risk.limitsAccess": "Some visitors can no longer open the website.",
+  "risk.closesPort": "Clients outside the cluster can no longer connect through the closed port.",
+  "risk.changesDatabase": "The database or object storage may restart.",
   "warn.rightsMissing": (rights: string) =>
     `You don't have the permissions this change needs (${rights}), so the cluster may refuse it. Ask a cluster administrator for them.`,
   "warn.podSecurity": (names: string, count: number, level: string, before: boolean) =>
@@ -3440,10 +3443,8 @@ export const en = {
   "toast.applied": "Applied",
   "toast.view": "View",
   "toast.undo": "Undo",
+  "toast.undoOf": (title: string) => `Undo “${title}”`,
   "toast.undone": "Undone",
-  "undo.scaleUp": (n: number) => `Scale ${plural(n, "service", "services")} back up`,
-  "undo.scaleBack": (n: number) => `Scale ${n} services back`,
-  "undo.many": (n: number) => `Undo ${n} changes`,
   "toast.managed": (tool: string) => `Managed by ${tool}`,
   "toast.managedHelm": "Change it in the chart's values and upgrade the release.",
   "toast.managedGit": (tool: string) => `Change it in the Git repository ${tool} syncs from.`,
@@ -3468,6 +3469,9 @@ export const en = {
     "Values under data are base64-encoded, and stringData isn't accepted. To type plain text, edit the secret from a service's variables.",
   "title.editYaml": (name: string) => `Edit ${name}`,
   "title.delete": (kind: string, name: string) => `Delete ${kind} ${name}`,
+  "title.deleteService": (name: string) => `Delete service ${name}`,
+  "title.deleteDatabase": (name: string) => `Delete database ${name}`,
+  "title.deleteStorage": (name: string) => `Delete object storage ${name}`,
   "yaml.delete": "Delete",
   "title.rollback": (service: string, revision: number) => `Roll back ${service} to #${revision}`,
   "releases.none": "Each time the image or a setting changes, a new deployment shows up here.",
@@ -7345,7 +7349,6 @@ export const en = {
     `The ${engine} database ${name} starts ${plural(replicas, "replica", "replicas")}.`,
   "preview.domain": (host: string) => `Adds the domain ${host}.`,
   "preview.pendingRestart": (name: string) => `${name} keeps the old value until it restarts.`,
-  "plan.loss.understood": "I understand that this data is lost",
   "preview.dataLoss": "Data this loses",
   "preview.loss.claimDeleted": (claim: string, paths: string) =>
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,

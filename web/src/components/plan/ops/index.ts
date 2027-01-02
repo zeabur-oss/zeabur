@@ -35,7 +35,7 @@ export function actionOfChange<O extends Op>(
   t: Translate,
   change: Extract<Change, { op: O }>,
   changes: readonly Change[],
-  risk?: Schemas.Risk,
+  decision?: Pick<Schemas.Decision, "reasons">,
 ): string {
-  return ops[change.op].action(t, change, changes, risk)
+  return ops[change.op].action(t, change, changes, decision)
 }

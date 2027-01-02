@@ -1,4 +1,5 @@
 // What a person can do with one object besides editing it, and why it cannot be edited.
+import { kindName } from "@/i18n/kind-name"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
@@ -95,7 +96,7 @@ export function ObjectMenu({
     deleteGate.open && !object.provenance.tool && !undeletableResources.has(resource)
   const planDeletion = () =>
     deleter.plan({
-      title: t("title.delete", object.origin.kind, name),
+      title: t("title.delete", kindName(t, object.origin.kind), name),
       changes: [deletionShown(address, object)],
     })
   return (

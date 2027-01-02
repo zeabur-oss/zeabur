@@ -9,6 +9,14 @@ import { echoT, fetching, plannedObject } from "@/test/fixtures"
 // Sonner closes a toast in the browser's next frame.
 globalThis.requestAnimationFrame ??= (run) => Number(setTimeout(run))
 
+/** A plan that writes `objects` and is applied at once. */
+const planOf = (objects: Schemas.PlannedObject[]) =>
+  ({
+    objects,
+    warnings: [],
+    decision: { answer: "apply", reasons: [] },
+  }) as Partial<Schemas.PlanResponse> as Schemas.PlanResponse
+
 const sent = globalThis.fetch
 afterEach(() => {
   globalThis.fetch = sent
@@ -21,7 +29,7 @@ async function apply(project: string, answer: () => Response) {
   let reviewed = false
   await carryOut({
     project,
-    plan: { objects: [] } as Partial<Schemas.PlanResponse> as Schemas.PlanResponse,
+    plan: planOf([]),
     ask: { title: "Scale api", changes: [] },
     t: echoT,
     locale: "en",
@@ -90,7 +98,7 @@ test("the rest of an apply is sent as it was reviewed, with what is done", async
   globalThis.fetch = Object.assign(answer, { preconnect: fetch.preconnect })
   await carryOut({
     project: "rest",
-    plan: { objects } as Partial<Schemas.PlanResponse> as Schemas.PlanResponse,
+    plan: planOf(objects),
     ask: { title: "Create", changes: [] },
     t: echoT,
     locale: "en",

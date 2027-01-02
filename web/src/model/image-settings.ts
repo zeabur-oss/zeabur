@@ -121,6 +121,7 @@ export function imageChanges(
       name,
       resource,
       specOnly: true,
+      generated: true,
       yaml: pullSecretsYaml(workload.kind, secrets),
     })
   }

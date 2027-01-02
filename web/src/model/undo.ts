@@ -1,8 +1,5 @@
-// What undoes an applied plan. Undo is offered only where the inverse is a plain change of its
-// own: scaling back to the number of pods there were, and deleting an object just created, at
-// the resourceVersion its creation returned (so an object someone changed since is kept). It is
-// planned and applied again like any change
-// (https://www.nngroup.com/articles/user-control-and-freedom/).
+// What takes a plan back: the server says which changes do (`Decision.undo`), and they are planned
+// and applied again like any change (https://www.nngroup.com/articles/user-control-and-freedom/).
 import type { Schemas } from "@/api/client"
 
 type Change = Schemas.Change
@@ -26,48 +23,26 @@ export const replicasBefore = ({ preview }: Previewed, workload: WorkloadRef) =>
     (r) => r.workload.kind === workload.kind && r.workload.name === workload.name,
   )?.fromReplicas ?? undefined
 
-/** The changes that undo `changes`, or `undefined` when they cannot be taken back as a change of
- * their own: a plan of scale changes, to the replicas `plan` scales from, or of creations, by
- * deleting what `applied` says was created at the version it was created at. */
-export function undoOf(
-  changes: readonly Change[],
-  plan: Previewed,
-  applied: readonly Applied[] = [],
+/** The changes of `undo`, where the deletion of an object that the apply created names that very
+ * object, so one made since under its name stays; `undefined` when an object cannot be named. */
+export function undoing(
+  undo: readonly Change[],
+  applied: readonly Applied[],
 ): Change[] | undefined {
-  if (changes.length === 0) return undefined
-  // Objects written as YAML: every object the apply wrote, the last created deleted first.
-  if (changes.every((c) => c.op === "create" && c.yaml)) {
-    const deletes = applied.map((a) =>
-      deletionOf({ ...a.target, resourceVersion: a.resourceVersion }),
-    )
-    return deletes.length > 0 && deletes.every((d): d is Change => d !== undefined)
-      ? deletes.toReversed()
-      : undefined
+  const changes: Change[] = []
+  for (const change of undo) {
+    if (change.op !== "delete") {
+      changes.push(change)
+      continue
+    }
+    const { resource, name } = change
+    const uid = applied.find(
+      ({ target }) => target.plural === resource.resource && target.name === name,
+    )?.uid
+    if (!uid) return undefined
+    changes.push({ ...change, uid })
   }
-  const undo: Change[] = []
-  for (const change of changes) {
-    const one = undoOne(change, plan, applied)
-    if (!one) return undefined
-    undo.push(one)
-  }
-  return undo
-}
-
-/** The change that undoes one creation or scale. */
-function undoOne(change: Change, plan: Previewed, applied: readonly Applied[]): Change | undefined {
-  if (change.op === "create") {
-    const object = change.object
-    const created = applied.find(
-      (a) => a.target.kind === object?.kind && a.target.name === object.metadata.name,
-    )
-    return created
-      ? deletionOf({ ...created.target, resourceVersion: created.resourceVersion })
-      : undefined
-  }
-  if (change.op !== "scale") return undefined
-  const before = replicasBefore(plan, change.workload)
-  if (before === undefined || before === change.replicas) return undefined
-  return { op: "scale", workload: change.workload, replicas: before }
+  return changes
 }
 
 /** The deletion of an object just created, at the version it was created at; `undefined` when

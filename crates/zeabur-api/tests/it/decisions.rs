@@ -111,6 +111,23 @@ mod tests {
         assert_eq!(project["undo"], Value::Null, "{project}");
     }
 
+    #[tokio::test]
+    async fn a_deleted_database_names_the_services_that_use_it() {
+        let cluster = cluster();
+        with_mongodb(&cluster, &json!([]));
+        cluster.update(|s| {
+            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let pod = web.spec.as_mut().unwrap().template.spec.as_mut().unwrap();
+            pod.containers[0].env = serde_json::from_value(json!([{"name": "MONGO_URL",
+                "value": "mongodb://mongo-rs0.shop.svc.cluster.local:27017/app"}]))
+            .unwrap();
+        });
+        let mongo = json!([{"op": "delete", "name": "mongo", "owned": true,
+            "resource": resource("psmdb.percona.com", "v1", "perconaservermongodbs")}]);
+        let read = decision(&cluster, &mongo).await;
+        assert_eq!(read["deletion"]["affected"], json!([web()]), "{read}");
+    }
+
     /// The disk shows with its size and backup also while it is only offered.
     #[tokio::test]
     async fn a_backup_that_did_not_read_is_not_no_backup() {

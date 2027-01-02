@@ -15,7 +15,6 @@ import { toProblem, type Problem, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { planProject } from "@/api/zeabur"
 import { useApplyReviewed } from "@/components/plan/apply-reviewed"
-import { describe } from "@/components/plan/describe"
 import type { Draft } from "@/components/plan/draft"
 import { DraftEdits } from "@/components/plan/draft-edits"
 import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
@@ -23,7 +22,7 @@ import { failureOf } from "@/components/plan/failure"
 import { toastRefusal, usePlanner, type PlanAsk, type PlanHooks } from "@/components/plan/planner"
 import { useI18n, useSentence, useT } from "@/i18n"
 import { currentRollout, editing, nextBar, type Bar } from "@/model/draft-apply"
-import { needsDraftReview } from "@/model/draft-review"
+import { asksMore } from "@/model/decision"
 import type { Service } from "@/model/service"
 import { useGoBack, useRollout } from "@/routes/service/standing"
 import { Progress, RollBack } from "@/routes/service/status-card"
@@ -99,7 +98,7 @@ function useDraftApply(props: Props) {
     },
   }
   const planner = usePlanner(project, draft.applied, true, hooks)
-  const apply = useApplyReviewed(project, planner.reopen, { onApplied: draft.applied, hooks })
+  const apply = useApplyReviewed(project, planner.reopen)
   const submit = async () => {
     if (bar.phase !== "editing" || !draft.count || draft.blocked !== undefined) return
     dispatch({ type: "submitted" })
@@ -111,16 +110,15 @@ function useDraftApply(props: Props) {
       else toastRefusal(t, locale)(error)
       return
     }
-    const summary = describe(t, ask, plan, () => service.replicas ?? undefined)
-    if (needsDraftReview(plan, summary, bar.refusal ? undefined : effect?.expected, ask.skipped)) {
+    if (asksMore(plan.decision)) {
       dispatch({ type: "review" })
       planner.reopen(ask, undefined, plan)
-    } else apply(ask, plan)
+    } else void apply(ask, plan, { onApplied: draft.applied, hooks })
   }
   return {
     bar,
     pending,
-    effect: effect?.text,
+    effect,
     current,
     error,
     submit,

@@ -137,17 +137,19 @@ pub struct DataFacts {
     /// How large the disk is, a Kubernetes quantity; absent for a database.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,
-    /// Its newest backup.
-    pub last_backup: LastBackup,
+    /// Its newest backup; absent for a disk of a database, which is backed up with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_backup: Option<LastBackup>,
 }
 
 /// What a deletion takes with it that the plan's objects do not say.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DeletionFacts {
-    /// The services that connect to what goes, as the project shows its connections.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub affected: Vec<WorkloadRef>,
+    /// The services that connect to what goes, as the project shows its connections; absent when
+    /// that did not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub affected: Option<Vec<WorkloadRef>>,
     /// The disks and databases.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<DataFacts>,
@@ -165,7 +167,7 @@ pub struct Decision {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub type_name: Option<String>,
     /// The changes that take it back, planned like any other; absent when it cannot be taken back.
-    /// The deletion of an object that the plan creates gets its `resourceVersion` from the apply.
+    /// The deletion of an object that the plan creates gets its `uid` from the apply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<Vec<Change>>,
     /// For a deletion, what else a person needs to know.

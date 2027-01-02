@@ -20,7 +20,7 @@ export interface OpInfo<O extends Op> {
     t: Translate,
     change: ChangeOf<O>,
     changes: readonly Change[],
-    risk?: Schemas.Risk,
+    decision?: Pick<Schemas.Decision, "reasons">,
   ) => string
 }
 

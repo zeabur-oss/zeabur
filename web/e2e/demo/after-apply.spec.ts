@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test"
 import { strToU8, zipSync } from "fflate"
 
 import type { Schemas } from "../../src/api/client"
-import { gate, projectDocument } from "../api"
+import { asking, gate, projectDocument } from "../api"
 import { expect, test } from "../fixtures"
 
 const applies = "**/api/v1/projects/shop/apply"
@@ -370,7 +370,7 @@ test("the folder goes up when its plan is confirmed after the person left the fo
     await until
     await route.fulfill({
       response,
-      json: { ...plan, risk: { level: "high", reasons: plan.risk.reasons } },
+      json: asking(plan),
     })
   })
   const sent = page.waitForRequest(

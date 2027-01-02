@@ -184,3 +184,9 @@ export const storesOf = (
   project: string,
   objectStorage: Answer<"getProject">["objectStorage"],
 ) => change(page, "getProject", [project], (document) => ({ ...document, objectStorage }))
+
+/** `plan`, which now asks before it is applied. */
+export const asking = (plan: api.PlanResponse): api.PlanResponse => ({
+  ...plan,
+  decision: { ...plan.decision, answer: "ask", reasons: [{ reason: "warning" }] },
+})

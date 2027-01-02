@@ -6,8 +6,9 @@ import type { Schemas } from "@/api/client"
 import { projectPlanQuery } from "@/api/queries/projects"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Label } from "@zeabur-oss/design-system/components/label"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
+import { backupText } from "@/components/plan/deletion-rows"
 import type { Open } from "@/components/plan/shell"
 import {
   asChosen,
@@ -43,6 +44,7 @@ export function useOwnedPlan({ project, ask: given, initial, attempt }: Open) {
 export function OwnedChoice({
   service,
   offered,
+  data = [],
   disabled,
   onChoose,
 }: {
@@ -50,11 +52,14 @@ export function OwnedChoice({
   service: boolean
   /** Nothing to choose from shows nothing. */
   offered: Offered[] | undefined
+  /** The size and the backup of each disk. */
+  data?: Schemas.DataFacts[]
   disabled: boolean
   /** The objects now chosen. */
   onChoose: (chosen: Schemas.ObjectName[]) => void
 }) {
   const t = useT()
+  const { locale } = useI18n()
   if (!offered) return null
   return (
     <fieldset className="mt-4 flex flex-col gap-2" disabled={disabled}>
@@ -64,6 +69,9 @@ export function OwnedChoice({
       </p>
       <ul className="flex flex-col gap-1.5">
         {offered.map(({ object, selected, repositoryOnly }) => {
+          const facts = data.find(
+            (d) => d.object.kind === object.kind && d.object.name === object.name,
+          )
           const id = `owned-${object.kind}-${object.name}`
           return (
             <li key={`${object.kind}/${object.name}`} className="flex items-center gap-2">
@@ -81,9 +89,11 @@ export function OwnedChoice({
                 {repositoryOnly ? (
                   <span className="type-meta text-muted-foreground">{t("builds.alsoPushes")}</span>
                 ) : null}
-                {object.kind === "PersistentVolumeClaim" ? (
+                {facts ? (
                   <span className="type-meta text-muted-foreground">
-                    {t("plan.ownedChoiceData")}
+                    {[facts.size, facts.lastBackup && backupText(t, locale, facts.lastBackup)]
+                      .filter(Boolean)
+                      .join(t("common.sep"))}
                   </span>
                 ) : null}
               </Label>

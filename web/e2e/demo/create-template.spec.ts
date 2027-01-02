@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import { asking } from "../api"
 import { expect, test } from "../fixtures"
 
 const form = (id: string, project = "shop") => `/projects/${project}/create/template/${id}`
@@ -60,7 +61,7 @@ test("a plan with something to decide is shown before anything is applied", asyn
     const plan = await response.json()
     await route.fulfill({
       response,
-      json: { ...plan, risk: { level: "high", reasons: plan.risk.reasons } },
+      json: asking(plan),
     })
   })
   await page.goto(form("memos"))
