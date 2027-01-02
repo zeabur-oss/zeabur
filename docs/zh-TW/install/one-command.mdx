@@ -24,6 +24,23 @@ description: 在一台全新的 Linux 伺服器上，先用 Zeatend 裝好 Kuber
 
 每台伺服器另外要有至少 30 GiB 的磁碟空間。
 
+### 小型伺服器裝得下什麼
+
+下表是實測的剩餘記憶體。伺服器有 2 個 CPU 和 2 GB 或 4 GB 記憶體，K3s 由 Zeatend 安裝。應用程式是 Umami 加上 PostgreSQL 資料庫，每秒有一次造訪，測試時沒有人登入 Zeabur 開源版。
+
+| 執行的項目 | 2 GB 剩餘 | 4 GB 剩餘 |
+|---|---|---|
+| K3s | 980 MiB | 2,760 MiB |
+| K3s 和 Zeabur 開源版 | 800 MiB | 2,670 MiB |
+| Zeabur 開源版和 VictoriaMetrics | 480 MiB | 2,300 MiB |
+| Zeabur 開源版和應用程式 | 520 MiB | 未測量 |
+| Zeabur 開源版、VictoriaMetrics 和應用程式 | 裝不下 | 1,920 MiB |
+
+- **2 GB 的伺服器**，VictoriaMetrics 和附資料庫的應用程式只能選一個。兩個都裝時，應用程式需要的記憶體超過伺服器還能分配的量，Kubernetes 不會啟動應用程式。應用程式執行時，從 Git 建置也因為同樣的原因無法開始。
+- **4 GB 的伺服器**，裝了 VictoriaMetrics 和應用程式後，還能再加一個元件。加上 VictoriaLogs、Traefik 的請求指標、CrowdSec 或一次建置，約剩 1,700 MiB；加上 Longhorn 約剩 1,400 MiB。Trivy 掃描映像檔時，剩餘記憶體會降到約 1,000 MiB。這些元件全部同時忙碌時，最低只剩 145 MiB，部分 Pod 也重新啟動過，要全部使用請選更大的伺服器。
+
+兩種大小的伺服器重新開機後，所有項目都會自動恢復，Zeabur 開源版在 1 分鐘內，應用程式在 3 分鐘內。
+
 <Steps>
 <Step>
 
