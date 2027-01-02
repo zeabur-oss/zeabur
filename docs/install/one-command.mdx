@@ -24,6 +24,23 @@ How much memory each server needs depends on what you'll do:
 
 Each server also needs at least 30 GiB of disk.
 
+### What fits on a small server
+
+The table shows the free memory measured on servers with 2 CPUs and 2 or 4 GB of memory, with K3s set up by Zeatend. The app is Umami with a PostgreSQL database and one visit per second, and nobody was signed in to Zeabur OSS.
+
+| What runs | Free on 2 GB | Free on 4 GB |
+|---|---|---|
+| K3s | 980 MiB | 2,760 MiB |
+| K3s and Zeabur OSS | 800 MiB | 2,670 MiB |
+| Zeabur OSS and VictoriaMetrics | 480 MiB | 2,300 MiB |
+| Zeabur OSS and the app | 520 MiB | Not measured |
+| Zeabur OSS, VictoriaMetrics, and the app | Doesn't fit | 1,920 MiB |
+
+- **On 2 GB,** choose between VictoriaMetrics and an app with a database. With both, the app asks for more memory than the server can still give, so Kubernetes doesn't start it. A build from Git didn't start next to the app for the same reason.
+- **On 4 GB,** VictoriaMetrics and the app leave room for one more component. VictoriaLogs, Traefik request metrics, CrowdSec, or one build left about 1,700 MiB free, and Longhorn about 1,400 MiB. Trivy took free memory down to about 1,000 MiB while it scanned images. With all of them busy at once, only 145 MiB was left at the lowest point and some pods restarted, so use a larger server for that.
+
+After a server restart, everything came back by itself on both sizes: Zeabur OSS within one minute, and the app within three.
+
 <Steps>
 <Step>
 
