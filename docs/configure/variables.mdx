@@ -66,7 +66,7 @@ Return to **Overview** and wait for the replicas to be ready. Then check the app
 </Step>
 </Steps>
 
-Before applying, click **Discard** to drop the changes. To undo changes you've already applied, restore the previous values, then review and apply again.
+Before applying, click **Discard** to drop the changes. After applying, click **Undo** at the bottom of the page to go back to the previous version of the service. Values in secrets can't be undone, because Zeabur OSS doesn't keep the old ones.
 
 ## Keep a variable secret
 
@@ -121,7 +121,7 @@ Open the other service's **Variables** tab, open the **⋯** menu next to **Add 
 - **All keys**: Every key becomes an environment variable, including keys added later.
 - **One key**: Select a **Key**, then set the **Variable name** in the container. For example, read `api-token` as `API_TOKEN`.
 
-This side panel has its own **Review changes** and apply steps. It doesn't add changes to the draft at the bottom of the service page. After you apply, long-running services replace their replicas, and the new replicas read these variables.
+Click **Save**. This side panel applies its change on its own and doesn't add it to the draft at the bottom of the service page. Long-running services then replace their replicas, and the new replicas read these variables.
 
 </Step>
 <Step>

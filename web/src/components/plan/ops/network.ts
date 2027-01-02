@@ -34,7 +34,7 @@ export const networkOps: OpsOf<
 > = {
   addDomain: {
     sentence: (t, c) => t("confirm.addDomain", c.hostname, c.workload.name),
-    action: (t) => t("action.addDomain"),
+    action: (t) => t("net.makePublic"),
   },
   renameDomain: {
     sentence: (t, c) => t("confirm.renameDomain", c.from),

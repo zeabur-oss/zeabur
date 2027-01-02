@@ -155,9 +155,6 @@ test("a distroless image's claim is read through a debug container", async ({ pa
   const offer = panel(page)
   await expect(offer).toContainText("Can't show the files in this image", { timeout: 30_000 })
   await offer.getByRole("button", { name: "Add a debug container", exact: true }).click()
-  const dialog = page.getByRole("dialog", { name: "Add a debug container" })
-  // The review names the op as the terminal does.
-  await dialog.getByRole("button", { name: "Open debug terminal", exact: true }).click()
   await expect(offer).toContainText("Only files mounted in the debug container", {
     timeout: 60_000,
   })

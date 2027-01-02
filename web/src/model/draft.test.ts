@@ -89,20 +89,15 @@ describe("draft", () => {
     expect(mergeChanges([from("web")], [from("web-api")])).toEqual([from("web"), from("web-api")])
   })
 
-  test("a workload's staged domains: those added, and edits of its routes' hosts", () => {
-    const other = { kind: "Deployment", name: "web" } as Schemas.WorkloadRef
+  test("the staged edits of a service's own hosts", () => {
     const route = { kind: "Ingress", name: "api" } as Schemas.RouteRef
-    const { added, edits } = stagedDomains(
+    const edits = stagedDomains(
       [
-        { op: "addDomain", workload, hostname: "a.example.com" },
-        { op: "addDomain", workload: other, hostname: "b.example.com" },
         { op: "removeDomain", route, hostname: "old.example.com" },
         { op: "renameDomain", route: { ...route, name: "web" }, from: "c.example.com", to: "d" },
       ],
-      workload,
       ["api"],
     )
-    expect(added.map((c) => c.hostname)).toEqual(["a.example.com"])
     expect([...edits.keys()]).toEqual(["api/old.example.com"])
   })
 

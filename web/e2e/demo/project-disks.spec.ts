@@ -1,4 +1,7 @@
+import type { Locator } from "@playwright/test"
+
 import type { Schemas } from "../../src/api/client"
+import { change } from "../api"
 import { expect, test } from "../fixtures"
 
 test("the disks of a project are one page, with one action on each", async ({ page }) => {
@@ -12,53 +15,58 @@ test("the disks of a project are one page, with one action on each", async ({ pa
   await table.getByRole("button", { name: "Edit redis" }).click()
   const drawer = page.getByRole("dialog")
   await drawer.getByRole("textbox", { name: "Size" }).fill("4Gi")
-  await drawer.getByRole("button", { name: "Review changes" }).click()
-  await expect(page.getByRole("dialog", { name: "Change a disk of redis" })).toBeVisible()
+  await expect(drawer.getByRole("button", { name: "Save", exact: true })).toBeEnabled()
   await page.getByRole("button", { name: "Cancel" }).click()
 
   await table.getByRole("button", { name: "Delete old-uploads" }).click()
-  const confirm = page.getByRole("dialog", { name: "Delete old-uploads" })
+  const confirm = page.getByRole("dialog", { name: "Delete disk old-uploads" })
   await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeDisabled()
-  await confirm.getByRole("checkbox").check()
+  await confirm.getByRole("textbox").fill("old-uploads")
   await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeEnabled()
 })
 
 test("a disk whose backups can't be restored is deleted with the offer to back up first", async ({
   page,
 }) => {
-  const succeeded: Schemas.BackupRun = {
-    name: "old-uploads-1",
-    outcome: "succeeded",
-    provider: "k8up",
-    targets: [{ kind: "volume", name: "old-uploads" }],
-    finishedAt: "2026-10-26T02:00:00Z",
-  }
-  const deletionOf = async (backups: Partial<Schemas.BackupCoverage>) => {
-    await page.unroute("**/api/v1/projects/shop/backups")
-    await page.route("**/api/v1/projects/shop/backups", async (route) => {
+  const at = "2026-10-26T02:00:00Z"
+  const deletionOf = async (
+    lastBackup: Schemas.LastBackup,
+    backups: Partial<Schemas.BackupCoverage>,
+  ) => {
+    await page.unrouteAll()
+    // The plan says what the newest backup is; the list of backups, whether to offer one.
+    await page.route("**/api/v1/projects/shop/plan", async (route) => {
       const response = await route.fetch()
-      const found = (await response.json()) as Schemas.ProjectBackups
-      const coverage = found.coverage.map((c) =>
-        c.target.name === "old-uploads" ? { ...c, points: [succeeded], ...backups } : c,
-      )
-      await route.fulfill({ response, json: { ...found, coverage } })
+      const plan = (await response.json()) as Schemas.PlanResponse
+      const deletion = plan.decision.deletion
+      if (!deletion) throw new Error("the plan deletes nothing")
+      const data = (deletion.data ?? []).map((facts) => ({ ...facts, lastBackup }))
+      const decision = { ...plan.decision, deletion: { ...deletion, data } }
+      await route.fulfill({ response, json: { ...plan, decision } })
     })
+    await change(page, "getProjectBackups", ["shop"], (found) => ({
+      ...found,
+      coverage: found.coverage.map((c) =>
+        c.target.name === "old-uploads" ? { ...c, ...backups } : c,
+      ),
+    }))
     await page.goto("/projects/shop/data")
     await page.getByRole("button", { name: "Delete old-uploads" }).click()
-    return page.getByRole("dialog", { name: "Delete old-uploads" })
+    return page.getByRole("dialog", { name: "Delete disk old-uploads" })
   }
-  await expect(await deletionOf({ restorableTo: "2026-10-26T02:00:00Z" })).toContainText(
-    "Its last backup is from",
-  )
-  const ran = await deletionOf({})
-  await expect(ran).toContainText(/Its last backup ended .* No disk restore point is listed/)
-  await expect(ran.getByRole("button", { name: "Back up first" })).toBeVisible()
-  const none = await deletionOf({ points: [], backedUp: false })
-  await expect(none).toContainText("This disk has no backup.")
-  await expect(none.getByRole("button", { name: "Back up first" })).toBeVisible()
-  await expect(await deletionOf({ state: "unknown", points: [] })).toContainText(
-    "Disk backup records unavailable",
-  )
+  const first = (dialog: Locator) => dialog.getByRole("button", { name: "Back up first" })
+  const good = await deletionOf({ type: "restorable", at }, { restorableTo: at })
+  await expect(good).toContainText("Last backup Oct 26")
+  await expect(first(good)).toHaveCount(0)
+  const ran = await deletionOf({ type: "finished", at }, {})
+  await expect(ran).toContainText(/Last backup finished .* but no restore point is listed/)
+  await expect(first(ran)).toBeVisible()
+  const none = await deletionOf({ type: "none" }, { points: [], backedUp: false })
+  await expect(none).toContainText("No backup")
+  await expect(first(none)).toBeVisible()
+  const unread = await deletionOf({ type: "unread" }, { state: "unknown", points: [] })
+  await expect(unread).toContainText("Couldn't read the backup records")
+  await expect(unread).not.toContainText("No backup")
 })
 
 test("claims that could not be read are not reported as no disks", async ({ page }) => {

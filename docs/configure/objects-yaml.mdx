@@ -3,7 +3,7 @@ title: Create and edit objects with YAML
 description: Paste YAML in a project to create any Kubernetes object, or edit or delete the objects a service is made of.
 ---
 
-Use YAML for settings the forms don't cover. On the project's **Kubernetes objects** page, click **Create** and paste YAML to create a ConfigMap, Deployment, Service, or any custom resource the cluster provides. To change an existing object, select the service it belongs to, choose the object in the list, and edit its YAML. Every write opens a review screen before you confirm and apply it.
+Use YAML for settings the forms don't cover. On the project's **Kubernetes objects** page, click **Create** and paste YAML to create a ConfigMap, Deployment, Service, or any custom resource the cluster provides. To change an existing object, select the service it belongs to, choose the object in the list, and edit its YAML. When you edit an object, Zeabur OSS shows the changed lines before it writes them.
 
 ## Before you start
 
@@ -93,7 +93,7 @@ You can omit `namespace`. Zeabur OSS fills in the current project.
 
 ### Check issues and creation order
 
-Beside the YAML, the editor notes permissions you may lack; click a line number to jump to it. **Review changes** checks the rest and says what to fix:
+Beside the YAML, the editor notes permissions you may lack; click a line number to jump to it. **Create** or **Review changes** checks the rest and says what to fix:
 
 - Invalid YAML or a missing `apiVersion`, `kind`, or `metadata.name`.
 - A cluster-wide object, such as a Namespace.
@@ -109,11 +109,9 @@ Beside the YAML, the editor notes permissions you may lack; click a line number 
 </Step>
 <Step>
 
-### Review and create
+### Create the objects
 
-Click **Review changes**, check the objects to create, and click **Create 3 objects**.
-
-![Review screen for creating 3 objects in shop, showing the creation order, services that will start, and two notices](../images/shots/objects-create-review.avif)
+Click **Create**. If the cluster warns about an object, Zeabur OSS shows the warning and asks first. Otherwise it creates all three at once.
 
 </Step>
 </Steps>
@@ -173,7 +171,7 @@ If you change a field written by `kubectl apply`, the review screen warns you: *
 
 ## Delete objects
 
-Open the object and choose **Delete** from the **⋯** menu. The review screen shows the effects of deleting the object. Confirm, then apply. Deletion can't be undone. Deleting a workload also deletes the ReplicaSets and replicas it generated.
+Open the object and choose **Delete** from the **⋯** menu. The dialog shows the effects of deleting the object. Confirm to delete it. Deletion can't be undone. Deleting a workload also deletes the ReplicaSets and replicas it generated.
 
 ## Do the same with kubectl
 

@@ -73,11 +73,12 @@ function DetailsDrawer({
     description: tooLong(description, DESCRIPTION_MAX),
   }
   const ready = !deploying && errors.name.length + errors.description.length === 0
-  const save = () => {
+  const save = (yaml?: boolean) => {
     if (!ready) return
     if (isSaved(namespace, name.trim(), description.trim(), icon)) return onClose()
     void deploy({
       title: t("title.details", namespace.name),
+      yaml,
       changes: [
         {
           op: "details",
@@ -97,6 +98,7 @@ function DetailsDrawer({
         <ReviewFooter
           onCancel={onClose}
           onReview={save}
+          yaml
           disabled={!ready}
           label={t("projectSettings.save")}
         />

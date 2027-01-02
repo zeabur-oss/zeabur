@@ -100,6 +100,24 @@ export const toast = (page: Page, title: string) =>
     .filter({ hasText: title })
     .first()
 
+/** Presses `button` and applies its plan: a plan that asks shows its dialog titled `title`, and
+ * the dialog's last button names the change. */
+export async function applyWith(page: Page, button: Locator, title: string) {
+  const planned = page.waitForResponse((response) =>
+    /^\/api\/v1\/projects\/[^/]+\/plan$/.test(new URL(response.url()).pathname),
+  )
+  await button.click()
+  const { decision } = (await (await planned).json()) as PlanResponse
+  if (decision.answer === "ask") {
+    const dialog = page.getByRole("dialog", { name: title })
+    // A drawer's plan step loads first with only Close, so its Back (a dialog's Cancel) comes first.
+    await expect(dialog.getByRole("button", { name: /^(Back|Cancel)$/ })).toBeVisible()
+    await dialog.getByRole("button").last().click()
+    await expect(dialog).toHaveCount(0)
+  }
+  await expect(toast(page, "Applied")).toBeVisible({ timeout: 30_000 })
+}
+
 /** Turns "Open to the internet" on, at the suggested domain or, without one, at `host`. */
 export async function openToInternet(form: Locator, host: string) {
   const open = form.getByRole("switch", { name: "Open to the internet" })

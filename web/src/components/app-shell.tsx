@@ -111,7 +111,14 @@ export function AppShell() {
         <CopyRefused />
         <TerminalCommandDialog />
         <Suspense fallback={<div aria-live="polite" />}>
-          <Toaster theme={theme} position="bottom-right" containerAriaLabel={t("toast.region")} />
+          {/* Above the buttons at the end of a bar or a drawer. */}
+          <Toaster
+            theme={theme}
+            position="bottom-right"
+            offset={{ bottom: 80 }}
+            mobileOffset={{ bottom: 80 }}
+            containerAriaLabel={t("toast.region")}
+          />
         </Suspense>
       </ComponentInstalls>
     </TooltipProvider>

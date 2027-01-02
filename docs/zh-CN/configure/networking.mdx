@@ -62,7 +62,7 @@ kubectl -n demo expose deployment web --port=8080
 
 ### 检查并应用
 
-点击**检查变更**，确认后应用。
+点击**开放端口**就会立即开放。想关闭时，点击通知中的**撤销**。
 
 </Step>
 <Step>
@@ -80,7 +80,7 @@ kubectl -n demo expose deployment web --port=8080
 
 ServiceLB 会在每个节点监听外部端口，因此整个集群内同一个外部端口只能开放一次。同一项目中已有 LoadBalancer Service 使用相同协议开放了同一个外部端口时，Zeabur 开源版会拒绝。
 
-要关闭端口，点击对应 Service 的**关闭**，检查后应用。
+要关闭端口，点击对应 Service 的**关闭**再确认，之后外部就无法从这个端口连接。
 
 ## 用连接规则限制入站和出站连接
 

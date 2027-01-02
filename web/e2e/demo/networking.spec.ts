@@ -76,18 +76,23 @@ test("a domain's check that was not read again keeps what the last one found", a
   await expect(block).toContainText("Add this record at your DNS provider")
 })
 
-test("a domain is added in a dialog that says what it still needs", async ({ page }) => {
+test("a new domain makes the service public from its own dialog, and Undo takes it back", async ({
+  page,
+}) => {
   await page.goto(url)
   const domains = page.getByRole("region", { name: "Domains" })
   await domains.getByRole("button", { name: "Add domain" }).click()
   const dialog = page.getByRole("dialog", { name: "Add domain" })
   await dialog.getByRole("textbox", { name: "Domain" }).fill("new.example.org")
   await expect(dialog).toContainText("add a record at your DNS provider")
-  await dialog.getByRole("button", { name: "Add to changes" }).click()
+  await expect(dialog).toContainText("Anyone can open the service at new.example.org.")
+  await dialog.getByRole("button", { name: "Make public" }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(domains.getByRole("listitem").filter({ hasText: "new.example.org" })).toContainText(
-    "New",
-  )
+  const added = domains.getByRole("listitem").filter({ hasText: "new.example.org" })
+  await expect(added).toBeVisible()
+  await expect(page.locator("[data-slot=draft-bar]")).toHaveCount(0)
+  await page.getByRole("button", { name: "Undo" }).click()
+  await expect(added).toHaveCount(0)
 })
 
 test("a domain's page has every setting, by keyboard on a phone", async ({ page }) => {
@@ -169,16 +174,17 @@ test("a chosen Gateway stays when the new domain does not fit", async ({ page })
   const field = dialog.getByRole("textbox", { name: "Domain" })
   const route = dialog.getByRole("combobox", { name: "Route" })
   await field.fill("shop.a.test")
+  await dialog.getByRole("button", { name: "Advanced" }).click()
   await route.click()
   await page.getByRole("option", { name: /edge\/public/ }).click()
   await field.fill("shop.b.test")
   await expect(route).toContainText("edge/public")
   await expect(dialog).toContainText("Choose another Gateway or Ingress")
-  await expect(dialog.getByRole("button", { name: "Add to changes" })).toBeDisabled()
+  await expect(dialog.getByRole("button", { name: "Make public" })).toBeDisabled()
   await field.press("Enter")
   await route.click()
   await page.getByRole("option", { name: /Ingress/ }).click()
-  await dialog.getByRole("button", { name: "Add to changes" }).click()
+  await dialog.getByRole("button", { name: "Make public" }).click()
   await expect(dialog).toBeHidden()
 })
 

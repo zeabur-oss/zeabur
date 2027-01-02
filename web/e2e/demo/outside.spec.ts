@@ -16,9 +16,7 @@ test("a namespace that is not a project opens, and says how to add it", async ({
   await page.goBack()
 
   await page.getByRole("button", { name: "Add to Zeabur OSS" }).click()
-  await expect(page.getByRole("dialog", { name: "Add intranet to Zeabur OSS" })).toContainText(
-    "Nothing in it changes.",
-  )
+  await expect(sections.getByRole("link", { name: "Settings" })).toBeVisible()
 })
 
 test("without the right to add a namespace, the button says which right is missing", async ({

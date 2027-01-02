@@ -106,7 +106,7 @@ wget -qO- http://localhost:8080/healthz
 
 ### 镜像没有 shell 时
 
-distroless 这类精简镜像没有 shell，终端会说明这一点，并显示**打开调试终端**。点击后检查并应用，同一个副本中会多一个 busybox 调试容器，名称以 `zeabur-debug-` 开头。这需要 `pods/ephemeralcontainers` 的 `patch` 权限。调试容器可以看到应用正在运行的进程，也会挂载相同的卷（用 `subPath` 挂载的除外）。
+distroless 这类精简镜像没有 shell，终端会说明这一点，并显示**打开调试终端**。点击后，同一个副本中会多一个 busybox 调试容器，名称以 `zeabur-debug-` 开头。这需要 `pods/ephemeralcontainers` 的 `patch` 权限。调试容器可以看到应用正在运行的进程，也会挂载相同的卷（用 `subPath` 挂载的除外）。
 
 ![镜像没有 shell 时的终端，说明镜像不含 shell，并提供打开调试终端的按钮](../images/shots/terminal-no-shell.avif)
 

@@ -60,13 +60,14 @@ export function BuildDrawer({
     !deploying &&
     (!custom || (kinds.some((k) => numbers[k] !== "") && kinds.every((k) => !problemOf(k))))
 
-  const save = () => {
+  const save = (yaml?: boolean) => {
     if (!ready || !gate.open) return
     const values = { buildMemory: valueOf("buildMemory"), buildCpu: valueOf("buildCpu") }
     if (kinds.every((kind) => values[kind] === (namespace[kind] ?? ""))) return onClose()
     void deploy({
       title: t("title.buildLimits", namespace.name),
       changes: [buildLimitsChange(values)],
+      yaml,
     })
   }
   return (
@@ -78,6 +79,7 @@ export function BuildDrawer({
           note={t("projectSettings.buildWhen")}
           onCancel={onClose}
           onReview={save}
+          yaml
           disabled={!ready}
           gate={gate}
           label={t("projectSettings.save")}

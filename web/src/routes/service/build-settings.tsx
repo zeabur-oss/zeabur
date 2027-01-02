@@ -253,10 +253,10 @@ function BuildOptionsDrawer({
     set: parsed.variables,
     outputDir: outputDir.change,
   })
-  const review = () => {
+  const review = (yaml?: boolean) => {
     setTried(true)
     if (Object.values(problems).some(Boolean) || !change) return
-    step.plan({ title: t("title.buildOptions", build.name), changes: [change] })
+    step.plan({ title: t("title.buildOptions", build.name), changes: [change], yaml })
   }
   const shown = (problem: unknown, text: string) => (tried && problem ? [text] : [])
   const path = (key: "directory" | "dockerfile", placeholder: string) => (
@@ -282,7 +282,15 @@ function BuildOptionsDrawer({
       onClose={onClose}
       title={t("buildOptions.title")}
       description={t("buildOptions.hint")}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={!change} />}
+      footer={
+        <ReviewFooter
+          onCancel={onClose}
+          onReview={review}
+          yaml
+          disabled={!change}
+          label={t("action.save")}
+        />
+      }
     >
       <ReviewForm onReview={review}>
         {path("directory", "apps/web")}

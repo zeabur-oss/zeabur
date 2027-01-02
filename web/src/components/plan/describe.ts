@@ -14,19 +14,42 @@ import {
 } from "@/components/plan/groups"
 import { actionOfChange, rolling, sentenceOf } from "@/components/plan/ops"
 import { kindName } from "@/i18n/kind-name"
-import { replaced } from "@/model/draft-review"
 import { editCount, partOf } from "@/model/draft"
-import { replicasBefore, undoOf, type PodsOf } from "@/model/undo"
+import { toolNotes } from "@/model/managed"
+import { replicasBefore, type PodsOf } from "@/model/undo"
 
 type Change = Schemas.Change
 type WorkloadRef = Schemas.WorkloadRef
-type Reason = Schemas.RiskReason
+type Reason = Schemas.AskReason
+/** Why the plan asks, as its button and its sentences read it. */
+type Reasons = Pick<Schemas.Decision, "reasons" | "deletion">
 type Plan = Pick<Schemas.PlanResponse, "objects" | "impact" | "warnings"> & {
   preview?: Schemas.Preview
-  risk?: Schemas.Risk
+  decision?: Reasons
 }
 
 const same = (a: WorkloadRef, b: WorkloadRef) => a.kind === b.kind && a.name === b.name
+
+const workloadKinds = new Set(["Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"])
+
+/** A workload the plan creates starts its replicas; it replaces none. */
+const created = (o: Schemas.Plan["objects"][number]) =>
+  o.write.type === "create" || (o.write.type === "apply" && o.before == null)
+
+/** The workloads whose replicas the plan replaces. */
+export function replaced(plan: Pick<Schemas.Plan, "objects">): WorkloadRef[] {
+  return plan.objects
+    .filter(
+      (o) =>
+        workloadKinds.has(o.target.kind) &&
+        !created(o) &&
+        o.changes.some((c) => c.path === "spec.template" || c.path.startsWith("spec.template.")),
+    )
+    .map((o) => ({
+      kind: o.target.kind as WorkloadRef["kind"],
+      name: o.target.name,
+    }))
+}
 
 /** What a container starts now; nothing for its image's own command. */
 export type StartOf = (
@@ -40,39 +63,6 @@ function stopsFirst(plan: Plan, workload: WorkloadRef): boolean {
   return strategy === "Recreate" || strategy === "OnDelete"
 }
 
-/** A value of a build variable goes with its key, or with the Secret of the last one. */
-const buildValuesGo = (t: Translate, ask: Asked) =>
-  ask.changes.some((c) => c.op === "buildOptions") ? t("risk.deletesKeys") : undefined
-
-/** `undefined` where the sentence of what happens already says it. */
-const consequences: Record<Reason, ((t: Translate, ask: Asked) => string | undefined) | undefined> =
-  {
-    interrupts: undefined,
-    scaleToZero: undefined,
-    deletesKeys: buildValuesGo,
-    rollback: undefined,
-    storage: undefined,
-    yamlEdit: undefined,
-    removesDomain: undefined,
-    isolates: (t, ask) =>
-      ask.changes.some((c) => c.op === "egressLimit")
-        ? undefined
-        : t("confirm.isolates", ask.service?.name),
-    isolatesProject: (t) => t("confirm.isolatesProject"),
-    opensPort: (t) => t("risk.opensPort"),
-    deletes: buildValuesGo,
-  }
-
-/** The consequences the plan's risk reasons have beyond its lines, as one text. */
-function consequenceOf(
-  t: Translate,
-  risk: Schemas.Risk | undefined,
-  ask: Asked,
-): string | undefined {
-  const said = (risk?.reasons ?? []).flatMap((c) => consequences[c.reason]?.(t, ask) ?? [])
-  return said.length > 0 ? t("common.sentences", said) : undefined
-}
-
 interface Fact {
   text: string
   tone?: "ok" | "warn"
@@ -84,10 +74,9 @@ export interface CommandChange {
 }
 
 export interface Description {
-  /** A change has no sentence. */
-  incomplete?: boolean
+  /** Why one change asks, beyond its own line. */
   consequence?: string
-  /** For several changes of high risk: what they put at risk, together. */
+  /** Why several changes ask, together. */
   risk?: string
   lines: string[]
   /** The full names behind a line's "and N more", by line. */
@@ -97,7 +86,7 @@ export interface Description {
   action: string
   /** The workloads whose replicas the lines or the facts already speak of. */
   said: WorkloadRef[]
-  /** What it costs beyond the lines: whether data stays, whether it can be undone. */
+  /** What it costs beyond the lines: whether data stays. */
   cost?: string
   /** For many changes: the conclusion, kept in view above the groups. */
   facts?: Fact[]
@@ -146,8 +135,9 @@ export function describe(
     if (rest.length > 0) more[line] = names
     return line
   }
-  const consequence = consequenceOf(t, plan.risk, ask)
-  const risk = riskOf(t, plan, ask, named)
+  const why = reasonsSaid(t, plan, ask, named)
+  const risk = ask.changes.length > 1 ? why : undefined
+  const consequence = ask.changes.length > 1 ? undefined : why
   if (saysItsYaml(ask)) return { ...describeWritten(t, ask, plan), consequence, risk, more }
   const groups = groupsOf(t, ask, plan, podsOf, mountsOf)
   const { edits, outcomes } = groups
@@ -163,13 +153,12 @@ export function describe(
     ...reach.lines,
   ]
   return {
-    incomplete: sentences.some((line) => !line),
     consequence,
     risk,
     lines: [...new Set(lines)].filter((line) => !risk?.includes(line)),
     more,
     commands: commandsOf(t, ask, plan, startOf),
-    action: actionOf(t, ask, plan.risk),
+    action: actionOf(t, ask),
     said: [...spoken, ...rolled, ...scaled(ask, plan), ...reach.workloads],
     cost: costOf(t, ask, plan, mountsOf),
     facts: factsOf(t, groups, ask, plan),
@@ -362,10 +351,7 @@ function describeWritten(t: Translate, ask: Asked, plan: Plan) {
   return {
     lines,
     commands: {},
-    action:
-      one?.after && plan.objects.length === 1
-        ? actionOf(t, { changes: [{ op: "create", object: one.after }] }, plan.risk)
-        : actionOf(t, ask, plan.risk),
+    action: one && plan.objects.length === 1 ? t("action.create") : actionOf(t, ask),
     said: [],
     cost: plan.objects.length > 1 ? t("create.noTransaction") : undefined,
     listsRemovals: false,
@@ -378,67 +364,90 @@ const isolated = (ask: Asked) =>
 
 type Named = (names: string[], sentence: (list: string) => string) => string
 
-const risks: Record<
-  Exclude<Reason, "interrupts" | "scaleToZero">,
-  (t: Translate, ask: Asked) => string | undefined
+/** The sentence of each reason; none where the data, the template or a warning says it. */
+const sentences: Record<
+  Exclude<Reason, "interrupts" | "stops">,
+  (t: Translate, ask: Asked, plan: Plan) => string | undefined
 > = {
+  deletes: (t) => t("risk.deletes"),
+  // A deletion and a loss of the preview have rows of their own.
+  losesData: (t, _, plan) =>
+    plan.decision?.deletion || plan.preview?.dataLoss.length ? undefined : t("risk.overwrites"),
   deletesKeys: (t) => t("risk.deletesKeys"),
-  rollback: (t) => t("risk.rollback"),
+  changesDatabase: (t) => t("risk.changesDatabase"),
   storage: (t, ask) =>
     ask.changes.some((c) => c.op !== "removeVolume" && c.op !== "delete")
       ? t("risk.storage")
       : undefined,
-  yamlEdit: (t) => t("confirm.yamlAsIs"),
   removesDomain: (t) => t("risk.removesDomain"),
+  closesPort: (t) => t("risk.closesPort"),
+  limitsAccess: (t) => t("risk.limitsAccess"),
   isolates: (t, ask) => t("confirm.isolates", isolated(ask)),
   isolatesProject: (t) => t("confirm.isolatesProject"),
+  makesPublic: (t) => t("risk.makesPublic"),
   opensPort: (t) => t("risk.opensPort"),
-  deletes: (t) => t("risk.deletes"),
+  opensAccess: (t) => t("risk.opensAccess"),
+  yamlEdit: (t) => t("confirm.yamlAsIs"),
+  upgradesTemplate: () => undefined,
+  otherOwner: (t, _, plan) => (toolNotes(plan).length > 0 ? undefined : t("risk.otherOwner")),
+  warning: () => undefined,
 }
 
-/** What several high-risk changes put at risk, one sentence per reason. */
-function riskOf(
+/** The reasons that a change's own sentence says. */
+const own: Partial<Record<Reason, readonly Change["op"][]>> = {
+  deletes: ["delete", "removeBuild", "deleteProject", "forceDeleteProject"],
+  deletesKeys: ["data", "env"],
+  storage: ["editMount", "swapClaim", "removeVolume"],
+  removesDomain: ["removeDomain", "renameDomain"],
+  closesPort: ["publicPort"],
+  limitsAccess: ["basicAuth", "ipAllow", "redirect", "maintenance"],
+  isolates: ["egressLimit"],
+  makesPublic: ["renameDomain"],
+  opensAccess: ["basicAuth", "ipAllow"],
+  yamlEdit: ["edit"],
+}
+
+/** What stops, or is down for a moment. */
+function stoppedSaid(
   t: Translate,
-  { risk, preview }: Plan,
-  ask: Asked,
+  plan: Plan,
+  reason: "interrupts" | "stops",
+  workloads: readonly WorkloadRef[],
   named: Named,
-): string | undefined {
-  if (ask.changes.length < 2) return undefined
-  const sentences = (risk?.reasons ?? []).flatMap(({ reason, workloads = [] }) => {
-    const names = workloads.map((w) => w.name)
-    switch (reason) {
-      case "interrupts": {
-        const affected =
-          preview?.rollouts.filter((r) => workloads.some((w) => same(w, r.workload))) ?? []
-        return affected.length === workloads.length
-          ? replaceEffects(t, affected, named).map((row) => row.title)
-          : named(names, (list) => t("restartAll.gap", list))
-      }
-      case "scaleToZero":
-        return named(names, (list) => t("risk.scaleToZero", list, names.length))
-      default:
-        return risks[reason](t, ask) ?? []
-    }
-  })
-  return sentences.length > 0 ? t("common.sentences", sentences) : undefined
+): string | string[] {
+  const names = workloads.map((w) => w.name)
+  if (reason === "stops") return named(names, (list) => t("risk.stops", list, names.length))
+  const affected =
+    plan.preview?.rollouts.filter((r) => workloads.some((w) => same(w, r.workload))) ?? []
+  return affected.length === workloads.length
+    ? replaceEffects(t, affected, named).map((row) => row.title)
+    : named(names, (list) => t("restartAll.gap", list))
 }
 
-/** Whether data stays and whether it can be undone, where that is not obvious. */
+/** Why the plan asks, one sentence per reason; for one change, those its own sentence leaves out. */
+function reasonsSaid(t: Translate, plan: Plan, ask: Asked, named: Named): string | undefined {
+  const [first] = ask.changes
+  const one = ask.changes.length === 1 ? first : undefined
+  const said = (plan.decision?.reasons ?? []).flatMap(({ reason, workloads = [] }) => {
+    if (reason === "interrupts" || reason === "stops")
+      return one || workloads.length === 0 ? [] : stoppedSaid(t, plan, reason, workloads, named)
+    if (one && own[reason]?.includes(one.op)) return []
+    return sentences[reason](t, ask, plan) ?? []
+  })
+  return said.length > 0 ? t("common.sentences", said) : undefined
+}
+
+/** Whether data stays, where that is not obvious. */
 function costOf(t: Translate, ask: Asked, plan: Plan, mountsOf: MountsOf): string | undefined {
-  const parts: string[] = []
   const touched = ask.changes.flatMap((c) =>
     c.op === "restart" || c.op === "scale" ? [c.workload] : [],
   )
   const keeping = touched.filter((w) => mountsOf(w).length > 0)
   const [one] = keeping
-  if (one && !losesDisks(plan.preview?.dataLoss ?? []))
-    parts.push(
-      touched.length === 1
-        ? t("plan.cost.dataStaysOne", one.name, t("common.list", mountsOf(one)))
-        : t("plan.cost.dataStays", keeping.length),
-    )
-  if (undoOf(ask.changes, plan)) parts.push(t("plan.cost.undo"))
-  return parts.length > 0 ? t("common.sentences", parts) : undefined
+  if (!one || losesDisks(plan.preview?.dataLoss ?? [])) return undefined
+  return touched.length === 1
+    ? t("plan.cost.dataStaysOne", one.name, t("common.list", mountsOf(one)))
+    : t("plan.cost.dataStays", keeping.length)
 }
 
 function outcomeFacts(t: Translate, groups: readonly OutcomeGroup[]): Fact[] {
@@ -531,17 +540,6 @@ function hasWarning(plan: Plan, code: Schemas.PlanWarning["type"]): boolean {
   return plan.warnings.some((w) => w.type === code)
 }
 
-/** The undo toast's title: the one change's sentence, or what the many do, counted. */
-export function undoTitle(t: Translate, undo: readonly Change[], asked: readonly Change[]): string {
-  const [one] = undo
-  if (one && undo.length === 1) return sentenceOf(t, one)
-  if (undo.every((c) => c.op === "scale"))
-    return asked.every((c) => c.op === "scale" && c.replicas === 0)
-      ? t("undo.scaleUp", undo.length)
-      : t("undo.scaleBack", undo.length)
-  return t("undo.many", undo.length)
-}
-
 const storageOps = new Set<Change["op"]>([
   "addVolume",
   "expandVolume",
@@ -560,15 +558,14 @@ const opOf = (change: Change): Change["op"] =>
     ? "create"
     : change.op
 
-/** The button's words; `risk` is the plan's, which tells an isolating policy from one that
- * lets traffic in. */
-export function actionOf(t: Translate, ask: Asked, risk?: Schemas.Risk): string {
+/** The button's words. */
+export function actionOf(t: Translate, ask: Asked): string {
   const [change] = ask.changes
   if (!change) return t("plan.apply")
   if (ask.summary) return ask.summary.action
   const many = manyAction(t, ask.changes)
   if (many) return many
-  return actionOfChange(t, change, ask.changes, risk)
+  return actionOfChange(t, change, ask.changes)
 }
 
 /** The button for changes of more than one kind, or for only creates or only storage. */

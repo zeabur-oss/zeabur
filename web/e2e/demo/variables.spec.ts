@@ -187,10 +187,10 @@ test("one key of a secret is picked by its name alone", async ({ page }) => {
   await form.getByRole("combobox", { name: "Key", exact: true }).click()
   await page.getByRole("option", { name: "username" }).click()
   await expect(form.getByRole("textbox", { name: "Variable name" })).toHaveValue("username")
-  await form.getByRole("button", { name: "Review changes" }).click()
-  await expect(page.getByRole("dialog", { name: "Use db-credentials in web" })).toContainText(
-    "username",
-  )
+  const planned = page.waitForRequest("**/api/v1/projects/shop/plan")
+  await form.getByRole("button", { name: "Save", exact: true }).click()
+  expect((await planned).postData()).toContain('"username"')
+  await expect(form).toBeHidden()
   expect(reads).toEqual([])
 })
 

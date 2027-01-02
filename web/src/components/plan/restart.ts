@@ -52,17 +52,16 @@ export function restartIntro(t: Translate, targets: MenuService[]) {
 
 export function uninterrupted(
   target: MenuService,
-  plan: Pick<Schemas.PlanResponse, "preview" | "risk">,
+  plan: Pick<Schemas.PlanResponse, "preview" | "decision">,
 ) {
   const [roll] = plan.preview.rollouts
   return (
     (!("canChange" in target) || target.elsewhere === false) &&
-    plan.risk.level !== "high" &&
+    plan.decision.answer === "apply" &&
     plan.preview.rollouts.length === 1 &&
     !!roll &&
     serviceId(roll.workload) === serviceId(target) &&
     roll.actions.includes("roll") &&
-    roll.strategy !== "OnDelete" &&
-    !roll.downtime
+    roll.strategy !== "OnDelete"
   )
 }

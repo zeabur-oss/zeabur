@@ -119,7 +119,7 @@ function Body({
   })
   const planDelete = () =>
     deleter.plan({
-      title: t("title.delete", "Seaweed", store.name),
+      title: t("title.deleteStorage", store.name),
       changes: [deletion(storeAddress(store), store.origin.uid)],
     })
   return (

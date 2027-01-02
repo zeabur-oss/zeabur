@@ -101,9 +101,10 @@ export function ObjectStorageSettings({
         <EditBar
           said={said}
           onDiscard={reset}
-          onReview={() =>
+          onApply={(details) =>
             planner.ask(plan(), {
               title: t("draft.title", store.name),
+              details,
               summary: summaryOf(t, said),
             })
           }

@@ -169,12 +169,15 @@ function usePlan(project: string, claim: string) {
       snapshot: backup?.id ?? "",
       into: target,
     })
+    // The form of a restore in place has its own tick for it.
+    const says: Schemas.AskReason[] = into.type === "new" ? [] : ["losesData"]
     return {
       title: t(
         into.type === "new" ? "volumeRestore.newTitle" : "volumeRestore.inPlaceTitle",
         claim,
       ),
       changes,
+      says,
       notes: [t("volumeRestore.asUser"), t("volumeRestore.warnRepo")],
     }
   }

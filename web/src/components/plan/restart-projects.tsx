@@ -1,7 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import type { Schemas } from "@/api/client"
 import { nodeServicesQuery } from "@/api/node-services"
 import { projectChanged } from "@/api/queries/projects"
@@ -160,7 +159,6 @@ function useReview({ services, node, restarted, close, all }: Props) {
       uncertain: [] as MenuService[],
     }
   })
-  const [accepted, accept] = useState(false)
   const plan = useQuery({
     queryKey: ["restart", node, remaining.map(serviceKey), attempt],
     queryFn: async ({ signal }) =>
@@ -181,7 +179,6 @@ function useReview({ services, node, restarted, close, all }: Props) {
         toast.success(t("toast.applied"), { description })
         close()
       } else if (result.problem.kind === "changed") {
-        accept(false)
         set({
           remaining: result.remaining,
           attempt: attempt + 1,
@@ -195,13 +192,13 @@ function useReview({ services, node, restarted, close, all }: Props) {
   const loss = !failed && plan.data?.plans.some((p) => losesData(p.plan))
   const count = plan.data?.targets.length ?? remaining.length
   const single = services.length === 1 ? services[0] : undefined
-  return { remaining, attempt, accepted, accept, plan, apply, failed, unknown, loss, count, single }
+  return { remaining, attempt, plan, apply, failed, unknown, loss, count, single }
 }
 
 function useImmediate(single: MenuService | undefined, review: ReturnType<typeof useReview>) {
-  const { plan, attempt, loss, apply, failed } = review
+  const { plan, attempt, apply, failed } = review
   const first = plan.data?.plans[0]
-  const immediate = !!single && !attempt && !!first && !loss && uninterrupted(single, first.plan)
+  const immediate = !!single && !attempt && !!first && uninterrupted(single, first.plan)
   const started = useRef(false)
   const { mutate } = apply
   useEffect(() => {
@@ -243,7 +240,7 @@ function RestartProjects(props: Props) {
   const t = useT()
   const { point, all, close } = props
   const review = useReview(props)
-  const { accepted, accept, plan, apply, failed, loss, count, single } = review
+  const { plan, apply, failed, loss, count, single } = review
   if (useImmediate(all ? undefined : single, review)) return <RestartPending point={point} />
   const title = titleOf(t, review, all)
   if (plan.isError || !count)
@@ -265,7 +262,7 @@ function RestartProjects(props: Props) {
       wide={false}
       action={t("ops.restart")}
       destructive={loss}
-      ready={(data) => !!data && !failed && (!loss || accepted)}
+      ready={(data) => !!data && !failed}
       onClose={() => {
         if (!apply.isPending) close()
       }}
@@ -274,12 +271,6 @@ function RestartProjects(props: Props) {
         <>
           <Outcome review={review} />
           {failed ? <Problem problem={failed.problem} /> : <ReviewRows data={data} />}
-          {loss ? (
-            <label className="flex items-start gap-2.5">
-              <Checkbox checked={accepted} onCheckedChange={accept} />
-              {t("plan.loss.understood")}
-            </label>
-          ) : null}
         </>
       )}
     </PlanFrame>

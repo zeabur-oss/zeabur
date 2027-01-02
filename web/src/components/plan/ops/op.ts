@@ -16,12 +16,7 @@ export type SentencePlan = Pick<Schemas.PlanResponse, "objects"> & { preview?: S
  * everything asked, for a button that counts. */
 export interface OpInfo<O extends Op> {
   sentence: (t: Translate, change: ChangeOf<O>, plan?: SentencePlan) => string
-  action: (
-    t: Translate,
-    change: ChangeOf<O>,
-    changes: readonly Change[],
-    risk?: Schemas.Risk,
-  ) => string
+  action: (t: Translate, change: ChangeOf<O>, changes: readonly Change[]) => string
 }
 
 export type OpsOf<Ops extends Op> = { [O in Ops]: OpInfo<O> }

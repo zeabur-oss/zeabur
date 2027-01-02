@@ -205,7 +205,7 @@ The upload has three steps, in order:
 2. Wait up to 60 seconds until Zeabur Builder is ready for the archive.
 3. Push the archive to the registry from your computer. Zeabur Builder then builds it.
 
-The plan is the same as in the web interface. Running the command confirms that you want to apply it; the command doesn't ask again.
+The plan is the same as in the web interface. The command applies it at once, unless the plan needs a decision, such as a warning from the cluster. Then it asks in the terminal. In a script, CI or a coding agent, it exits with `4` and writes nothing, also with `--yes`.
 
 The command doesn't wait for the build to finish. With `--output json`, it prints one JSON object on stdout:
 

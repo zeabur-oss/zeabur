@@ -471,14 +471,13 @@ test.describe("when clocks go back", () => {
       )
       const at = `2026-11-01T${hour}:30:00Z`
       const request = page.waitForRequest(endpoint)
+      const planned = page.waitForRequest("**/api/v1/projects/lab/plan")
       await form.getByRole("button", { name: "Start restore" }).click()
       expect((await request).postDataJSON().from).toEqual({
         type: "time",
         at,
       })
-      await expect(
-        page.getByRole("dialog", { name: /Restore pg to a new database/ }),
-      ).toContainText(at)
+      expect((await planned).postData()).toContain(at)
     })
   }
 })

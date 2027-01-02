@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import PlusIcon from "~icons/ph/plus"
 
 import { isUnread, type Schemas } from "@/api/client"
@@ -6,7 +6,7 @@ import { EmptyLine } from "@/components/empty-page"
 import { DnsHint } from "@/components/domain-setup"
 import { FilterField } from "@/components/filter-field"
 import { useGate } from "@/components/gate"
-import type { PlanAsk } from "@/components/plan/planner"
+import { useDeploy } from "@/components/plan/deploy"
 import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
 import { useT } from "@/i18n"
@@ -16,7 +16,7 @@ import { isLongList } from "@/model/lists"
 import { endpointsOf, publicRoutesOf, type Network, type Service } from "@/model/service"
 import { Group, GroupAction, GroupRow } from "@/components/group"
 import { HostDialog } from "@/routes/service/domain-form"
-import { DomainRow, PendingDomain } from "@/routes/service/domain-row"
+import { DomainRow } from "@/routes/service/domain-row"
 import { useDomainStates } from "@/routes/service/domain-states"
 import { Managed } from "@/routes/service/managed"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -36,18 +36,22 @@ interface Props {
   onAdd: () => void
   /** The form closed. */
   onAdded: () => void
-  plan: (ask: PlanAsk) => boolean
 }
 
 export function PublicDomains(props: Props) {
-  const { shown, project, service, network, staged, suffixes, refused, adding } = props
-  const { onAdded, plan } = props
+  const { shown, project, service, network, suffixes, refused, adding } = props
+  const { onAdded } = props
   const t = useT()
   const entries = domainEntries(publicRoutesOf(network, service))
-  const listed = entries.length + staged.added.length
+  const listed = entries.length
   const idle = listed === 0 && adding === undefined
   const states = useDomainStates(project, service, entries, shown && !idle)
   const { trace } = states
+  const added = useRef("")
+  const { deploy, deploying, refusal, dialog } = useDeploy(project, () => {
+    states.choose(added.current)
+    onAdded()
+  })
   const hint = (host: string) => (
     <DnsHint host={host} records={trace.data?.ingressRecords} suffixes={suffixes} />
   )
@@ -72,19 +76,21 @@ export function PublicDomains(props: Props) {
         <HostDialog
           value={adding}
           hint={hint}
-          choices={project}
+          publish={{ project, deploying, refusal }}
           onCancel={onAdded}
-          onReview={(host, route) => {
+          onReview={(host, route, yaml) => {
             const workload = { kind: service.kind, name: service.name }
-            plan({
-              title: t("title.addDomain", host),
+            added.current = host
+            void deploy({
+              title: t("title.makePublic", service.name),
               changes: [{ op: "addDomain", workload, hostname: host, route }],
+              says: ["makesPublic"],
+              yaml,
             })
-            states.choose(host)
-            onAdded()
           }}
         />
       )}
+      {dialog}
     </div>
   )
 }
@@ -149,9 +155,6 @@ function DomainList({
         ) : null}
         {shown.map((entry) => (
           <DomainRow key={entry.key} entry={entry} {...shared} {...stateOf(entry)} />
-        ))}
-        {staged.added.map((change) => (
-          <PendingDomain key={change.hostname} edit={change} />
         ))}
       </ul>
     </>

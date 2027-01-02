@@ -835,6 +835,7 @@ impl<'a> Planner<'a> {
                 yaml,
                 base,
                 spec_only,
+                ..
             } => {
                 let target = self.edit(resource, name, yaml, base.as_deref(), *spec_only)?;
                 self.made_by.push((target, index));
@@ -1515,6 +1516,7 @@ mod class_tests {
             yaml: String::new(),
             base: None,
             spec_only: false,
+            generated: true,
         };
         assert!(edit(resource("", "secrets")).reads().config_reload);
         assert!(!edit(resource("apps", "deployments")).reads().config_reload);

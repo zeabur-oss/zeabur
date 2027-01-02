@@ -109,6 +109,8 @@ export function useKeeping(
     plan(
       {
         title: t("files.keepTitle", path),
+        // The program can't write a kept file any more, and only this says so.
+        details: !stop(path),
         changes: [{ op: "keepFile", workload, container, path, content, secret, resourceVersion }],
         notes: [
           t("files.readOnlyReview", stop(path)?.restore ?? !added),
@@ -361,7 +363,7 @@ function NewFile(props: NewFileProps) {
           disabled={busy || (!file && !text)}
           onClick={() => void save(replaceSecret)}
         >
-          {t("edit.review")}
+          {t("action.save")}
         </Button>
       )
     if (writing)

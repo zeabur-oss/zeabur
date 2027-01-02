@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { ApplyRequest } from "../../src/api/zeabur.ts"
-import { change, databases, gate, hold, projectDocument } from "../api"
+import { asking, change, databases, gate, hold, projectDocument } from "../api"
 import { expect, test } from "../fixtures"
 
 const create = "/projects/shop/create"
@@ -245,7 +245,7 @@ test("a click on Deploy waits for the image to be read, and an edit drops it", a
     const response = await route.fetch()
     const plan = await response.json()
     // A plan with a high risk opens its review.
-    await route.fulfill({ response, json: { ...plan, risk: { ...plan.risk, level: "high" } } })
+    await route.fulfill({ response, json: asking(plan) })
   })
   await page.goto(`${create}/image`)
   await main(page).getByRole("button", { name: "More settings" }).click()
@@ -283,7 +283,7 @@ test("a plan with something to decide is confirmed once, in its review", async (
     const plan = await response.json()
     await route.fulfill({
       response,
-      json: { ...plan, risk: { level: "high", reasons: plan.risk.reasons } },
+      json: asking(plan),
     })
   })
   await page.goto(`${create}/image`)

@@ -1,4 +1,3 @@
-import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { buildOps } from "@/components/plan/ops/build"
 import { networkOps } from "@/components/plan/ops/network"
@@ -35,7 +34,6 @@ export function actionOfChange<O extends Op>(
   t: Translate,
   change: Extract<Change, { op: O }>,
   changes: readonly Change[],
-  risk?: Schemas.Risk,
 ): string {
-  return ops[change.op].action(t, change, changes, risk)
+  return ops[change.op].action(t, change, changes)
 }

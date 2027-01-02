@@ -48,7 +48,11 @@ const rolled = new Set<Service["kind"]>(["Deployment", "StatefulSet", "DaemonSet
 
 /** What applying does to the running service. Edits that replace its replicas do it as a restart
  * does, and the server says how; of other edits only the review can tell. */
-export function useDraftEffect(project: string, service: Service, draft: Draft) {
+export function useDraftEffect(
+  project: string,
+  service: Service,
+  draft: Draft,
+): string | undefined {
   const t = useT()
   const workload: Schemas.WorkloadRef = { kind: service.kind, name: service.name }
   const changes = draft.withHeld()
@@ -57,24 +61,17 @@ export function useDraftEffect(project: string, service: Service, draft: Draft) 
   const planned = changes.filter(({ op }) => op === "scale" || (op !== "env" && replaces.has(op)))
   const restart = useReplacement(project, workload, changed, planned)
   if (service.kind === "CronJob" && changes.some((c) => replaces.has(c.op) || c.op === "editTask"))
-    return { text: t("draft.nextRun"), expected: "quiet" } as const
+    return t("draft.nextRun")
   if (changes.length > 0 && changes.every((change) => quiet.has(change.op))) {
     const scale = changes.find((change) => change.op === "scale")
-    return {
-      text: scale ? t("draft.scales", scale.replicas) : t("draft.noRestart"),
-      expected: "quiet",
-    } as const
+    return scale ? t("draft.scales", scale.replicas) : t("draft.noRestart")
   }
   if (!changed || !restart) return undefined
-  const paths = [...new Set(restart.paths)]
-  const { text, rest } = bounded(t, paths)
-  return {
-    text: t("common.sentences", [
-      restart.line,
-      text ? t("restartAll.scratchPaths", text) : undefined,
-    ]),
-    expected: { workload, paths: paths.slice(0, paths.length - rest.length) },
-  }
+  const { text } = bounded(t, [...new Set(restart.paths)])
+  return t("common.sentences", [
+    restart.line,
+    text ? t("restartAll.scratchPaths", text) : undefined,
+  ])
 }
 
 /** How the replicas are replaced once `changes`, such as another number of replicas, apply too. */

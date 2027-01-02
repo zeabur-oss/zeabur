@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { ReviewWord } from "@/components/plan/draft"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import type { PlanAsk } from "@/components/plan/planner"
 import { useT } from "@/i18n"
@@ -67,13 +66,14 @@ export function DomainDrawer({
   onClose: () => void
   children: ReactNode
 }) {
+  const t = useT()
   return (
     <FormDrawer
       onClose={onClose}
       title={title}
       description={description}
       footer={
-        <ReviewFooter onCancel={onClose} onReview={onReview} note={note} label={<ReviewWord />} />
+        <ReviewFooter onCancel={onClose} onReview={onReview} note={note} label={t("draft.add")} />
       }
     >
       <ReviewForm onReview={onReview}>{children}</ReviewForm>

@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test"
 import { parse } from "yaml"
 
 import type { Schemas } from "../../src/api/client"
-import { change, claims, refuse } from "../api"
+import { asking, change, claims, refuse } from "../api"
 import { comeBack, expect, test } from "../fixtures"
 import { refusePath } from "./refuse"
 
@@ -26,7 +26,9 @@ test("edits wait in the bar by name, and leaving asks before they are lost", asy
   const before = await replicas.inputValue()
   const after = String(Number(before) + 1)
   await replicas.fill("many")
-  await expect(review(page)).toBeDisabled()
+  await expect(
+    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Apply", exact: true }),
+  ).toBeDisabled()
   await replicas.fill(after)
   await expect(page.getByText(`Replicas ${before} → ${after}`, { exact: true })).toBeVisible()
   await settings.getByRole("textbox", { name: "Maximum memory" }).fill(`${256 + Number(after)}Mi`)
@@ -424,7 +426,9 @@ test("a new disk cannot take the path of one that waits to be unmounted", async 
   await expect(drawer).toContainText("Another mount uses this path.")
 })
 
-test("a disk is added in plain words, and deleted only after a tick", async ({ page }) => {
+test("a disk is added in plain words, and deleted only after its name is typed", async ({
+  page,
+}) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=settings#storage")
   const before = await claims(page, "shop")
   const storage = page.locator("#storage")
@@ -459,7 +463,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await expect(deletion).toContainText("web can no longer read the files in /uploads.")
   await expect(deletion).toContainText(/backup/)
   await expect(apply).toBeDisabled()
-  await deletion.getByRole("checkbox", { name: /^I understand/ }).click()
+  await deletion.getByRole("textbox").fill("web-uploads")
   await apply.click()
   await expect(storage).not.toContainText("/uploads")
   expect(await claims(page, "shop")).toEqual(before)
@@ -483,7 +487,7 @@ test("a deletion lists what was made for the service, not that nothing else uses
     // The demo has no service that can be deleted: the plan of a restart stands in for it.
     const restart = { op: "restart", workload: { kind: "Deployment", name: "web" } }
     const response = await route.fetch({ postData: { changes: [restart] } })
-    const plan = (await response.json()) as Schemas.Plan
+    const plan = (await response.json()) as Schemas.PlanResponse
     const target = { kind: "Deployment", name: "web" }
     const warnings: Schemas.PlanWarning[] = [
       { type: "deletesOwned", target, objects: [{ kind: "Secret", name: "web-tls" }] },
@@ -493,7 +497,7 @@ test("a deletion lists what was made for the service, not that nothing else uses
         objects: [{ kind: "Secret", name: "orders-app" }],
       },
     ]
-    await route.fulfill({ response, json: { ...plan, warnings } })
+    await route.fulfill({ response, json: asking({ ...plan, warnings }) })
   })
   await page.goto("/projects/shop/services/Deployment/web?tab=settings")
   await page.getByRole("button", { name: "Delete service" }).click()
@@ -538,16 +542,15 @@ test("on a phone the bar has the names of the edits only", async ({ page }) => {
   const bar = page.locator("[data-slot=draft-bar]")
   await expect(bar.getByText("Maximum memory")).toBeVisible()
   const buttons = bar.getByRole("button")
-  await expect(buttons).toHaveCount(3)
-  for (const button of await buttons.all()) await expect(button).toHaveCSS("height", "44px")
-  const row = await buttons.evaluateAll((nodes) =>
-    nodes.map((node) => node.getBoundingClientRect()),
-  )
-  expect(new Set(row.map((r) => r.y)).size).toBe(1)
-  expect(row[0]?.y).toBeGreaterThan(
-    (await bar.getByText("Maximum memory").boundingBox())?.y ?? Infinity,
-  )
-  expect(row.reduce((width, r) => width + r.width, 0)).toBeGreaterThan(260)
+  await expect(buttons).toHaveText(["Details", "Discard", "Apply"])
+  // At the end of the text, at every width.
+  const right = async (name: string) => {
+    const box = await bar.getByRole("button", { name, exact: true }).boundingBox()
+    return (box?.x ?? 0) + (box?.width ?? 0)
+  }
+  expect(await right("Discard")).toBeLessThan(await right("Apply"))
+  const edge = await bar.boundingBox()
+  expect((edge?.x ?? 0) + (edge?.width ?? 0) - (await right("Apply"))).toBeLessThan(24)
   await expect(bar.getByText("→ 777 MiB")).toBeHidden()
   await page.setViewportSize({ width: 1440, height: 900 })
   await expect(bar.getByText("→ 777 MiB")).toBeVisible()
@@ -624,21 +627,18 @@ test("the output folder is set, shown again and removed in the build options", a
   const edit = page.getByRole("button", { name: "Edit Build options" })
   const drawer = page.getByRole("dialog")
   const folder = drawer.getByRole("textbox", { name: "Output folder" })
-  const review = drawer.getByRole("button", { name: "Review changes" })
-  const apply = async () => {
-    await review.click()
-    await expect(drawer).toContainText("RAILPACK_SPA_OUTPUT_DIR")
-    await expect(drawer).toContainText("RAILPACK_STATIC_FILE_ROOT")
-    await drawer.getByRole("button", { name: "Save build options" }).click()
-    await expect(drawer).toBeHidden()
-  }
+  const save = drawer.getByRole("button", { name: "Save", exact: true })
   await edit.click()
   await expect(folder).toHaveValue("")
   await folder.fill("../dist")
-  await review.click()
+  await save.click()
   await expect(drawer).toContainText("A folder in the root directory, like dist.")
   await folder.fill("docs/.vitepress/dist")
-  await apply()
+  const planned = page.waitForRequest("**/api/v1/projects/blog/plan")
+  await save.click()
+  const asked = (await planned).postData()
+  expect(asked).toContain("docs/.vitepress/dist")
+  await expect(drawer).toBeHidden()
 
   const build = page.locator("#build")
   await expect(build).toContainText("Output folder set")
@@ -646,7 +646,12 @@ test("the output folder is set, shown again and removed in the build options", a
   await expect(folder).toHaveValue("docs/.vitepress/dist")
   await expect(drawer.getByRole("listitem")).toHaveText([/NPM_TOKEN/])
   await folder.fill("")
-  await apply()
+  await save.click()
+  // Its variables are keys of a Secret, whose old values are not kept.
+  await expect(drawer).toContainText("RAILPACK_SPA_OUTPUT_DIR")
+  await expect(drawer).toContainText("RAILPACK_STATIC_FILE_ROOT")
+  await drawer.getByRole("button", { name: "Save build options" }).click()
+  await expect(drawer).toBeHidden()
   await expect(build).not.toContainText("Output folder set")
 })
 
@@ -660,8 +665,8 @@ test("an output folder set by hand does not stop another build option", async ({
   const drawer = page.getByRole("dialog")
   await expect(drawer.getByRole("textbox", { name: "Output folder" })).toHaveValue("/app/my site")
   await drawer.getByLabel("Add or replace").fill("SENTRY_TOKEN=s3cret")
-  await drawer.getByRole("button", { name: "Review changes" }).click()
-  await expect(drawer.getByRole("button", { name: "Save build options" })).toBeVisible()
+  await drawer.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(drawer).toBeHidden()
 })
 
 test("without the right to read secrets, the build options list the folder's variable", async ({
@@ -691,7 +696,7 @@ test("build options plan the paths and variables with one request", async ({ pag
   await page.goto("/projects/blog/services/Deployment/docs?tab=settings")
   await page.getByRole("button", { name: "Edit Build options" }).click()
   const drawer = page.getByRole("dialog")
-  const review = drawer.getByRole("button", { name: "Review changes" })
+  const review = drawer.getByRole("button", { name: "Save", exact: true })
   await expect(review).toBeDisabled()
   await drawer.getByRole("button", { name: "Remove", exact: true }).click()
   await drawer.getByLabel("Add or replace").fill("SENTRY_TOKEN=s3cret")

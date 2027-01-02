@@ -38,6 +38,8 @@ export function LetAiWrite({ project, build }: { project: string; build: string 
   const ask = () =>
     plan({
       title: t("aiBuilder.write.title", build),
+      // The code goes to the provider, and only this says so.
+      details: true,
       changes: [
         { op: "buildOptions", build, method: "agent" },
         { op: "rebuild", build },

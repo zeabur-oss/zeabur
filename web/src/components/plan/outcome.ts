@@ -11,6 +11,8 @@ import { failureOf } from "@/components/plan/failure"
 import { markCreated } from "@/lib/created"
 import { fallback, type OnApplied } from "@/components/plan/shell"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
+import { asksMore } from "@/model/decision"
+import { undoing } from "@/model/undo"
 import type { Reviewed } from "@/components/plan/replan"
 import type { Locale, Translate } from "@/i18n"
 import type { Unfinished } from "@/model/effects"
@@ -33,27 +35,31 @@ export interface Confirmed {
   hooks?: PlanHooks
   /** Where to see the change, a path and query. */
   view?: string
-  /** The changes that take it back, from what the apply wrote, and their description for the
-   * toast; planned and applied only when the person asks. */
-  undo?: (applied: Schemas.Applied[]) => { changes: Schemas.Change[]; title: string } | undefined
   navigate?: (href: string) => void
+  /** The toast that said the change was being planned. */
+  toast?: string | number
+  /** What to say when it is done, for an undo, which has none of its own; "Applied" when left out. */
+  done?: string
+  /** What was done; the ask's title when left out. */
+  description?: string
 }
 
 /** Report the outcome here, or in a toast after the person leaves. `before` is how the apply of the
  * same plan ended that this goes on from. */
 export async function carryOut(confirmed: Confirmed, before?: Unfinished): Promise<void> {
-  const { project, plan, ask, t, locale, view, navigate } = confirmed
+  const { project, plan, ask, t } = confirmed
   const inline = confirmed.hooks?.inline
   const id = inline?.here()
     ? undefined
-    : toast.loading(t("plan.applying"), { description: ask.title })
+    : toast.loading(t("plan.applying"), { id: confirmed.toast, description: ask.title })
   const ending = await applyPlan(project, ask.changes, plan, ask.via, before)
   if (ending.end !== "done") {
     confirmed.hooks?.onFailed?.(ending.problem)
     if (ending.end === "refused" && inline?.here()) return inline.refused(ending.problem)
     return sayUnfinished(id, ending, confirmed)
   }
-  const undo = confirmed.undo?.(ending.applied)
+  const undo =
+    !confirmed.done && plan.decision.undo ? undoing(plan.decision.undo, ending.applied) : undefined
   markCreated(ask.changes)
   readAgain(project, ask.changes)
   confirmed.onApplied?.(plan)
@@ -61,23 +67,65 @@ export async function carryOut(confirmed: Confirmed, before?: Unfinished): Promi
     if (id !== undefined) toast.dismiss(id)
     return
   }
-  const takeBackNow = undo && (() => void takeBack(project, undo, t, locale))
-  const notify = () =>
-    toast.success(t("toast.applied"), {
-      id,
-      description: ask.title,
-      duration: undo || view ? WITH_ACTION_MS : undefined,
-      action: takeBackNow
-        ? {
-            label: t("toast.undo"),
-            onClick: takeBackNow,
-          }
-        : view && navigate
-          ? { label: t("toast.view"), onClick: () => navigate(view) }
-          : undefined,
+  const takeBackNow =
+    undo &&
+    (() => {
+      const { title, service } = ask
+      const back = { title: t("toast.undoOf", title), service, changes: undo }
+      void follow(confirmed, back, { description: title, done: t("toast.undone") })
     })
+  const notify = () => sayApplied(id, confirmed, takeBackNow)
   if (inline?.here()) inline.applied(plan, takeBackNow, notify)
   else notify()
+}
+
+/** Why a domain has no HTTPS. */
+export function httpOnlySentence(
+  t: Translate,
+  warning: Extract<Schemas.PlanWarning, { type: "httpOnly" }>,
+): string {
+  switch (warning.reason) {
+    case "certificatesElsewhere":
+      return t("warn.httpOnlyElsewhere", warning.hostname, warning.route ?? "")
+    case "wildcardNeedsDns01":
+      return t("warn.httpOnlyWildcard", warning.hostname)
+    default:
+      return t("warn.httpOnlyNoIssuer", warning.hostname)
+  }
+}
+
+const viewOf = ({ t, view, navigate }: Confirmed) =>
+  view && navigate ? { label: t("toast.view"), onClick: () => navigate(view) } : undefined
+
+const stillMissing = (
+  t: Translate,
+  { warnings }: Schemas.PlanResponse,
+  waiting: Schemas.WorkloadRef[],
+) => {
+  const names = waiting.map((w) => w.name)
+  return t("common.sentences", [
+    names.length > 0 ? t("warn.restartNeeded", t("common.list", names)) : undefined,
+    ...warnings.map((w) => (w.type === "httpOnly" ? httpOnlySentence(t, w) : undefined)),
+  ])
+}
+
+/** Says that it is done, with what is still missing and the one thing to do next: a restart that
+ * has to come, undo it, or see it. */
+function sayApplied(id: string | number | undefined, confirmed: Confirmed, undo?: () => void) {
+  const { plan, ask, t } = confirmed
+  const waiting = waitingFor(plan, ask)
+  const restart = waiting.length > 0 && {
+    label: t("action.restart"),
+    onClick: () => void follow(confirmed, restartOf(t, waiting)),
+  }
+  const action = undo ? { label: t("toast.undo"), onClick: undo } : viewOf(confirmed)
+  toast.success(confirmed.done ?? t("toast.applied"), {
+    id,
+    description: stillMissing(t, plan, waiting) || (confirmed.description ?? ask.title),
+    duration: restart || action ? WITH_ACTION_MS : undefined,
+    cancel: restart || undefined,
+    action,
+  })
 }
 
 function readAgain(project: string, changes: Schemas.Change[]) {
@@ -96,32 +144,50 @@ function sayUnfinished(id: string | number | undefined, ending: Unfinished, conf
   else fallback.stopped({ confirmed, ending })
 }
 
-async function takeBack(
-  project: string,
-  ask: { changes: Schemas.Change[]; title: string },
-  t: Translate,
-  locale: Locale,
+/** The services that read what changed and keep the old values until they restart. */
+const waitingFor = ({ warnings }: Schemas.PlanResponse, { changes }: PlanAsk) =>
+  changes.some((c) => c.op === "restart")
+    ? []
+    : warnings.flatMap((w) => (w.type === "restartNeeded" ? w.workloads : []))
+
+const restartOf = (t: Translate, workloads: Schemas.WorkloadRef[]): PlanAsk => ({
+  title: t(
+    "title.restart",
+    t(
+      "common.list",
+      workloads.map((w) => w.name),
+    ),
+  ),
+  changes: workloads.map((workload) => ({ op: "restart", workload })),
+})
+
+/** Plans what a toast offers next, and applies it unless the server asks, such as for an undo that
+ * interrupts. */
+async function follow(
+  { project, t, locale }: Confirmed,
+  ask: PlanAsk,
+  said: Pick<Confirmed, "description" | "done"> = {},
 ) {
-  const id = toast.loading(t("plan.applying"), { description: ask.title })
-  let plan: Schemas.PlanResponse
+  const id = toast.loading(t("plan.planning"), { description: ask.title })
   try {
-    plan = await zeabur.planProject(project, { changes: ask.changes })
-  } catch (error) {
-    fail(id, t, locale, toProblem(error))
-    return
-  }
-  const ending = await applyPlan(project, ask.changes, plan)
-  if (ending.end !== "done")
-    return sayUnfinished(id, ending, {
+    const plan = await zeabur.planProject(project, { changes: ask.changes })
+    if (asksMore(plan.decision)) {
+      toast.dismiss(id)
+      return fallback.open(project, ask, undefined, { initial: plan })
+    }
+    await carryOut({
       project,
       plan,
       ask,
       t,
       locale,
+      toast: id,
+      ...said,
       reopen: (again, reviewed) => fallback.open(project, again, reviewed),
     })
-  readAgain(project, ask.changes)
-  toast.success(t("toast.undone"), { id, description: ask.title })
+  } catch (error) {
+    fail(id, t, locale, toProblem(error))
+  }
 }
 
 /** Reports a failed apply. `review` plans the change afresh. */

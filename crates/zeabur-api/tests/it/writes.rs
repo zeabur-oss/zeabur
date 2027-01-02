@@ -568,17 +568,11 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn pasted_policies_have_the_same_risk_as_objects() {
+    async fn pasted_policies_get_the_same_answer_as_objects() {
         let app = app(&cluster());
-        for (spec, risk) in [
-            (
-                json!({"podSelector": {}}),
-                json!({"level": "high", "reasons": [{"reason": "isolates"}]}),
-            ),
-            (
-                json!({"podSelector": {}, "ingress": [{}]}),
-                json!({"level": "normal", "reasons": []}),
-            ),
+        for (spec, reasons) in [
+            (json!({"podSelector": {}}), json!([{"reason": "isolates"}])),
+            (json!({"podSelector": {}, "ingress": [{}]}), json!([])),
         ] {
             let policy = json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
                 "metadata": {"name": "web"}, "spec": spec});
@@ -587,7 +581,7 @@ pub(crate) mod tests {
                 json!({"op": "create", "yaml": serde_saphyr::to_string(&policy).unwrap()}),
             ] {
                 let planned = plan(&app, &json!({"changes": [change]})).await;
-                assert_eq!(planned.get("risk"), Some(&risk), "{change}");
+                assert_eq!(planned["decision"]["reasons"], reasons, "{change}");
             }
         }
     }
@@ -1071,16 +1065,16 @@ pub(crate) mod tests {
         );
     }
 
-    /// A restart is low risk while the service keeps serving, and high otherwise, with the workload
-    /// named.
+    /// A restart is applied at once while the service keeps serving, and asks otherwise, with the
+    /// workload named.
     #[tokio::test]
-    async fn a_restarts_risk_is_what_its_rollout_says() {
+    async fn a_restart_asks_only_when_its_rollout_interrupts() {
         let cluster = cluster();
         let app = app(&cluster);
         let restart = json!({"changes": [{"op": "restart",
             "workload": {"kind": "Deployment", "name": "web"}}]});
         let rolls = plan(&app, &restart).await;
-        assert_eq!(rolls["risk"], json!({"level": "low", "reasons": []}));
+        assert_eq!(rolls["decision"], json!({"answer": "apply", "reasons": []}));
         cluster.update(|s| {
             let web = s.objects.get_mut("shop").and_then(|o| {
                 o.deployments
@@ -1093,9 +1087,9 @@ pub(crate) mod tests {
             }
         });
         let stops = plan(&app, &restart).await;
-        assert_eq!(stops["risk"]["level"], "high", "{stops}");
+        assert_eq!(stops["decision"]["answer"], "ask", "{stops}");
         assert_eq!(
-            stops["risk"]["reasons"],
+            stops["decision"]["reasons"],
             json!([{"reason": "interrupts", "workloads": [{"kind": "Deployment", "name": "web"}]}])
         );
     }
@@ -1254,7 +1248,7 @@ pub(crate) mod tests {
             let (status, planned) =
                 post(app(&cluster), "/api/v1/projects/shop/plan", &request).await;
             assert_eq!(status, StatusCode::OK, "{planned}");
-            let reasons = planned["risk"]["reasons"].as_array().unwrap().clone();
+            let reasons = planned["decision"]["reasons"].as_array().unwrap().clone();
             reasons
                 .iter()
                 .map(|r| r["reason"].clone())
@@ -1280,7 +1274,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             reasons("apps", "deployments", "web", scaled(0)).await,
-            ["yamlEdit", "scaleToZero"]
+            ["yamlEdit", "stops"]
         );
         assert_eq!(
             reasons(
@@ -1298,7 +1292,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             reasons("networking.k8s.io", "ingresses", "web", ingress("b.test")).await,
-            ["yamlEdit", "removesDomain"]
+            ["yamlEdit", "removesDomain", "makesPublic"]
         );
     }
 

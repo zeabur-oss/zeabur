@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test"
 import { strToU8, zipSync } from "fflate"
 
 import type { Schemas } from "../../src/api/client"
-import { gate, projectDocument } from "../api"
+import { asking, gate, projectDocument } from "../api"
 import { expect, test } from "../fixtures"
 
 const applies = "**/api/v1/projects/shop/apply"
@@ -64,19 +64,19 @@ test("Apply sends the plan once, keeps focus, and offers Undo in the bar", async
   await replicas.fill(String(before + 1))
   await apply(page).focus()
   await page.keyboard.press("Enter")
-  const checking = bar(page).getByRole("button", { name: "Checking changes…" })
-  await expect(checking).toBeFocused()
-  await expect(checking).toBeDisabled()
+  await expect(bar(page)).toContainText("Checking changes…")
+  await expect(apply(page)).toBeFocused()
+  await expect(apply(page)).toBeDisabled()
   await page.keyboard.press("Enter")
   planning.release()
-  const saving = bar(page).getByRole("button", { name: "Applying…" })
-  await expect(saving).toBeFocused()
-  await expect(saving).toBeDisabled()
+  await expect(bar(page)).toContainText("Applying…")
+  await expect(apply(page)).toBeFocused()
+  await expect(apply(page)).toBeDisabled()
   await page.keyboard.press("Enter")
   writing.release()
   await expect(bar(page)).toHaveRole("status")
   await expect(bar(page)).toContainText("Applied")
-  await expect(bar(page).getByRole("button", { name: "Close" })).toBeFocused()
+  await expect(bar(page).getByRole("button", { name: "Undo" })).toBeFocused()
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0)
   expect(read).toHaveLength(1)
   expect(requests).toHaveLength(1)
@@ -105,10 +105,11 @@ test("applying from Details keeps focus in the bar as the actions change", async
   await expect(details).toBeFocused()
   await details.click()
   await dialog.getByRole("button", { name: /^Scale to / }).click()
-  await expect(bar(page).getByRole("button", { name: "Applying…" })).toBeFocused()
+  await expect(bar(page)).toContainText("Applying…")
+  await expect(apply(page)).toBeFocused()
   writing.release()
   await expect(bar(page)).toContainText("Applied")
-  await expect(bar(page).getByRole("button", { name: "Close" })).toBeFocused()
+  await expect(bar(page).getByRole("button", { name: "Undo" })).toBeFocused()
 })
 
 test("an interruption opens the plan already read and waits for confirmation", async ({ page }) => {
@@ -176,9 +177,10 @@ test("a refused plan leaves the edits and its reason at Apply", async ({ page })
   await expect(bar(page)).toHaveRole("alert")
   await expect(bar(page)).toContainText("You don't have permission")
   await expect(replicasOf(page)).toHaveValue(String(before + 1))
-  await expect(apply(page)).toBeEnabled()
+  const again = bar(page).getByRole("button", { name: "Try again" })
+  await expect(again).toBeEnabled()
   expect((await apiService(page))?.replicas?.desired).toBe(before)
-  await apply(page).click()
+  await again.click()
   await expect(bar(page)).toContainText("Applied")
   expect((await apiService(page))?.replicas?.desired).toBe(before + 1)
   await page.clock.fastForward(11_000)
@@ -370,7 +372,7 @@ test("the folder goes up when its plan is confirmed after the person left the fo
     await until
     await route.fulfill({
       response,
-      json: { ...plan, risk: { level: "high", reasons: plan.risk.reasons } },
+      json: asking(plan),
     })
   })
   const sent = page.waitForRequest(

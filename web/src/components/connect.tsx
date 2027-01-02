@@ -6,7 +6,7 @@ import { databasesQuery } from "@/api/queries/databases"
 import { projectQuery } from "@/api/queries/projects"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"
-import { PlanDrawer } from "@/components/plan/plan-drawer"
+import { PlanDrawer, ReviewFooter } from "@/components/plan/plan-drawer"
 import { usePlanStep, type PlanAsk } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { UnansweredDatabases } from "@/components/refused"
@@ -28,7 +28,6 @@ import {
 import { engineName, unanswered, type DatabaseSummary } from "@/model/databases"
 import type { Service } from "@/model/service"
 import { storeTitle } from "@/model/rename"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -438,6 +437,13 @@ function DatabaseField({
   )
 }
 
+function AlreadyConnected({ service, database }: { service?: Service; database: Connectable }) {
+  const t = useT()
+  return service && connected(service, database) ? (
+    <p className="type-meta text-muted-foreground">{t("connect.readBy", database.name)}</p>
+  ) : null
+}
+
 /** "Connect to a service" from a database, or "Add a database connection" from a service. */
 export function ConnectDrawer({
   project,
@@ -460,29 +466,29 @@ export function ConnectDrawer({
   const [choice, setChoice] = useState<Choice>(() => newChoice(service ? [keyOf(service)] : []))
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
-  const naming = database ? namingOf(database, targets, choice) : undefined
-  const fresh = naming?.fresh ?? []
-  const review = () => {
+  const naming = database && namingOf(database, targets, choice)
+  const none = !naming?.fresh.length
+  const review = (yaml?: boolean) => {
     setTried(true)
-    if (!database || !naming || fresh.length === 0 || naming.problem) return
-    step.plan(connectAsk(t, database, fresh, { ...choice, name: naming.name }))
+    if (none || naming.problem) return
+    step.plan({ ...connectAsk(t, database, naming.fresh, { ...choice, name: naming.name }), yaml })
   }
+  const title = service
+    ? t("connect.titleService", service.name)
+    : t("connect.title", database?.name ?? "")
   return (
     <PlanDrawer
       step={step}
       onClose={onClose}
-      title={
-        service ? t("connect.titleService", service.name) : t("connect.title", database?.name ?? "")
-      }
+      title={title}
       footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            {t("edit.cancel")}
-          </Button>
-          <Button size="sm" disabled={fresh.length === 0} onClick={review}>
-            {t("edit.review")}
-          </Button>
-        </div>
+        <ReviewFooter
+          onCancel={onClose}
+          onReview={review}
+          yaml
+          disabled={none}
+          label={t("action.connectGit")}
+        />
       }
     >
       <form
@@ -502,18 +508,18 @@ export function ConnectDrawer({
             }}
           />
         )}
-        {service && database && connected(service, database) ? (
-          <p className="type-meta text-muted-foreground">{t("connect.readBy", database.name)}</p>
-        ) : null}
         {database ? (
-          <ConnectFields
-            database={database}
-            targets={targets}
-            choice={choice}
-            onChange={setChoice}
-            fixed={!!service}
-            tried={tried}
-          />
+          <>
+            <AlreadyConnected service={service} database={database} />
+            <ConnectFields
+              database={database}
+              targets={targets}
+              choice={choice}
+              onChange={setChoice}
+              fixed={!!service}
+              tried={tried}
+            />
+          </>
         ) : null}
       </form>
     </PlanDrawer>

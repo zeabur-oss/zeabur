@@ -1,8 +1,7 @@
 import { describe as group, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { actionOf, claimDataSaid, describe } from "@/components/plan/describe"
-import { replaced } from "@/model/draft-review"
+import { actionOf, claimDataSaid, describe, replaced } from "@/components/plan/describe"
 import { failureOf } from "@/components/plan/failure"
 import { warningsSaid } from "@/components/plan/plan-dialog"
 import { translator, type Translate } from "@/i18n"
@@ -31,7 +30,7 @@ test("when builds cannot be read the review explains what the plan omits", () =>
 })
 
 type Plan = Pick<Schemas.PlanResponse, "objects" | "impact" | "warnings"> & {
-  risk?: Schemas.Risk
+  decision?: Pick<Schemas.Decision, "reasons">
   preview?: Schemas.Preview
 }
 const api = { kind: "Deployment", name: "api" } as const
@@ -91,7 +90,7 @@ group("describe", () => {
       plan({
         objects: [templated("api")],
         impact: [api],
-        risk: { level: "high", reasons: [{ reason: "interrupts", workloads: [api] }] },
+        decision: { reasons: [{ reason: "interrupts", workloads: [api] }] },
         preview: { rollouts: [rollout] } as Schemas.Preview,
       }),
       pods({ api: { desired: 1, ready: 1 } }),
@@ -403,9 +402,7 @@ group("describe", () => {
           objects: policies.map((after) =>
             plannedObject({ target: { ...target, name: after.metadata.name }, after }),
           ),
-          risk: blocks
-            ? { level: "high", reasons: [{ reason: "isolates" }] }
-            : { level: "normal", reasons: [] },
+          decision: { reasons: blocks ? [{ reason: "isolates" }] : [] },
         })
         const made: Schemas.Change[] = policies.map((policy) => ({ op: "create", object: policy }))
         const pasted: Schemas.Change[] = policies.map((policy) => ({
@@ -431,15 +428,14 @@ group("describe", () => {
     const d = describe(
       t,
       { changes: [{ op: "create", object: policy }], service: api },
-      plan({ risk: { level: "high", reasons: [{ reason: "isolates" }] } }),
+      plan({ decision: { reasons: [{ reason: "isolates" }] } }),
       pods({}),
     )
     expect(d.consequence).toBe("common.sentences([confirm.isolates(api)])")
     expect(d.lines).toStrictEqual(["confirm.create(NetworkPolicy, zeabur-isolate-api)"])
-    expect(d.action).toBe("action.isolate")
   })
 
-  test("isolating a project says what happens to other projects, and its button isolates", () => {
+  test("isolating a project says what happens to other projects", () => {
     const own = {
       apiVersion: "networking.k8s.io/v1",
       kind: "NetworkPolicy",
@@ -448,11 +444,10 @@ group("describe", () => {
     const d = describe(
       t,
       { changes: [{ op: "create", object: own }] },
-      plan({ risk: { level: "high", reasons: [{ reason: "isolatesProject" }] } }),
+      plan({ decision: { reasons: [{ reason: "isolatesProject" }] } }),
       pods({}),
     )
     expect(d.consequence).toBe("common.sentences([confirm.isolatesProject])")
-    expect(d.action).toBe("action.isolate")
   })
 })
 
@@ -633,7 +628,7 @@ group("what a review leaves out or puts in plain words", () => {
     const d = describe(
       zh,
       { changes: [{ op: "egressLimit", workload: web, enabled: true, cidrs: ["10.0.0.0/8"] }] },
-      plan({ risk: { level: "high", reasons: [{ reason: "isolates" }] } }),
+      plan({ decision: { reasons: [{ reason: "isolates" }] } }),
       pods({}),
     )
     expect(d.lines).toStrictEqual(["web 只能連到 10.0.0.0/8、同專案的服務和 DNS。"])
@@ -933,13 +928,16 @@ test("the review of build options names the variables and says when a value is g
       ],
     },
   ]
-  for (const reason of ["deletesKeys", "deletes"] as const) {
-    const risk: Schemas.Risk = { level: "high", reasons: [{ reason }] }
-    const d = describe(t, { changes }, plan({ risk }), pods({}))
+  for (const [reason, says] of [
+    ["deletesKeys", "risk.deletesKeys"],
+    ["deletes", "risk.deletes"],
+  ] as const) {
+    const decision = { reasons: [{ reason }] }
+    const d = describe(t, { changes }, plan({ decision }), pods({}))
     expect(d.lines.join()).toContain(
       "confirm.env(common.list([OLD]), , common.list([TOKEN]), site)",
     )
-    expect(d.consequence).toContain("risk.deletesKeys")
+    expect(d.consequence).toContain(says)
   }
 })
 
@@ -984,7 +982,7 @@ test("what several YAML edits put at risk is said once, above the lines", () => 
   const { risk, lines } = describe(
     t,
     { changes: [edit("shop-config"), edit("web-config")] },
-    plan({ risk: { level: "high", reasons: [{ reason: "yamlEdit" }] } }),
+    plan({ decision: { reasons: [{ reason: "yamlEdit" }] } }),
     pods({}),
   )
   expect(risk).toContain("confirm.yamlAsIs")

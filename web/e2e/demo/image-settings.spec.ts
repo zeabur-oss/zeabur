@@ -89,8 +89,9 @@ metadata: {name: api-registry}
 type: kubernetes.io/dockerconfigjson
 stringData: {.dockerconfigjson: '{"auths": {"ghcr.io": {}}}'}
 `)
-  await page.getByRole("button", { name: "Review changes" }).click()
-  await apply(page)
+  const applied = page.waitForResponse("**/projects/shop/apply")
+  await page.getByRole("button", { name: "Create", exact: true }).click()
+  expect((await applied).ok()).toBe(true)
 
   await page.goto("/projects/shop/create")
   await page.getByRole("button", { name: /^Docker image/ }).click()

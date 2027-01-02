@@ -9,7 +9,7 @@ import PlusIcon from "~icons/ph/plus"
 import TrashIcon from "~icons/ph/trash"
 import XIcon from "~icons/ph/x"
 
-import { ReviewWord } from "@/components/plan/draft"
+import { useDraft } from "@/components/plan/draft"
 import type { Schemas } from "@/api/client"
 import { CopyButton } from "@/components/bits"
 import { useDataObject, type DataKind, saveProblem } from "@/components/data-object"
@@ -18,6 +18,7 @@ import { FormField } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"
 import { GateNote, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
+import { YamlButton } from "@/components/plan/yaml-button"
 import { Problem } from "@/components/problem"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -282,6 +283,61 @@ function useDataEdit(
   return { form, problem, locked }
 }
 
+/** The keys whose value shows, and what shows or hides one. */
+function useShownKeys() {
+  const [visible, setVisible] = useState<ReadonlySet<string>>(new Set())
+  const toggle = (key: string) =>
+    setVisible((shown) => {
+      const next = new Set(shown)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
+  return [visible, toggle] as const
+}
+
+function Readers({ readers }: { readers: readonly { kind: string; name: string }[] }) {
+  const t = useT()
+  if (readers.length === 0) return null
+  return (
+    <p className="flex flex-wrap items-center gap-1.5 type-meta text-muted-foreground">
+      {t("data.readers")}
+      {readers.map((w) => (
+        <Badge key={`${w.kind}/${w.name}`} variant="outline" translate="no">
+          {w.name}
+        </Badge>
+      ))}
+    </p>
+  )
+}
+
+function SaveButtons({
+  count,
+  locked,
+  onYaml,
+  onSave,
+}: {
+  /** How many keys change. */
+  count: number
+  locked: boolean
+  onYaml: () => void
+  onSave: () => void
+}) {
+  const t = useT()
+  const drafting = useDraft() !== null
+  const disabled = count === 0 || locked
+  return (
+    <span className="flex flex-1 items-center justify-end gap-2">
+      {drafting ? null : <YamlButton disabled={disabled} onClick={onYaml} />}
+      {count === 0 ? (
+        <span className="type-meta text-muted-foreground">{t("data.noChanges")}</span>
+      ) : null}
+      <Button size="sm" disabled={disabled} onClick={onSave}>
+        {t(drafting ? "draft.add" : "action.save")}
+      </Button>
+    </span>
+  )
+}
+
 export function DataEditor({
   project,
   kind,
@@ -300,13 +356,13 @@ export function DataEditor({
   const t = useT()
   const data = useDataObject(project, kind, name)
   const { values, binary, binaryKeys, pending, error, managed, readers } = data
-  const [visible, setVisible] = useState<ReadonlySet<string>>(new Set())
+  const [visible, toggle] = useShownKeys()
   const scrollTo = useScrollOnce<HTMLLIElement>()
 
   const keys = [...Object.keys(values), ...Object.keys(binary)].toSorted()
   const gate = useGates(project)(kind === "Secret" ? "changeSecrets" : "changeConfig")
   const planner = usePlanner(project, onClose)
-  const { form, problem, locked } = useDataEdit(data, Boolean(managed) || !gate.open, (value) => {
+  const save = (value: typeof blank, yaml?: boolean) => {
     const staged = planner.plan({
       title: t("title.data", kindName(t, kind), name),
       changes: [
@@ -319,16 +375,11 @@ export function DataEditor({
         },
       ],
       service,
+      yaml,
     })
     if (staged) onClose()
-  })
-
-  const toggle = (key: string) =>
-    setVisible((shown) => {
-      const next = new Set(shown)
-      if (!next.delete(key)) next.add(key)
-      return next
-    })
+  }
+  const { form, problem, locked } = useDataEdit(data, Boolean(managed) || !gate.open, save)
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -362,16 +413,7 @@ export function DataEditor({
           </DialogClose>
         </div>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
-          {readers.length > 0 ? (
-            <p className="flex flex-wrap items-center gap-1.5 type-meta text-muted-foreground">
-              {t("data.readers")}
-              {readers.map((w) => (
-                <Badge key={`${w.kind}/${w.name}`} variant="outline" translate="no">
-                  {w.name}
-                </Badge>
-              ))}
-            </p>
-          ) : null}
+          <Readers readers={readers} />
           {managed ? (
             <p className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
               {t("ops.managedEdit", managed)}
@@ -488,18 +530,12 @@ export function DataEditor({
         <div className="flex flex-wrap items-center gap-3 border-t px-6 py-3">
           <form.Subscribe selector={(s) => dataChangesOf(s.values).length}>
             {(count) => (
-              <span className="ml-auto flex items-center gap-2">
-                {count === 0 ? (
-                  <span className="type-meta text-muted-foreground">{t("data.noChanges")}</span>
-                ) : null}
-                <Button
-                  size="sm"
-                  disabled={count === 0 || locked}
-                  onClick={() => void form.handleSubmit()}
-                >
-                  <ReviewWord />
-                </Button>
-              </span>
+              <SaveButtons
+                count={count}
+                locked={locked}
+                onYaml={() => save(form.state.values, true)}
+                onSave={() => void form.handleSubmit()}
+              />
             )}
           </form.Subscribe>
         </div>

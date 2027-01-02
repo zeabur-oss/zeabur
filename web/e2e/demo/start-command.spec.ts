@@ -150,7 +150,7 @@ test("a new scheduled task takes a script", async ({ page }) => {
   const drawer = page.getByRole("dialog")
   await drawer.getByRole("textbox", { name: "Command" }).fill('echo "$(date)"\nnpm run cleanup')
   const response = page.waitForResponse("**/plan")
-  await drawer.getByRole("button", { name: "Review changes" }).click()
+  await drawer.getByRole("button", { name: "Create" }).click()
   expect((await response).request().postDataJSON().changes[0].command).toEqual({
     type: "shell",
     line: 'echo "$(date)"\nnpm run cleanup',

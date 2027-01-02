@@ -43,7 +43,7 @@ type RowProps = DomainState & {
  * record while it needs one. The row opens the domain's page. */
 export function DomainRow(props: RowProps) {
   const { entry, staged } = props
-  const edit = entry.host ? staged.edits.get(entry.key) : undefined
+  const edit = entry.host ? staged.get(entry.key) : undefined
   return edit ? <PendingDomain edit={edit} /> : <SettledRow {...props} />
 }
 
@@ -256,7 +256,7 @@ export function PendingDomain({ edit }: { edit: DomainEdit }) {
       {edit.op === "renameDomain" ? (
         <PendingHost host={edit.to} was={edit.from} state="changed" />
       ) : (
-        <PendingHost host={edit.hostname} state={edit.op === "addDomain" ? "added" : "removed"} />
+        <PendingHost host={edit.hostname} state="removed" />
       )}
     </PendingRow>
   )

@@ -61,7 +61,7 @@ The creation form runs one replica each of the master, volume, filer, and S3 gat
 
 1. On the object storage's **Connection** tab, under **Services that use it**, click **Connect to a service**.
 2. Select applications in the same project, choose a **Bucket**, and check **Variable name** and **Variables added**.
-3. Click **Review changes**, check the services that will be updated, and apply.
+3. Click **Connect**. The services that get the variables replace their replicas.
 4. Configure the application's S3 client to read these variables, then upload and read back a test file.
 
 If there are no name conflicts and you haven't renamed any variables, the defaults are:
@@ -89,7 +89,7 @@ A CDN, a backup tool or an outside service often needs only one or two buckets. 
 1. On the object storage's **Connection** tab, under **Access keys**, click **New access key**.
 2. Enter a name, for example `backup`. The key is named `files-backup`.
 3. For each bucket, choose **Read only**, **Read and write** or **No access**. Read only lists and downloads files. Read and write also uploads and deletes them.
-4. Click **Review changes** and apply.
+4. Click **Create**.
 
 ![The new access key form, with the name backup and Read and write for the bucket uploads](../images/shots/object-storage-key.avif)
 
@@ -107,7 +107,7 @@ Revoking a key deletes its S3Credentials, which stops the key. The S3PolicyBindi
 
 ## Add and delete buckets
 
-To add a bucket, click **New bucket** under **Buckets** in **Overview**, enter a name, then **Review changes** and apply. Wait until the new row no longer shows a status before using it in an application.
+To add a bucket, click **New bucket** under **Buckets** in **Overview**, enter a name, then click **Create**. Wait until the new row no longer shows a status before using it in an application.
 
 The bucket list shows storage usage and object counts. It shows **Not counted yet** when statistics aren't available. To see and change the files in a bucket, see [Browse and change files](#browse-and-change-files).
 
@@ -138,7 +138,7 @@ Zeabur OSS reaches the gateway through the Kubernetes API with your own permissi
 
 ## Keep files and change settings
 
-The object storage page has **Overview**, **Logs**, **Connection**, **Files**, and **Settings** tabs. To expand the space for file data, open **Settings**, click **Edit** under **Disk**, enter a larger value, such as `20Gi`, and click **Add to changes**. Then click **Review changes**, check the changes, and apply. The operator expands the disk directly and keeps all files. Capacity can only increase. If the current storage class doesn't support expansion, **Disk** says so and has no **Edit** button.
+The object storage page has **Overview**, **Logs**, **Connection**, **Files**, and **Settings** tabs. To expand the space for file data, open **Settings**, click **Edit** under **Disk**, enter a larger value, such as `20Gi`, and click **Add to changes**. Then click **Apply** at the bottom of the page. The operator expands the disk directly and keeps all files. Capacity can only increase. If the current storage class doesn't support expansion, **Disk** says so and has no **Edit** button.
 
 When Zeabur Catalog has a newer SeaweedFS release of the same major version, **Settings** shows **Update to**, followed by the version. The update restarts each part, so applications can't reach the files while it does. A new release can change how files are stored, and an older one may then not read them. Copy the buckets you need to another place before you update.
 

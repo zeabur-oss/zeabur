@@ -114,12 +114,7 @@ export const objectOps: OpsOf<
   create: {
     sentence: (t, c) =>
       t("confirm.create", kindName(t, c.object?.kind ?? ""), c.object?.metadata.name ?? ""),
-    action: (t, c, _, risk) => {
-      if (c.object?.kind !== "NetworkPolicy" || !risk) return t("action.create")
-      return risk.reasons.some((r) => r.reason === "isolates" || r.reason === "isolatesProject")
-        ? t("action.isolate")
-        : t("action.allow")
-    },
+    action: (t) => t("action.create"),
   },
   delete: {
     sentence: (t, c, plan) =>

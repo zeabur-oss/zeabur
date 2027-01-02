@@ -126,7 +126,7 @@ function ServiceDisk({
           // One that other services use stays theirs.
           removable={addable && shown.users.length === 1}
           onSave={save}
-          saveLabel={t("draft.review")}
+          saveLabel={t("action.save")}
           open={open}
           onClose={onClose}
         />

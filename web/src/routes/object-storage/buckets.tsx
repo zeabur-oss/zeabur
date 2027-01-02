@@ -156,13 +156,15 @@ function NewBucketDrawer({
     name,
     store.buckets.map((b) => b.s3Name),
   )
-  const review = () => {
+  const review = (yaml?: boolean) => {
     setTried(true)
     if (problem) return
     setFailure(undefined)
     void zeabur
       .planNewBucket(project, store.name, { bucket: name })
-      .then(({ changes }) => step.plan({ title: t("s3.planBucket", name, store.name), changes }))
+      .then(({ changes }) =>
+        step.plan({ title: t("s3.planBucket", name, store.name), changes, yaml }),
+      )
       .catch(setFailure)
   }
   return (
@@ -170,7 +172,7 @@ function NewBucketDrawer({
       step={step}
       onClose={onClose}
       title={t("s3.newBucket")}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} />}
+      footer={<ReviewFooter onCancel={onClose} onReview={review} yaml label={t("action.create")} />}
     >
       <ReviewForm onReview={review}>
         <NameField

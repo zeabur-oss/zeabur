@@ -111,7 +111,7 @@ test("a database's servers are reviewed with its other settings", async ({ page 
   await drawer.getByRole("button", { name: "Add to changes" }).click()
   await expect(page.getByText("Runs only on vps-3")).toBeVisible()
   await page.getByRole("textbox", { name: "Display name" }).fill("Order book")
-  await page.getByRole("button", { name: "Review changes" }).click()
+  await page.getByRole("button", { name: "Details", exact: true }).click()
   const review = page.getByRole("dialog")
   await expect(review.getByText("orders will run only on vps-3.")).toBeVisible()
   await expect(

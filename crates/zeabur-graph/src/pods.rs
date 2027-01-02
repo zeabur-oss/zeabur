@@ -190,7 +190,8 @@ pub(crate) fn controls(workload: Workload<'_>, meta: &ObjectMeta) -> bool {
 
 /// Whether `pod` is a ready endpoint: its `Ready` condition is `True`, which also waits for its
 /// readiness gates, and it is not being deleted.
-pub(crate) fn ready(pod: &Pod) -> bool {
+#[must_use]
+pub fn ready(pod: &Pod) -> bool {
     pod.metadata.deletion_timestamp.is_none()
         && pod
             .status

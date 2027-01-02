@@ -250,7 +250,7 @@ function ServiceView({
   const serviceBuilds = useServiceBuilds(project, service)
   const planDeletion = () =>
     deleter.plan({
-      title: t("title.delete", service.kind, service.name),
+      title: t("title.deleteService", service.name),
       changes: [
         {
           op: "delete",

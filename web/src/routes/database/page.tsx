@@ -171,7 +171,7 @@ function Body({
   const backUp = allowed(backupsOn(database) && !database.unmanaged ? backup.act : undefined)
   const planDelete = () =>
     deleter.plan({
-      title: t("title.delete", database.kind, database.name),
+      title: t("title.deleteDatabase", database.name),
       changes: deleteDatabase(database),
     })
 

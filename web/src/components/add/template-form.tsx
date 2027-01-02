@@ -85,6 +85,7 @@ export function DeployTemplate({
       title: t("add.templateDeploy", name || template.name),
       notes: Object.values(draft?.notes ?? {}).flat(),
       view: router.buildLocation(place).href,
+      says: ["makesPublic"],
       changes: templateChanges(template, values, host, fresh, name, draft?.patches),
     })
   }
@@ -227,7 +228,7 @@ export function UpgradeTemplate({
         aside={
           <>
             <Button type="submit" loading={secrets.busy} disabled={lacking}>
-              {t("edit.review")}
+              {t("action.upgrade")}
             </Button>
             <TemplateLinks template={template} />
           </>

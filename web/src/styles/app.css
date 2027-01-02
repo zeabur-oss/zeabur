@@ -203,13 +203,4 @@ html [data-sonner-toast][data-styled="true"] [data-description] {
   &[data-phase="applied"] > span:first-child {
     background-color: var(--color-ok);
   }
-  @media (width < 40rem) {
-    & > div:last-child {
-      width: 100%;
-    }
-    & > div:last-child > button {
-      flex: 1;
-      height: calc(var(--spacing) * 11);
-    }
-  }
 }

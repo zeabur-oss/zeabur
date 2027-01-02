@@ -10,7 +10,7 @@ import {
 
 import type { Schemas } from "@/api/client"
 import type { PlanAsk } from "@/components/plan/planner"
-import { useT, type Translate } from "@/i18n"
+import type { Translate } from "@/i18n"
 import { draftable, dropChanges, editCount, leftAfter, mergeChanges, partOf } from "@/model/draft"
 import type { DraftPart } from "@/lib/page-places"
 
@@ -171,10 +171,4 @@ export function useHold(key: string, held: Held | undefined) {
 
 export function DraftProvider({ draft, children }: { draft: Draft; children: ReactNode }) {
   return <DraftContext value={draft}>{children}</DraftContext>
-}
-
-/** "Add to changes" where edits wait in a draft, else "Review changes". */
-export function ReviewWord() {
-  const t = useT()
-  return useDraft() ? t("draft.add") : t("edit.review")
 }

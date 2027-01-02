@@ -79,17 +79,18 @@ test("a scheduled job is run or paused from the bar", async ({ page }) => {
   await page.goto(`${report}?tab=variables`)
   await expect(button(page, "Restart")).toHaveCount(0)
   await button(page, "Run now").click()
-  const run = page.getByRole("dialog", { name: "Run nightly-report now" })
-  await run.getByRole("button", { name: "Cancel" }).click()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
   await button(page, "Pause schedule").click()
-  await expect(page.getByRole("dialog", { name: "Pause nightly-report" })).toBeVisible()
+  await expect(button(page, "Resume schedule")).toBeVisible()
+  await page.getByRole("button", { name: "Undo" }).click()
+  await expect(button(page, "Pause schedule")).toBeVisible()
 })
 
 test("a database is backed up from the bar", async ({ page }) => {
   await page.goto(pg)
   await expect(pageBar(page)).toContainText("pg-rw.lab.svc:5432")
   await button(page, "Back up now").click()
-  await expect(page.getByRole("dialog", { name: "Back up pg now" })).toBeVisible()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
 })
 
 test("on a phone the domain opens the website and Restart is in the menu", async ({ page }) => {
@@ -102,7 +103,7 @@ test("on a phone the domain opens the website and Restart is in the menu", async
   await expect(open(page)).toHaveCount(0)
   await expect(button(page, "Restart")).toHaveCount(0)
   await (await openMore(page)).getByRole("menuitem", { name: "Restart" }).click()
-  await expect(page.getByRole("dialog", { name: "Restart web" })).toBeVisible()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
 })
 
 test("a menu opened while the list of replicas closes keeps the keyboard", async ({ page }) => {
@@ -137,11 +138,9 @@ test("on a phone Roll back stays in the bar, and the other steps are in the menu
   await page.goto(report)
   const task = await openMore(page)
   await expect(task.getByRole("menuitem", { name: "Pause schedule" })).toBeVisible()
-  await task.getByRole("menuitem", { name: "Run now" }).click()
-  await expect(page.getByRole("dialog", { name: "Run nightly-report now" })).toBeVisible()
+  await expect(task.getByRole("menuitem", { name: "Run now" })).toBeVisible()
   await page.goto(pg)
-  await (await openMore(page)).getByRole("menuitem", { name: "Back up now" }).click()
-  await expect(page.getByRole("dialog", { name: "Back up pg now" })).toBeVisible()
+  await expect((await openMore(page)).getByRole("menuitem", { name: "Back up now" })).toBeVisible()
 })
 
 test("on a phone the state of a failing service has the place of its address", async ({ page }) => {

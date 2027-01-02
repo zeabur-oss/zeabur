@@ -106,11 +106,11 @@ function useSettings(project: string, database: Database, onClose: () => void) {
     setFailure(undefined)
     void request.then(({ changes }) => step.plan({ ...plan, changes })).catch(setFailure)
   }
-  const save = () => {
+  const save = (yaml?: boolean) => {
     setTried(true)
     if (problems.length > 0) return
     const { request, plan } = start()
-    ask(request, plan)
+    ask(request, { ...plan, yaml })
   }
   const turnOff = () =>
     ask(zeabur.planStopDatabaseBackups(project, database.engine, database.name), {
@@ -146,6 +146,7 @@ export function BackupSettings({
         <ReviewFooter
           onCancel={onClose}
           onReview={form.save}
+          yaml
           disabled={!gate.open}
           label={t(on ? "db.backup.change" : "db.backup.setUp")}
           note={

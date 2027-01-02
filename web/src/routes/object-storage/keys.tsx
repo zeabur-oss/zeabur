@@ -215,12 +215,13 @@ function NewKeyDrawer({
     else next[bucket] = access
     setGrants(next)
   }
-  const review = () => {
+  const review = (yaml?: boolean) => {
     setTried(true)
     if (problem) return
     step.plan({
       title: t("s3.planKey", `${store.name}-${name}`, store.name),
       changes: createKey(store.name, name, grants),
+      yaml,
     })
   }
   const options = (["none", "read", "readWrite"] as const).map((value) => ({
@@ -232,7 +233,7 @@ function NewKeyDrawer({
       step={step}
       onClose={onClose}
       title={t("s3.newKey")}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} />}
+      footer={<ReviewFooter onCancel={onClose} onReview={review} yaml label={t("action.create")} />}
     >
       <ReviewForm onReview={review}>
         <NameField

@@ -269,6 +269,7 @@ mod tests {
                 yaml: edited.to_string(),
                 base: None,
                 spec_only: false,
+                generated: false,
             }
         };
         let containers = if w.kind == WorkloadKind::CronJob {
@@ -418,6 +419,7 @@ mod tests {
                         yaml: edited.to_string(),
                         base: None,
                         spec_only: false,
+                        generated: false,
                     },
                 )
             }
@@ -443,6 +445,7 @@ mod tests {
                         yaml: edited.to_string(),
                         base: None,
                         spec_only: false,
+                        generated: false,
                     },
                 )
             }

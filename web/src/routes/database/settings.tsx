@@ -99,9 +99,10 @@ function useDatabaseEdit(project: string, database: Database) {
   const said = useSaid(database, before, value)
   const restarts = shapeChanged(before, value) || value.servers
   const stops = (amountsChanged(before, value) || value.servers) && value.members === 1
-  const onReview = () =>
+  const onApply = (details?: boolean) =>
     planner.ask(planOf(project, database, before, value), {
       title: t("draft.title", database.name),
+      details,
       summary: summaryOf(t, said),
       notes: stops ? [t("runsOn.database.single")] : [],
     })
@@ -110,7 +111,7 @@ function useDatabaseEdit(project: string, database: Database) {
     effect: restarts ? undefined : t("draft.noRestart"),
     blocked: Object.values(problems).some(Boolean) ? t("form.computeBlocked") : undefined,
     onDiscard: reset,
-    onReview,
+    onApply,
   }
   return { value, change, problems, dialog: planner.dialog, bar }
 }

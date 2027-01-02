@@ -449,6 +449,10 @@ pub enum Change {
         /// (RFC 7386: a null removes a field), and keep the rest of the object, its metadata too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         spec_only: bool,
+        /// A form or an undo made the copy, and nobody typed it, so the plan does not ask because
+        /// of the YAML alone.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        generated: bool,
     },
     /// Create one object in the project, of any namespaced kind the cluster serves (see the
     /// `create` module). Its namespace is the project's; an object of that name must not exist
@@ -798,6 +802,17 @@ impl Change {
         Self::Create {
             object,
             yaml: None,
+            generate: BTreeMap::new(),
+            copy_from: None,
+        }
+    }
+
+    /// The creation of the object that `yaml` describes.
+    #[must_use]
+    pub const fn create_yaml(yaml: String) -> Self {
+        Self::Create {
+            object: RawObject::Null,
+            yaml: Some(yaml),
             generate: BTreeMap::new(),
             copy_from: None,
         }

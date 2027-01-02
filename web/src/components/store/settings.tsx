@@ -230,13 +230,13 @@ export function NameAndDeletion({
   )
 }
 
-/** The edits that wait, in words, and their review. Leaving the page asks first. */
+/** The edits that wait, in words, and their apply. Leaving the page asks first. */
 export function EditBar({
   said,
   effect,
   blocked,
   onDiscard,
-  onReview,
+  onApply,
 }: {
   said: string[]
   /** What applying them does to what runs. */
@@ -244,7 +244,8 @@ export function EditBar({
   /** Why they cannot be reviewed yet. */
   blocked?: string
   onDiscard: () => void
-  onReview: () => void
+  /** With `details`, shows the plan first. */
+  onApply: (details?: boolean) => void
 }) {
   const t = useT()
   const leaving = useBlocker({
@@ -262,7 +263,12 @@ export function EditBar({
         detail={
           <>
             {alone ? null : t("common.list", said)}
-            {effect ? <span className="block whitespace-normal">{effect}</span> : null}
+            <span className="block whitespace-normal">
+              {effect}{" "}
+              <Button variant="link" size="xs" onClick={() => onApply(true)}>
+                {t("refused.details")}
+              </Button>
+            </span>
           </>
         }
         blocked={blocked}
@@ -271,8 +277,8 @@ export function EditBar({
             <Button variant="ghost" size="sm" onClick={onDiscard}>
               {t("draft.discard")}
             </Button>
-            <Button size="sm" onClick={onReview} disabled={blocked !== undefined}>
-              {t("draft.review")}
+            <Button size="sm" onClick={() => onApply()} disabled={blocked !== undefined}>
+              {t("plan.apply")}
             </Button>
           </>
         }

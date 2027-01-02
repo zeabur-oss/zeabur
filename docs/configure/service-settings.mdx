@@ -5,7 +5,7 @@ description: Set a service's replica count, CPU and memory, health checks, start
 
 When you finish this page, the service runs with the replica count, CPU, and memory you chose. Broken replicas restart on their own, and replicas that aren't ready get no traffic. All of these settings are grouped on the service's **Settings** tab. The bar at the bottom names each pending change. Select **Apply** to save the changes or **Discard** to clear them. To check the diff and YAML first, open **Details**. Leaving with unsaved edits asks for confirmation.
 
-**Apply** always asks the server for a plan. When replacing replicas empties scratch space, the bar lists paths such as `/tmp`. Zeabur OSS asks you to confirm if any path is missing from the list, other data could be lost, or the service could stop. It also asks if the plan has warnings, another tool owns a field, or the bar leaves out an effect.
+**Apply** asks you first only when the service would stop or be down for a moment, when data or access would go, or when the cluster or another tool raises a warning. Any other change applies at once. When replacing replicas empties scratch space, the bar lists paths such as `/tmp`.
 
 The bar shows how many new replicas are ready. You can leave while the replicas change. If the rollout stalls, the bar explains why and links to the logs. After scaling, select **Undo** to restore the previous count.
 
@@ -209,7 +209,7 @@ The project sidebar lists services in one list. To list them by groups you name 
 1. In the project sidebar, select the **Group services** button next to **Services**.
 2. Drag each service into a group. The services in no group are under **Ungrouped**, at the end. With the keyboard, focus a service, press Space to pick it up, use the arrow keys to move it to another group and press Space to drop it.
 3. To make a group, select **New group**, type its name and select **Add**. Then drag services into it.
-4. Select **Review changes** and apply. Nothing restarts.
+4. Select **Save**. Nothing restarts.
 
 ![The Group services dialog: api and web moved into the new group storefront, the other services under Ungrouped](../images/shots/service-groups.avif)
 

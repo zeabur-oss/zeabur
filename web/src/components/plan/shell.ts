@@ -24,7 +24,7 @@ export interface Open {
 }
 
 /** What follows a plan, wherever it shows. */
-export type After = Pick<Open, "onApplied" | "hooks">
+export type After = Pick<Open, "onApplied" | "hooks" | "initial">
 
 export const afterOf = ({ onApplied, hooks }: Open): After => ({ onApplied, hooks })
 

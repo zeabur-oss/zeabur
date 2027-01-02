@@ -2,13 +2,12 @@ import { useState } from "react"
 import WarningFillIcon from "~icons/ph/warning-fill"
 
 import { FormField } from "@/components/form-field"
-import { PlanDrawer } from "@/components/plan/plan-drawer"
+import { PlanDrawer, ReviewFooter } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { externalOf, openPortChange, portChoices, portName } from "@/model/public-ports"
 import type { Endpoint, Service } from "@/model/service"
 import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
@@ -84,12 +83,14 @@ export default function OpenPortDrawer({
   const invalid = Number.isNaN(external)
   const database = !!service.dataStore
   const workload = { kind: service.kind, name: service.name }
-  const review = () => {
+  const review = (yaml?: boolean) => {
     if (!choice || invalid) return
     step.plan({
       title: t("ports.openTitle", portName(choice.port, choice.protocol), service.name),
       service: workload,
       changes: [openPortChange(workload, choice, external)],
+      says: ["opensPort"],
+      yaml,
     })
   }
   return (
@@ -99,19 +100,13 @@ export default function OpenPortDrawer({
       title={t("ports.openTitleShort", service.name)}
       description={t("ports.about")}
       footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            {t("edit.cancel")}
-          </Button>
-          <Button
-            size="sm"
-            variant={database ? "destructive" : "default"}
-            disabled={!choice || invalid}
-            onClick={review}
-          >
-            {t("edit.review")}
-          </Button>
-        </div>
+        <ReviewFooter
+          onCancel={onClose}
+          onReview={review}
+          yaml
+          disabled={!choice || invalid}
+          label={t("action.openPort")}
+        />
       }
     >
       <form

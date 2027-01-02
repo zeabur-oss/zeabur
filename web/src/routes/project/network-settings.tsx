@@ -42,7 +42,7 @@ export function ReachDrawer({
   const { deploy, deploying, refusal, dialog } = useDeploy(project, onClose)
   const title = t("projectSettings.reach")
   const { others } = reach
-  const save = async () => {
+  const save = async (yaml?: boolean) => {
     if (deploying || !gate.open) return
     setFailure(undefined)
     try {
@@ -52,6 +52,8 @@ export function ReachDrawer({
       await deploy({
         title: t("title.reach", project),
         changes,
+        yaml,
+        says: ["isolatesProject", "limitsAccess", "opensAccess"],
         summary: {
           lines: [reachText(t, choice)],
           action: t("projectSettings.save"),
@@ -70,7 +72,8 @@ export function ReachDrawer({
         <ReviewFooter
           note={t("reach.noRestart")}
           onCancel={onClose}
-          onReview={() => void save()}
+          onReview={(yaml) => void save(yaml)}
+          yaml
           disabled={deploying}
           gate={gate}
           label={t("projectSettings.save")}
