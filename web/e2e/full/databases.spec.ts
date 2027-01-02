@@ -7,7 +7,7 @@ import type { Page, TestInfo } from "@playwright/test"
 import { claims, databases, projectDocument } from "../api.ts"
 import { present } from "../present.ts"
 import { expect, openMore, pageBar, test } from "../fixtures.ts"
-import { deployForm, invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
+import { applyWith, deployForm, invite, member, planAndApply, signInAdmin } from "./members.ts"
 
 // Databases by role: a Developer creates a database, backs it up to S3 and restores the backup into
 // a new database, which has the row written before the backup; a Viewer of the same project sees it
@@ -270,8 +270,8 @@ async function restoreAgainIfFailed(page: Page, copy: string) {
     if (tries === 3) throw new Error("MongoDB restore ended with " + state)
     await page.reload()
     const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
-    await note.getByRole("button", { name: "Try again" }).click()
-    await apply(page, `Restore the backup into ${copy} again`)
+    const again = note.getByRole("button", { name: "Try again" })
+    await applyWith(page, again, `Restore the backup into ${copy} again`)
   }
 }
 
@@ -335,16 +335,6 @@ async function restoreAfterItsUsersJob(page: Page, db: Engine, copy: string, inf
   }
 }
 
-/** Confirms the plan dialog titled `title` with its last button, which names the change. A
- * drawer's plan step loads first with only Close, so its Back (a dialog's Cancel) comes first. */
-async function apply(page: Page, title: string) {
-  const dialog = page.getByRole("dialog", { name: title })
-  await expect(dialog.getByRole("button", { name: /^(Back|Cancel)$/ })).toBeVisible()
-  await dialog.getByRole("button").last().click()
-  await expect(dialog).toHaveCount(0)
-  await expect(toast(page, "Applied")).toBeVisible({ timeout: 30_000 })
-}
-
 test("a Developer creates and backs up databases; a Viewer only sees them", async ({
   page,
   browser,
@@ -394,13 +384,8 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await drawer.getByRole("checkbox", { name: service }).click()
       await drawer.getByRole("textbox", { name: "Variable name" }).fill(db.variable)
       await expect(drawer).toContainText(db.variables.join(", "))
-      await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
-      const title = `Connect ${db.name} to ${service}`
-      // The plan is the drawer's second step; it names the restart and writes no password.
-      const plan = developer.getByRole("dialog", { name: title })
-      await expect(plan.getByRole("button", { name: "Back" })).toBeVisible()
-      await expect(plan).toContainText(service)
-      await apply(developer, title)
+      const connects = drawer.getByRole("button", { name: "Connect", exact: true })
+      await applyWith(developer, connects, `Connect ${db.name} to ${service}`)
       await expect(connect).toContainText(db.variable, { timeout: 30_000 })
 
       await developer.goto(
@@ -460,18 +445,15 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       // Time enough to apply the changes before the first scheduled backup.
       if (db.scheduleOnly)
         await settings.getByLabel("Time", { exact: true }).fill(await clockIn(developer, 5))
-      await settings.getByRole("button", { name: "Set up backups", exact: true }).click()
-      const plan = developer.getByRole("dialog", { name: `Back up ${db.name}` })
-      await expect(plan).not.toContainText(keys.secret)
-      await apply(developer, `Back up ${db.name}`)
+      const setUp = settings.getByRole("button", { name: "Set up backups", exact: true })
+      await applyWith(developer, setUp, `Back up ${db.name}`)
       await expect(backups).toContainText(db.location, { timeout: 60_000 })
 
       if (!db.scheduleOnly) {
         // The operator restarts the members with backups first.
         const now = backups.getByRole("button", { name: "Back up now" })
         await expect(now).toBeEnabled({ timeout: 600_000 })
-        await now.click()
-        await apply(developer, `Back up ${db.name} now`)
+        await applyWith(developer, now, `Back up ${db.name} now`)
       }
       await expect(backups).toContainText("Restorable to", { timeout: 600_000 })
       await developer.getByRole("tab", { name: "Overview" }).click()
@@ -494,8 +476,8 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await run(developer, db, db.name, db.update(later))
       expect(await run(developer, db, db.name, db.read)).toBe(later)
       restored.set(db, copy)
-      await drawer.getByRole("button", { name: "Start restore" }).click()
-      await apply(developer, `Restore ${db.name} to a new database named ${copy}`)
+      const start = drawer.getByRole("button", { name: "Start restore" })
+      await applyWith(developer, start, `Restore ${db.name} to a new database named ${copy}`)
       await developer.goto(databasePage(db.path, copy))
       await expect(pageBar(developer).getByRole("status")).toContainText("Running", {
         timeout: 600_000,
@@ -572,13 +554,8 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       // The row moves into its group once the databases are read, and an open menu would close.
       await expect(developer.getByRole("main")).toContainText(`From database ${db.name}`)
       await developer.getByRole("button", { name: `Actions for ${db.variable}` }).click()
-      await developer.getByRole("menuitem", { name: "Disconnect" }).click()
-      const title = `Disconnect ${service} from ${db.name}`
-      const plan = developer.getByRole("dialog", { name: title })
-      // The database and its Secret stay; for MongoDB the password goes with the URL.
-      await expect(plan).toContainText(`${db.name} and its secret`)
-      for (const name of db.variables) await expect(plan).toContainText(name)
-      await apply(developer, title)
+      const disconnect = developer.getByRole("menuitem", { name: "Disconnect" })
+      await applyWith(developer, disconnect, `Disconnect ${service} from ${db.name}`)
       await expect
         .poll(
           async () => {

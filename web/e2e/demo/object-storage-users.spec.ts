@@ -39,6 +39,8 @@ test("revoking a key and deleting the store name the service that loads its whol
 
   await page.goto(`${store}?tab=settings`)
   await page.getByRole("button", { name: "Delete object storage" }).click()
-  await expect(dialog).toContainText("Also deletes what was made for files: Bucket products")
+  await expect(dialog).toContainText("Bucket products")
   await expect(dialog).toContainText("cdn-sync uses files and will lose access to the files.")
+  // The store's own name, not a bucket's that goes with it.
+  await expect(dialog.getByRole("textbox", { name: "Type files to confirm" })).toBeVisible()
 })

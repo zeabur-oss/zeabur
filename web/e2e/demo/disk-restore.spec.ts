@@ -168,7 +168,6 @@ test("after a restore over its disk the stopped service is started from the same
       ?.desired
   expect(await replicas()).toBe(0)
   await restores.getByRole("button", { name: "Start redis" }).click()
-  await page.getByRole("dialog").getByRole("button", { name: "Scale to 1" }).click()
   await expect.poll(replicas).toBe(1)
 })
 

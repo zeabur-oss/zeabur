@@ -296,6 +296,29 @@ mod tests {
         assert_eq!(reasons(&over), ["losesData"]);
     }
 
+    /// A rule that lets one service in also keeps the others out, unless the service is new.
+    #[tokio::test]
+    async fn a_rule_that_lets_one_in_keeps_others_out() {
+        let cluster = cluster();
+        let rule = |app: &str, from: &Value| {
+            json!({"op": "create", "object": {"apiVersion": "networking.k8s.io/v1",
+                "kind": "NetworkPolicy", "metadata": {"name": format!("only-{app}")},
+                "spec": {"podSelector": {"matchLabels": {"app": app}}, "ingress": [from]}}})
+        };
+        let one = json!({"from": [{"podSelector": {"matchLabels": {"app": "api"}}}]});
+        let shuts = decision(&cluster, &json!([rule("web", &one)])).await;
+        assert_eq!(reasons(&shuts), ["isolates"]);
+        let all = decision(&cluster, &json!([rule("web", &json!({}))])).await;
+        assert_eq!(all["answer"], "apply", "{all}");
+        let pods = json!({"metadata": {"labels": {"app": "new"}},
+            "spec": {"containers": [{"name": "new", "image": "new:1"}]}});
+        let new = json!({"op": "create", "object": {"apiVersion": "apps/v1",
+            "kind": "Deployment", "metadata": {"name": "new"},
+            "spec": {"selector": {"matchLabels": {"app": "new"}}, "template": pods}}});
+        let made = decision(&cluster, &json!([new, rule("new", &one)])).await;
+        assert_eq!(made["answer"], "apply", "{made}");
+    }
+
     /// A run that is going is lost, so a task that replaces it asks; the first run does not.
     #[tokio::test]
     async fn a_run_that_replaces_another_asks() {

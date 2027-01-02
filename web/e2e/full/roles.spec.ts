@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test"
 
 import type { LogHistory, ProjectNamespace, ServiceMetrics } from "../../src/api/zeabur.ts"
 import { expect, openReplicas, test } from "../fixtures.ts"
-import { invite, member, planAndApply, signInAdmin } from "./members.ts"
+import { applyWith, invite, member, planAndApply, signInAdmin } from "./members.ts"
 
 // Roles per project: an admin invites a Developer of one project and a Viewer of another, and
 // each sees what their role allows. scripts/e2e-browser.sh sets, besides ZEABUR_E2E_URL:
@@ -129,16 +129,8 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
 
     await developer.goto(servicePage(first))
     await expect(developer.getByRole("heading", { level: 1, name: service })).toBeVisible()
-    await developer.getByRole("button", { name: "Restart", exact: true }).click()
-    const dialog = developer.getByRole("dialog", { name: `Restart ${service}` })
-    await dialog.getByRole("button", { name: "Restart", exact: true }).click()
-    await expect(
-      developer
-        .getByRole("region", { name: /^Notifications/ })
-        .getByRole("listitem")
-        .filter({ hasText: "Applied" })
-        .first(),
-    ).toBeVisible({ timeout: 30_000 })
+    const restart = developer.getByRole("button", { name: "Restart", exact: true })
+    await applyWith(developer, restart, `Restart ${service}`)
 
     await developer.goto(`/projects/${encodeURIComponent(second)}`)
     await expect(developer.getByText(`You don't have access to ${second}`)).toBeVisible({

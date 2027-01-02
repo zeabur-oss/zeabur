@@ -39,11 +39,12 @@ export async function deleteService(
     .getByRole("button", { name: "More", exact: true })
     .click()
   await page.getByRole("menuitem", { name: "Delete service" }).click()
-  const plan = page.getByRole("dialog", { name: `Delete Deployment ${service}` })
-  await expect(plan).toContainText(`Delete ${service}. This can't be undone.`)
+  const plan = page.getByRole("dialog", { name: `Delete service ${service}` })
   for (const object of also) await expect(plan).toContainText(object)
   for (const object of select) await plan.getByRole("checkbox", { name: object }).check()
-  await plan.getByRole("textbox", { name: `Type ${service} to confirm` }).fill(service)
+  // A name is typed only when a disk goes too: the disk's.
+  const disk = select.find((object) => object.startsWith("Disk "))?.slice("Disk ".length)
+  if (disk) await plan.getByRole("textbox", { name: `Type ${disk} to confirm` }).fill(disk)
   await plan.getByRole("button").last().click()
   await expect(toast(page, "Applied")).toBeVisible({ timeout: 30_000 })
   // A disk stays until the last pod that uses it is gone.

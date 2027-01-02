@@ -85,9 +85,7 @@ test("a stored backup of a disk no service uses restores into a new disk", async
   expect(before).toContain("old-uploads")
   expect(before).not.toContain(name)
   await form.getByRole("button", { name: "Start restore" }).click()
-  const plan = page.getByRole("dialog", { name: "New disk from a backup point of old-uploads" })
-  await plan.getByRole("button", { name: "Start restore" }).click()
-  await expect(plan).toHaveCount(0)
+  await expect(form).toHaveCount(0)
   await expect.poll(() => claims(page, "shop")).toEqual([...before, name].sort())
   const answer = await page.request.get("/api/v1/projects/shop/volumes/old-uploads/restores")
   const saved = (await answer.json()) as Schemas.VolumeRestores

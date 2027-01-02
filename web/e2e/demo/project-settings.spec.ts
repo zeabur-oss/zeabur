@@ -50,7 +50,11 @@ test("pausing names the disk it deletes first, and waits for the person to confi
         claim: "data",
       },
     ]
-    await route.fulfill({ response, json: { ...plan, preview: { ...plan.preview, dataLoss } } })
+    const decision = { ...plan.decision, typeName: "redis" }
+    await route.fulfill({
+      response,
+      json: { ...plan, decision, preview: { ...plan.preview, dataLoss } },
+    })
   })
   await page.goto("/projects/shop/settings")
   await page.getByRole("button", { name: "Pause", exact: true }).click()
@@ -62,7 +66,7 @@ test("pausing names the disk it deletes first, and waits for the person to confi
   await expect(dialog).toContainText(/The disks of redis are deleted.*nightly-report still runs/)
   const pause = dialog.getByRole("button", { name: "Pause all services" })
   await expect(pause).toBeDisabled()
-  await dialog.getByRole("checkbox", { name: "I understand that this data is lost" }).click()
+  await dialog.getByRole("textbox").fill("redis")
   await expect(pause).toBeEnabled()
 })
 
@@ -94,9 +98,6 @@ test("only ticked projects can connect, until all can again", async ({ page }) =
     await page.getByRole("button", { name: "Edit: Connections from other projects" }).click()
     await choose()
     await drawer.getByRole("button", { name: "Save changes" }).click()
-    // Who can connect changes, so the review asks first.
-    const review = page.getByRole("dialog", { name: "Connections to lab from other projects" })
-    await review.getByRole("button", { name: "Save changes" }).click()
     await expect(drawer).toBeHidden()
   }
   await save(async () => {
@@ -145,8 +146,7 @@ test("a project that is a reserved namespace offers only to stop being one", asy
   const main = page.getByRole("main")
   await expect(main).toContainText("Kubernetes or Zeabur OSS keeps this namespace for its own use")
   await expect(main.getByRole("button", { name: "Delete" })).toHaveCount(0)
-  await main.getByRole("button", { name: "Remove", exact: true }).click()
-  await expect(page.getByRole("dialog")).toBeVisible()
+  await expect(main.getByRole("button", { name: "Remove", exact: true })).toBeEnabled()
 })
 
 test("Pause names unread workloads", async ({ page }) => {

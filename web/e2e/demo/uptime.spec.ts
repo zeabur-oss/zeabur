@@ -50,12 +50,10 @@ test("an outage that lasts is the state of the domain", async ({ page }) => {
   await expect(state.getByRole("link", { name: "View logs" })).toBeVisible()
 })
 
-test("a check starts after one review, then waits for its first result", async ({ page }) => {
+test("a check starts at once, then waits for its first result", async ({ page }) => {
   const host = "www.shop.example.com"
   const check = await openDomain(page, host)
   await check.getByRole("button", { name: "Start checking" }).click()
-  const plan = page.getByRole("dialog", { name: `Check whether ${host} answers` })
-  await plan.getByRole("button", { name: /^Create/ }).click()
   await expect(check).toContainText("Waiting for the first check")
   await expect(check.getByRole("button", { name: "Stop checking" })).toBeVisible()
 })

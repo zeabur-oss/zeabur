@@ -10,7 +10,6 @@ async function rename(page: Page, from: string, to: string) {
   await expect(field).toHaveValue(from)
   await field.fill(to)
   await field.press("Enter")
-  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click()
   await expect(field).toBeHidden()
 }
 
@@ -48,19 +47,14 @@ test("a name being typed in the settings stays while the database gets another o
   const title = page.getByRole("textbox", { name: "Display name" }).first()
   await title.fill("Order book")
   await title.press("Enter")
-  const save = page.getByRole("dialog").getByRole("button", { name: "Save", exact: true })
-  await save.click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Order book")
   await expect(field).toHaveValue("Half typed")
 
   // Its own save ends the edit, so the field follows the database again.
-  const review = page.getByRole("button", { name: "Review changes" })
-  const apply = page.getByRole("dialog").getByRole("button", { name: "Apply", exact: true })
-  await review.click()
+  const apply = page.getByRole("button", { name: "Apply", exact: true })
   await apply.click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Half typed")
   await field.fill("")
-  await review.click()
   await apply.click()
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("orders")
   await expect(field).toHaveValue("")

@@ -764,15 +764,10 @@ test("a ConfigMap value is edited where it lives, its key highlighted", async ({
   await expect(panel).toContainText("green", { timeout: 15_000 })
 })
 
-test("a restart is confirmed in full, then reported in a toast", async ({ page }) => {
+test("a restart that stops nothing is reported in a toast", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}`)
   await page.locator("main header").first().getByRole("button", { name: "Restart" }).click()
-  const dialog = page.getByRole("dialog", { name: `Restart ${editor}` })
-  await expect(dialog).toContainText(`${editor} will restart without a readiness check.`)
-  await expect(dialog).not.toContainText("restartedAt")
-  await dialog.getByRole("button", { name: "YAML", exact: true }).click()
-  await expect(dialog).toContainText("restartedAt")
-  const applied = await confirmPlan(page, `Restart ${editor}`, "Restart")
+  const applied = toast(page, "Applied")
   await expect(applied).toContainText(`Restart ${editor}`)
   await applied.getByRole("button", { name: "View" }).click()
   await expect(page).toHaveURL(tabUrl("deployments"))
@@ -908,12 +903,7 @@ test("Deployments lists the releases and rolls back to one through a plan", asyn
     )
   }).toPass({ timeout: 30_000 })
   await earlier.getByRole("button", { name: "Roll back to this version" }).click()
-  await confirmPlan(
-    page,
-    new RegExp(`^Roll back ${editor} to #\\d+$`),
-    /^Roll back to revision \d+$/,
-    "A rollback leaves config file and secret contents as they are.",
-  )
+  await expect(toast(page, "Applied")).toBeVisible({ timeout: 15_000 })
   expect(await variables()).toEqual(before)
 })
 
@@ -1030,9 +1020,6 @@ test("a service without a shell opens a debug terminal through a plan", async ({
   await page.keyboard.press("Tab")
   await expect(dock.getByRole("button", { name: "Open debug terminal" })).toBeFocused()
   await dock.getByRole("button", { name: "Open debug terminal" }).click()
-  const dialog = page.getByRole("dialog", { name: "Open debug terminal" })
-  await expect(dialog).toContainText("Adds a debug container with a shell")
-  await dialog.getByRole("button", { name: "Open debug terminal" }).click()
   await expect(dock.getByText("Connected to the debug container")).toBeVisible({ timeout: 30_000 })
 })
 
@@ -1044,9 +1031,7 @@ test("Networking shows the short address and the full one", async ({ page }) => 
   await expect(network).toContainText(`${healthy}.${namespace}.svc.cluster.local:80`)
 })
 
-test("a domain waiting in the draft shows in the list, in the review, and goes with Undo", async ({
-  page,
-}) => {
+test("a new domain shows in the list at once, and goes with Undo", async ({ page }) => {
   const host = "e2e-pending.example.test"
   await page.goto(`${project}/services/Deployment/${healthy}?tab=networking`)
   const domains = page
@@ -1054,21 +1039,15 @@ test("a domain waiting in the draft shows in the list, in the review, and goes w
     .getByRole("region", { name: "Domains" })
   await expect(domains).toContainText("No public domains yet")
   await domains.getByRole("button", { name: "Add domain" }).click()
-  const adding = page.getByRole("dialog", { name: "Add domain" })
+  const adding = page.getByRole("dialog", { name: `Make ${healthy} public` })
   await adding.getByRole("textbox", { name: "Domain" }).fill(host)
-  await adding.getByRole("button", { name: "Add to changes" }).click()
-  await expect(page.getByText("1 change pending")).toBeVisible()
-  const added = domains.getByRole("listitem").filter({ hasText: host })
-  await expect(added).toContainText("New")
-  await expect(domains).not.toContainText("No public domains yet")
-  await review(page)
-  const dialog = page.getByRole("dialog", { name: `Save changes to ${healthy}` })
-  await expect(dialog).toContainText(host, { timeout: 15_000 })
-  await dialog.getByRole("button", { name: "Cancel" }).click()
-  await expect(dialog).toHaveCount(0)
-  await added.getByRole("button", { name: "Undo" }).click()
-  await expect(domains).toContainText("No public domains yet")
-  await expect(page.getByText("1 change pending")).toHaveCount(0)
+  await adding.getByRole("button", { name: "Make public" }).click()
+  await expect(adding).toHaveCount(0)
+  await expect(domains.getByRole("listitem").filter({ hasText: host })).toBeVisible({
+    timeout: 15_000,
+  })
+  await toast(page, "Applied").getByRole("button", { name: "Undo" }).click()
+  await expect(domains).toContainText("No public domains yet", { timeout: 15_000 })
 })
 
 test("a port opened on another external port lists its Service with the load balancer and node addresses", async ({
@@ -1078,8 +1057,9 @@ test("a port opened on another external port lists its Service with the load bal
   const panel = page.getByRole("tabpanel", { name: "Networking" })
   await panel.getByRole("button", { name: "Open a port" }).click()
   await page.getByRole("textbox", { name: "External port" }).fill("18045")
-  await page.getByRole("button", { name: "Review changes", exact: true }).click()
-  await confirmPlan(page, /^Open port \d+ of /, "Open port", "external port 18045")
+  const form = page.getByRole("dialog")
+  await form.getByRole("button", { name: "Open port", exact: true }).click()
+  await expect(form).toHaveCount(0)
   const card = panel
     .getByRole("region", { name: "Open to the internet" })
     .getByRole("listitem")
@@ -1116,9 +1096,7 @@ test("Networking shows who may reach a service, and a ready-made policy isolates
   await expect(panel).toContainText("network plugin (CNI)")
 })
 
-test("a ready-made policy is undone from its toast, and deleted from Objects once its name is typed", async ({
-  page,
-}) => {
+test("a ready-made policy is undone from its toast, and deleted from Objects", async ({ page }) => {
   const policy = `zeabur-allow-ingress-${editor}`
   const address = `networking.k8s.io/v1/networkpolicies/${policy}`
   const status = async () =>
@@ -1147,11 +1125,8 @@ test("a ready-made policy is undone from its toast, and deleted from Objects onc
   const dialog = page.getByRole("dialog", {
     name: `Delete NetworkPolicy ${policy}`,
   })
-  await expect(dialog).toContainText(`Delete ${policy}. This can't be undone.`)
-  const confirm = dialog.getByRole("button", { name: "Delete", exact: true })
-  await expect(confirm).toBeDisabled()
-  await dialog.getByRole("textbox", { name: `Type ${policy} to confirm` }).fill(policy)
-  await confirm.click()
+  await expect(dialog.getByRole("textbox")).toHaveCount(0)
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click()
   await expect(toast(page, "Applied")).toBeVisible({ timeout: 15_000 })
   expect(await status()).toBe(404)
 })
@@ -1166,12 +1141,6 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
   const sections = page.getByRole("navigation", { name: "Project sections" })
   await expect(sections).toContainText("Not added")
   await page.getByRole("button", { name: "Add to Zeabur OSS" }).click()
-  await confirmPlan(
-    page,
-    `Add ${other} to Zeabur OSS`,
-    "Add to Zeabur OSS",
-    "Nothing in it changes.",
-  )
   await expect(sections).not.toContainText("Not added", { timeout: 15_000 })
 
   await page.goto(`/projects/${other}/settings`)
@@ -1189,7 +1158,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
 
   await page.goto(`/projects/${other}/settings`)
   await page.getByRole("button", { name: "Remove", exact: true }).click()
-  await confirmPlan(page, `Remove ${other} from Zeabur OSS`, "Remove", "Services keep running")
+  await expect(toast(page, "Applied")).toBeVisible({ timeout: 15_000 })
   await page.goto("/projects")
   await expect(others.getByRole("link", { name: other })).toBeVisible({ timeout: 15_000 })
 })
@@ -1204,8 +1173,7 @@ test("a Deployment and a Service are created from templates and drawn on the map
   await page.getByRole("button", { name: "Insert example" }).click()
   await page.getByRole("menuitem", { name: "Service", exact: true }).click()
   await expect(page.getByText("2 documents")).toBeVisible()
-  await page.getByRole("button", { name: "Review changes", exact: true }).click()
-  await confirmPlan(page, `Create 2 objects in ${namespace}`, "Create 2 objects", "Service hello")
+  await page.getByRole("button", { name: "Create", exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`${project}/objects`))
   await page.goto(`${project}?view=map`)
   await expect(page.getByRole("button", { name: /^hello\b/ })).toBeVisible({ timeout: 15_000 })
@@ -1225,7 +1193,7 @@ test("a create the cluster refuses points at its document and line", async ({ pa
       "          image: busybox:1.37\n",
   )
   await expect(page.getByText("2 documents")).toBeVisible()
-  await page.getByRole("button", { name: "Review changes", exact: true }).click()
+  await page.getByRole("button", { name: "Create", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: `Create 2 objects in ${namespace}` })
   await expect(dialog).toContainText("Document 2, line 11")
   await dialog.getByRole("button", { name: "Show in YAML" }).click()

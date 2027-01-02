@@ -222,7 +222,7 @@ test("one key of a secret can be chosen only once the keys are read", async ({ p
     await page.clock.runFor(10_000)
     await expect(failed(drawer)).toBeVisible()
   }).toPass()
-  await expect(drawer.getByRole("button", { name: "Review changes" })).toBeDisabled()
+  await expect(drawer.getByRole("button", { name: "Save", exact: true })).toBeDisabled()
 })
 
 test.describe("with the kubectl terminal", () => {
@@ -258,7 +258,7 @@ test("the app list reports a failed read and manual YAML still works without exa
   await editor.press("ControlOrMeta+Home")
   await page.keyboard.insertText("# manual edit\n")
   await expect(editor).toContainText("# manual edit")
-  await expect(main.getByRole("button", { name: "Review changes" })).toBeEnabled()
+  await expect(main.getByRole("button", { name: "Create", exact: true })).toBeEnabled()
 })
 const denied = (kind: string, group = ""): Schemas.Status => ({
   code: 403,

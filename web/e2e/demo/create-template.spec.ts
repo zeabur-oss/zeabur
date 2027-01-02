@@ -25,7 +25,7 @@ test("one click deploys a template, and the project then offers its upgrade", as
   await page.goto(form("memos", "payments"))
   await expect(page.getByRole("heading", { level: 1, name: "Upgrade Memos" })).toBeVisible()
   await expect(page.getByRole("main")).toContainText("This project already has Memos")
-  await page.getByRole("button", { name: "Review changes" }).click()
+  await page.getByRole("button", { name: "Upgrade", exact: true }).click()
   const review = page.getByRole("dialog", { name: "Upgrade Memos" })
   await review.getByRole("button", { name: "Upgrade", exact: true }).click()
   await expect(page.getByRole("heading", { level: 1, name: "Team notes" })).toBeVisible()

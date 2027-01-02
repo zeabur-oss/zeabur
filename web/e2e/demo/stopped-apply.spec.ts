@@ -3,7 +3,7 @@
 import type { Page, Route } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
-import { change } from "../api"
+import { asking, change } from "../api"
 import { en } from "../../src/i18n/en"
 import { expect, test } from "../fixtures"
 
@@ -74,7 +74,7 @@ spec:
 async function create(
   page: Page,
   names: string[],
-  words: { review: string; apply: string },
+  button: string,
   documents = names.map(configMap),
 ) {
   await page.goto("/projects/shop/create/yaml")
@@ -83,16 +83,14 @@ async function create(
   await editor.click()
   await page.keyboard.press("ControlOrMeta+a")
   await page.keyboard.insertText(documents.join("---\n"))
-  await page.getByRole("button", { name: words.review, exact: true }).click()
-  await page.getByRole("dialog").getByRole("button", { name: words.apply, exact: true }).click()
+  await page.getByRole("button", { name: button, exact: true }).click()
 }
 
 const said = [
   {
     locale: "en-US",
     rest: "Apply the rest",
-    review: "Review changes",
-    apply: "Create 3 objects",
+    create: "Create",
     kind: "Config file",
     done: "Created",
     uncertain: "May have been created",
@@ -103,8 +101,7 @@ const said = [
   {
     locale: "zh-TW",
     rest: "套用剩下的變更",
-    review: "檢查變更",
-    apply: "建立 3 個物件",
+    create: "建立",
     kind: "設定檔",
     done: "已建立",
     uncertain: "不確定是否已建立",
@@ -115,8 +112,7 @@ const said = [
   {
     locale: "zh-CN",
     rest: "应用剩下的变更",
-    review: "检查变更",
-    apply: "创建 3 个对象",
+    create: "创建",
     kind: "配置文件",
     done: "已创建",
     uncertain: "不确定是否已创建",
@@ -149,7 +145,7 @@ for (const words of said) {
         },
         { times: 1 },
       )
-      await create(page, names, words)
+      await create(page, names, words.create)
 
       const stopped = page.getByRole("dialog")
       await expect(stopped).toContainText(`${words.kind} shop/${names[0]}${words.done}`)
@@ -185,7 +181,7 @@ test("a creation refused part way offers to delete only what it created", async 
       failed: { step: 1, dryRun: false, object: second },
     })
   })
-  await create(page, names, { review: "Review changes", apply: "Create 2 objects" })
+  await create(page, names, "Create")
 
   const stopped = page.getByRole("dialog", { name: /^Not finished: / })
   await expect(stopped).toContainText(`Config file shop/${names[0]}Created`)
@@ -215,8 +211,7 @@ test("a name that is taken by now is reviewed again without what is created", as
   )
   // The Deployment is the first document, and it is created last.
   const documents = [deployment(web), configMap(first), configMap(taken)]
-  const words = { review: "Review changes", apply: "Create 3 objects" }
-  await create(page, [], words, documents)
+  await create(page, [], "Create", documents)
   const stopped = page.getByRole("dialog", { name: /^Not finished: / })
   const planned = page.waitForRequest("**/api/v1/projects/shop/plan")
   await stopped.getByRole("button", { name: "Review again" }).click()
@@ -277,7 +272,7 @@ test("a deletion something else uses by now is left out of the next review", asy
       const restart = { op: "restart", workload: { kind: "Deployment", name: "web" } }
       const response = await route.fetch({ postData: { changes: [restart] } })
       const plan = (await response.json()) as Schemas.PlanResponse
-      await route.fulfill({ response, json: { ...plan, objects } })
+      await route.fulfill({ response, json: asking({ ...plan, objects }) })
     },
     { times: 1 },
   )
@@ -292,7 +287,6 @@ test("a deletion something else uses by now is left out of the next review", asy
   await page.goto("/projects/shop/services/Deployment/web?tab=settings")
   await page.getByRole("button", { name: "Delete service" }).click()
   const review = page.getByRole("dialog")
-  await review.getByRole("textbox").fill("web")
   await review.getByRole("button", { name: "Delete", exact: true }).click()
   const stopped = page.getByRole("dialog", { name: /^Not finished: / })
   const planned = page.waitForRequest("**/api/v1/projects/shop/plan")

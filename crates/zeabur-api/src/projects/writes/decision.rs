@@ -227,8 +227,17 @@ pub(super) fn decide(
     for change in changes {
         of_change(change, &mut causes);
     }
+    // Nobody reaches a service that is not there yet.
+    let makes_pods = plan
+        .objects
+        .iter()
+        .any(|o| o.before.is_none() && (workload_of(o).is_some() || operated(&o.target)));
     for object in &plan.objects {
         of_object(object, &mut causes);
+        causes.when(
+            !makes_pods && starts_to_isolate(object),
+            AskReason::Isolates,
+        );
         causes.when(overwrites(object, &plan.objects)?, AskReason::LosesData);
     }
     // Nobody reaches a project that is not there yet.
@@ -367,16 +376,11 @@ const fn limit(on: bool) -> AskReason {
 
 fn of_object(object: &PlannedObject, causes: &mut Causes) {
     use AskReason as R;
-    let isolating = |side: Option<&_>| side.is_some_and(isolates);
     let (before, after) = (object.before.as_ref(), object.after.as_ref());
     // A task that replaces its run ends the one that is going.
     causes.when(
         matches!(object.write, Write::Delete { .. }) && object.target.kind == "Job",
         R::Deletes,
-    );
-    causes.when(
-        isolating(after) && !isolating(before) && object.target.name != PROJECT_POLICY,
-        R::Isolates,
     );
     causes.when(
         before.is_none()
@@ -404,6 +408,17 @@ fn of_object(object: &PlannedObject, causes: &mut Causes) {
         R::OtherOwner,
     );
     causes.when(!object.warnings.is_empty(), R::Warning);
+}
+
+/// Whether `object` is a NetworkPolicy that shuts pods off and did not before. The project's own
+/// policies have reasons of their own.
+fn starts_to_isolate(object: &PlannedObject) -> bool {
+    let name = object.target.name.as_str();
+    let isolating = |side: Option<&_>| side.is_some_and(isolates);
+    name != PROJECT_POLICY
+        && !name.starts_with(&allow_name(""))
+        && isolating(object.after.as_ref())
+        && !isolating(object.before.as_ref())
 }
 
 /// Whether `object` restores a backup over a disk or a database that the plan does not make.
@@ -689,7 +704,13 @@ fn isolates(object: &Value) -> bool {
         |t| t.iter().any(|t| t == "Egress"),
     );
     let ingress = types.is_none_or(|t| t.iter().any(|t| t == "Ingress"));
-    egress || (ingress && spec.ingress.unwrap_or_default().is_empty())
+    // A policy that selects a pod lets in only what its rules name.
+    let all = spec
+        .ingress
+        .unwrap_or_default()
+        .iter()
+        .any(|rule| rule.from.as_ref().is_none_or(Vec::is_empty) && rule.ports.is_none());
+    egress || (ingress && !all)
 }
 
 /// Whether `object` is the project's own policy: it lets some pods in, but none of another project.
