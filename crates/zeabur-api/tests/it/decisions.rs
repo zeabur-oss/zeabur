@@ -1,0 +1,248 @@
+//! What the server answers to a plan: apply it at once or ask, the name to type, and the changes
+//! that take it back.
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use serde_json::{Value, json};
+    use zeabur_kube::memory::MemoryCluster;
+
+    use crate::common::{app, send};
+    use crate::support::planned_and_applied;
+    use crate::volume_restores::tests as disks;
+    use crate::writes::tests::{cluster, with_flags, with_mongodb};
+
+    async fn plan(cluster: &MemoryCluster, changes: &Value) -> Value {
+        let path = "/api/v1/projects/shop/plan";
+        let body = json!({"changes": changes});
+        let (status, planned) = send(&app(cluster), "POST", path, Some(&body)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        planned
+    }
+
+    async fn decision(cluster: &MemoryCluster, changes: &Value) -> Value {
+        plan(cluster, changes).await["decision"].clone()
+    }
+
+    fn reasons(decision: &Value) -> Vec<&str> {
+        let reasons = decision["reasons"].as_array().unwrap();
+        reasons
+            .iter()
+            .map(|r| r["reason"].as_str().unwrap())
+            .collect()
+    }
+
+    fn resource(group: &str, version: &str, resource: &str) -> Value {
+        json!({"group": group, "version": version, "resource": resource})
+    }
+
+    fn web() -> Value {
+        json!({"kind": "Deployment", "name": "web"})
+    }
+
+    fn delete_web(with: &Value) -> Value {
+        json!([{"op": "delete", "name": "web", "owned": true, "with": with,
+            "resource": resource("apps", "v1", "deployments")}])
+    }
+
+    fn delete_disk(name: &str) -> Value {
+        json!([{"op": "delete", "name": name, "resource": resource("", "v1", "persistentvolumeclaims")}])
+    }
+
+    /// web mounts the disk data.
+    fn with_disk(cluster: &MemoryCluster) {
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            let web = &mut objects.deployments[0];
+            web.metadata.uid = Some("u-web".to_owned());
+            web.metadata.resource_version = Some("3".to_owned());
+            let pod = web.spec.as_mut().unwrap().template.spec.as_mut().unwrap();
+            pod.volumes = serde_json::from_value(json!([{"name": "data",
+                "persistentVolumeClaim": {"claimName": "data"}}]))
+            .unwrap();
+            pod.containers[0].volume_mounts =
+                serde_json::from_value(json!([{"name": "data", "mountPath": "/data"}])).unwrap();
+            objects.persistent_volume_claims[0]
+                .metadata
+                .resource_version = Some("4".to_owned());
+        });
+    }
+
+    /// The image of web now.
+    fn image(cluster: &MemoryCluster) -> String {
+        cluster
+            .inspect(|s| {
+                let web = &s.objects["shop"].deployments[0];
+                let pod = web.spec.as_ref().unwrap().template.spec.as_ref().unwrap();
+                pod.containers[0].image.clone().unwrap()
+            })
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_name_is_typed_only_when_data_goes() {
+        let cluster = disks::with_snapshot();
+        with_disk(&cluster);
+        let disk = json!([{"kind": "PersistentVolumeClaim", "name": "data"}]);
+        let keeps = decision(&cluster, &delete_web(&json!([]))).await;
+        assert_eq!(keeps["answer"], "ask");
+        assert_eq!(keeps["typeName"], Value::Null, "{keeps}");
+        let takes = decision(&cluster, &delete_web(&disk)).await;
+        assert_eq!(takes["typeName"], "data", "{takes}");
+        let alone = decision(&cluster, &delete_disk("data")).await;
+        assert_eq!(alone["typeName"], "data", "{alone}");
+    }
+
+    #[tokio::test]
+    async fn a_database_and_a_project_are_named_and_a_config_is_not() {
+        let cluster = cluster();
+        with_mongodb(&cluster, &json!([]));
+        with_flags(&cluster);
+        let mongo = json!([{"op": "delete", "name": "mongo", "owned": true,
+            "resource": resource("psmdb.percona.com", "v1", "perconaservermongodbs")}]);
+        assert_eq!(decision(&cluster, &mongo).await["typeName"], "mongo");
+        let flags = json!([{"op": "delete", "name": "flags",
+            "resource": resource("", "v1", "configmaps")}]);
+        let flags = decision(&cluster, &flags).await;
+        assert_eq!(flags["answer"], "ask");
+        assert_eq!(flags["typeName"], Value::Null, "{flags}");
+        let project = decision(&cluster, &json!([{"op": "deleteProject"}])).await;
+        assert_eq!(project["typeName"], "shop", "{project}");
+        assert_eq!(project["undo"], Value::Null, "{project}");
+    }
+
+    /// The disk shows with its size and backup also while it is only offered.
+    #[tokio::test]
+    async fn a_backup_that_did_not_read_is_not_no_backup() {
+        let last = async |cluster: &MemoryCluster, changes: &Value| {
+            let decision = decision(cluster, changes).await;
+            let disk = decision["deletion"]["data"][0].clone();
+            assert_eq!(disk["size"], "5Gi", "{decision}");
+            disk["lastBackup"].clone()
+        };
+        let stored = disks::with_snapshot();
+        with_disk(&stored);
+        let found = json!({"type": "restorable", "at": "2026-10-24T03:00:00Z"});
+        assert_eq!(last(&stored, &delete_web(&json!([]))).await, found);
+
+        let never = disks::k8up(Vec::new());
+        with_disk(&never);
+        assert_eq!(
+            last(&never, &delete_disk("data")).await,
+            json!({"type": "none"})
+        );
+        never.update(|s| {
+            s.forbidden_resources.insert("snapshots.k8up.io".to_owned());
+            s.forbidden_in_namespaces
+                .insert("snapshots.k8up.io".to_owned());
+        });
+        assert_eq!(
+            last(&never, &delete_disk("data")).await,
+            json!({"type": "unread"})
+        );
+    }
+
+    #[tokio::test]
+    async fn an_undo_restores_the_earlier_value_and_keeps_what_changed_since() {
+        let cluster = cluster();
+        with_flags(&cluster);
+        let app = app(&cluster);
+        let before = image(&cluster);
+        let change = json!([{"op": "image", "workload": web(), "container": "app",
+            "image": "example/app:2"}]);
+        let applied = planned_and_applied(&app, "shop", change).await;
+        assert_eq!(applied["decision"]["answer"], "apply", "{applied}");
+        assert_eq!(image(&cluster), "example/app:2");
+        let scale = json!([{"op": "scale", "workload": web(), "replicas": 3}]);
+        planned_and_applied(&app, "shop", scale).await;
+
+        let undo = applied["decision"]["undo"].clone();
+        let undone = planned_and_applied(&app, "shop", undo).await;
+        assert_eq!(undone["decision"]["answer"], "apply", "{undone}");
+        assert_eq!(image(&cluster), before);
+        let replicas = cluster
+            .inspect(|s| {
+                s.objects["shop"].deployments[0]
+                    .spec
+                    .as_ref()
+                    .unwrap()
+                    .replicas
+            })
+            .unwrap();
+        assert_eq!(replicas, Some(3));
+    }
+
+    #[tokio::test]
+    async fn a_deleted_config_comes_back_with_its_values() {
+        let cluster = cluster();
+        with_flags(&cluster);
+        let app = app(&cluster);
+        let delete = json!([{"op": "delete", "name": "flags",
+            "resource": resource("", "v1", "configmaps")}]);
+        let deleted = planned_and_applied(&app, "shop", delete).await;
+        planned_and_applied(&app, "shop", deleted["decision"]["undo"].clone()).await;
+        let data = cluster
+            .inspect(|s| s.objects["shop"].config_maps[0].data.clone().unwrap())
+            .unwrap();
+        assert_eq!(data["beta"], "on");
+    }
+
+    /// The old value of a Secret is not kept, so neither the change nor its undo may hold it.
+    #[tokio::test]
+    async fn a_secret_value_has_no_undo() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let create = json!([{"op": "create", "object": {"apiVersion": "v1", "kind": "Secret",
+            "metadata": {"name": "keys"}, "stringData": {"TOKEN": "0ld-value"}}}]);
+        planned_and_applied(&app, "shop", create).await;
+        let set = json!([{"op": "data", "kind": "Secret", "name": "keys",
+            "changes": [{"op": "set", "key": "TOKEN", "value": "n3w-value"}]}]);
+        let decision = plan(&cluster, &set).await["decision"].clone();
+        assert_eq!(decision["answer"], "apply", "{decision}");
+        assert_eq!(decision["undo"], Value::Null, "{decision}");
+    }
+
+    #[tokio::test]
+    async fn a_restart_has_no_undo() {
+        let cluster = cluster();
+        let decision = decision(&cluster, &json!([{"op": "restart", "workload": web()}])).await;
+        assert_eq!(decision["undo"], Value::Null, "{decision}");
+    }
+
+    /// A hostname that leaves one route for another keeps working.
+    #[tokio::test]
+    async fn a_new_hostname_opens_and_a_removed_one_closes() {
+        let cluster = cluster();
+        let ingress = |name: &str, host: &str| {
+            json!({"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
+                "metadata": {"name": name, "namespace": "shop", "uid": format!("u-{name}"),
+                    "resourceVersion": "5"},
+                "spec": {"rules": [{"host": host, "http": {"paths": [{"path": "/",
+                    "pathType": "Prefix", "backend": {"service": {"name": "web",
+                        "port": {"number": 80}}}}]}}]}})
+        };
+        let create = json!([{"op": "create", "object": ingress("new", "a.test")}]);
+        let opens = decision(&cluster, &create).await;
+        assert_eq!(reasons(&opens), ["makesPublic"]);
+        assert_eq!(opens["undo"][0]["op"], "delete", "{opens}");
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects
+                .ingresses
+                .push(serde_json::from_value(ingress("old", "a.test")).unwrap());
+        });
+        let delete = json!({"op": "delete", "name": "old",
+            "resource": resource("networking.k8s.io", "v1", "ingresses")});
+        let closes = decision(&cluster, &json!([delete])).await;
+        assert_eq!(reasons(&closes), ["deletes", "removesDomain"]);
+    }
+
+    /// The plan is only an answer: nothing is written before the apply.
+    #[tokio::test]
+    async fn a_plan_that_applies_at_once_still_writes_nothing() {
+        let cluster = cluster();
+        let change = json!([{"op": "scale", "workload": web(), "replicas": 3}]);
+        assert_eq!(decision(&cluster, &change).await["answer"], "apply");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+}

@@ -114,5 +114,6 @@ pub fn edit_spec(resource: ResourceRef, kind: &str, name: &str, spec: Object) ->
         yaml,
         base: None,
         spec_only: true,
+        generated: true,
     }))
 }

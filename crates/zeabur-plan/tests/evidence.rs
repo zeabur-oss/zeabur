@@ -429,6 +429,7 @@ mod tests {
                 .to_owned(),
             base: None,
             spec_only: false,
+            generated: false,
         };
         let alone = planned(vec![delete(sets.clone(), "web")]).impact;
         let edited = planned(vec![edit]).impact;

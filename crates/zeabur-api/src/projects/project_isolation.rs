@@ -122,6 +122,7 @@ fn changes(
                 yaml: serde_json::to_string(&policy).unwrap_or_default(),
                 base: None,
                 spec_only: false,
+                generated: true,
             },
             None => Change::delete(resource(), name),
         })

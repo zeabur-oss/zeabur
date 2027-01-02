@@ -629,7 +629,7 @@ pub(crate) mod tests {
                     "patch Build/site remove /spec/env/0",
                     "delete Secret/site-build-env",
                 ],
-                json!([{"reason": "deletes"}]),
+                json!([{"reason": "deletesKeys"}]),
             ),
             (
                 "another takes the place of the last one",
@@ -678,7 +678,7 @@ pub(crate) mod tests {
             let (status, planned) = plan_options(&cluster, &options).await;
             assert_eq!(status, StatusCode::OK, "{case}: {planned}");
             assert_eq!(outline(&planned), writes, "{case}");
-            assert_eq!(planned["risk"]["reasons"], reasons, "{case}");
+            assert_eq!(planned["decision"]["reasons"], reasons, "{case}");
             assert!(!planned.to_string().contains("0ld-value"), "{case}");
         }
     }

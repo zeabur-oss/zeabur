@@ -1,0 +1,627 @@
+//! Whether a plan is applied at once or asks first, and how to take it back.
+//!
+//! The server answers once for each plan, and every client follows the answer: the web interface
+//! shows a dialog, an agent asks its person. A plan asks when a service stops, when data goes, when
+//! somebody gains or loses access, or when the plan does more than was asked for. Everything else
+//! is applied at once [nng-confirmation].
+//!
+//! The reasons come from what the plan writes ([`PlannedObject`]) and does ([`Preview`]), so a
+//! form, an edited YAML and an agent get the same answer for the same change. Only what the objects
+//! do not show comes from the change itself. A form that already says a reason, such as "Make
+//! public", does not ask again; the plan still gives the reason.
+//!
+//! A name is typed only when a disk, a database, a bucket, an object storage or a project goes.
+//!
+//! [nng-confirmation]: https://www.nngroup.com/articles/confirmation-dialog/
+
+mod data;
+mod undo;
+
+use std::collections::BTreeSet;
+
+pub(super) use data::facts;
+use serde::{Deserialize, Serialize};
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+use serde_json::Value;
+pub(super) use undo::undo;
+use utoipa::ToSchema;
+use zeabur_graph::Snapshot;
+use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_model::kernel::isolation::{PROJECT_POLICY, allow_name};
+use zeabur_model::{WorkloadKind, WorkloadRef};
+use zeabur_modules::databases::DatabaseProvider;
+use zeabur_modules::seaweedfs;
+use zeabur_plan::json::{ReadError, read, read_at};
+use zeabur_plan::{Change, ObjectName, Plan, PlannedObject, Target, Warning, Write};
+
+use super::preview::{DataLossKind, Preview, RolloutAction, hosts, workload_of};
+
+/// What to do with a plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum Answer {
+    /// Apply it at once.
+    Apply,
+    /// Show the person its reasons and wait for a yes.
+    Ask,
+}
+
+/// Why a plan asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum AskReason {
+    /// It deletes an object or a project.
+    Deletes,
+    /// Data goes that is more than scratch space.
+    LosesData,
+    /// It removes ConfigMap or Secret keys.
+    DeletesKeys,
+    /// The workloads stop until they are scaled up.
+    Stops,
+    /// The workloads, or a database, are down for a moment.
+    Interrupts,
+    /// It changes what an operator runs, and only the operator knows what restarts.
+    ChangesDatabase,
+    /// It moves or removes a mount, so the service no longer finds its files there.
+    Storage,
+    /// A hostname stops working.
+    RemovesDomain,
+    /// A public port closes.
+    ClosesPort,
+    /// Fewer visitors reach the service: a password, allowed addresses, a redirect or maintenance.
+    LimitsAccess,
+    /// A NetworkPolicy or egress limit shuts pods off.
+    Isolates,
+    /// The project's own NetworkPolicy keeps other projects out.
+    IsolatesProject,
+    /// A hostname opens the service to everyone.
+    MakesPublic,
+    /// A port opens to the internet.
+    OpensPort,
+    /// A password, an address limit or a NetworkPolicy goes, so more can connect.
+    OpensAccess,
+    /// YAML that a person typed.
+    YamlEdit,
+    /// A newer revision of a template.
+    UpgradesTemplate,
+    /// Another tool or person holds a field it writes.
+    OtherOwner,
+    /// A warning of the plan, or of Kubernetes, that the person must read first.
+    Warning,
+}
+
+/// One reason, with the workloads it names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AskCause {
+    /// The reason.
+    pub reason: AskReason,
+    /// For `interrupts` and `stops`, the workloads; empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workloads: Vec<WorkloadRef>,
+}
+
+/// What is known of the newest backup of some data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum LastBackup {
+    /// It can be restored to this time.
+    Restorable {
+        /// When.
+        #[schema(value_type = String, format = DateTime)]
+        at: Timestamp,
+    },
+    /// A backup finished then, but the store was not read.
+    Finished {
+        /// When.
+        #[schema(value_type = String, format = DateTime)]
+        at: Timestamp,
+    },
+    /// Everything that could show a backup was read, and there is none.
+    None,
+    /// Something did not read, so there may be one.
+    Unread,
+}
+
+/// A disk or a database that a deletion takes or offers to take.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DataFacts {
+    /// The object.
+    pub object: ObjectName,
+    /// How large the disk is, a Kubernetes quantity; absent for a database.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+    /// Its newest backup.
+    pub last_backup: LastBackup,
+}
+
+/// What a deletion takes with it that the plan's objects do not say.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletionFacts {
+    /// The services that connect to what goes, as the project shows its connections.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub affected: Vec<WorkloadRef>,
+    /// The disks and databases.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data: Vec<DataFacts>,
+}
+
+/// The answer to a plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Decision {
+    /// Apply it at once, or ask.
+    pub answer: Answer,
+    /// Why it asks, each reason once; empty when it does not.
+    pub reasons: Vec<AskCause>,
+    /// The name the person types before it is applied; absent when no name is needed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_name: Option<String>,
+    /// The changes that take it back, planned like any other; absent when it cannot be taken back.
+    /// The deletion of an object that the plan creates gets its `resourceVersion` from the apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<Vec<Change>>,
+    /// For a deletion, what else a person needs to know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deletion: Option<DeletionFacts>,
+}
+
+/// Each reason once, in the order found.
+#[derive(Default)]
+struct Causes(Vec<AskCause>);
+
+impl Causes {
+    fn has(&self, reason: AskReason) -> bool {
+        self.0.iter().any(|c| c.reason == reason)
+    }
+
+    fn when(&mut self, is: bool, reason: AskReason) {
+        if is {
+            self.add(reason, None);
+        }
+    }
+
+    fn add(&mut self, reason: AskReason, workload: Option<&WorkloadRef>) {
+        let at = self
+            .0
+            .iter()
+            .position(|c| c.reason == reason)
+            .unwrap_or_else(|| {
+                self.0.push(AskCause {
+                    reason,
+                    workloads: Vec::new(),
+                });
+                self.0.len() - 1
+            });
+        if let (Some(cause), Some(workload)) = (self.0.get_mut(at), workload)
+            && !cause.workloads.contains(workload)
+        {
+            cause.workloads.push(workload.clone());
+        }
+    }
+}
+
+/// The answer to `plan`, made from `changes`, without its deletion facts.
+///
+/// # Errors
+///
+/// When the hosts of a route do not read.
+pub(super) fn decide(
+    project: &str,
+    changes: &[Change],
+    plan: &Plan,
+    preview: &Preview,
+    snapshot: Option<&Snapshot>,
+) -> Result<Decision, ReadError> {
+    let mut causes = Causes::default();
+    for change in changes {
+        of_change(change, &mut causes);
+    }
+    for object in &plan.objects {
+        of_object(object, &mut causes);
+    }
+    of_hosts(plan, preview, &mut causes)?;
+    of_preview(preview, &mut causes);
+    for warning in &plan.warnings {
+        of_warning(warning, snapshot, &mut causes);
+    }
+    let reasons = causes.0;
+    Ok(Decision {
+        answer: if reasons.is_empty() {
+            Answer::Apply
+        } else {
+            Answer::Ask
+        },
+        reasons,
+        type_name: type_name(project, changes, &plan.objects, preview),
+        undo: undo(changes, &plan.objects),
+        deletion: None,
+    })
+}
+
+/// The reasons that only the change says. A new change must say here whether it has one.
+fn of_change(change: &Change, causes: &mut Causes) {
+    use AskReason as R;
+    match change {
+        Change::Delete { resource, name, .. } => {
+            // A pod comes back, and the project's settings write a rule of who reaches it again.
+            let rule = resource.resource == "networkpolicies";
+            if rule && name == PROJECT_POLICY {
+                causes.add(R::OpensAccess, None);
+            } else if rule && name.starts_with(&allow_name("")) {
+                causes.add(R::LimitsAccess, None);
+            } else {
+                causes.when(resource.resource != "pods", R::Deletes);
+            }
+        }
+        Change::RemoveBuild { .. } | Change::DeleteProject | Change::ForceDeleteProject => {
+            causes.add(R::Deletes, None);
+        }
+        Change::EditMount { .. } | Change::SwapClaim { .. } | Change::RemoveVolume { .. } => {
+            causes.add(R::Storage, None);
+        }
+        Change::RestartRoot { .. } => causes.add(R::Interrupts, None),
+        Change::PublicPort(port) => {
+            causes.add(
+                if port.remove {
+                    R::ClosesPort
+                } else {
+                    R::OpensPort
+                },
+                None,
+            );
+        }
+        Change::BasicAuth(auth) => causes.add(limit(auth.user.is_some()), None),
+        Change::IpAllow(allow) => causes.add(limit(allow.enabled), None),
+        Change::Redirect(redirect) => causes.when(redirect.to.is_some(), R::LimitsAccess),
+        Change::Maintenance(page) => causes.when(page.enabled, R::LimitsAccess),
+        Change::EgressLimit(limit) => causes.when(limit.enabled, R::Isolates),
+        Change::Edit {
+            spec_only,
+            generated,
+            ..
+        } => causes.when(!spec_only && !generated, R::YamlEdit),
+        Change::UpgradeTemplate(_) => causes.add(R::UpgradesTemplate, None),
+        Change::Env { .. }
+        | Change::Data { .. }
+        | Change::KeepFile { .. }
+        | Change::StopKeepingFile { .. }
+        | Change::AddDomain(_)
+        | Change::RenameDomain { .. }
+        | Change::RemoveDomain { .. }
+        | Change::ErrorPageHtml(_)
+        | Change::PageServer(_)
+        | Change::Template(_)
+        | Change::ErrorPages(_)
+        | Change::Certificate(_)
+        | Change::EnvImport(_)
+        | Change::Restart { .. }
+        | Change::Rollback { .. }
+        | Change::ExpandVolume { .. }
+        | Change::LabelVolume(_)
+        | Change::AddVolume { .. }
+        | Change::Probe { .. }
+        | Change::StartCommand { .. }
+        | Change::Port { .. }
+        | Change::SetServiceDisplayName { .. }
+        | Change::SetRootDisplayName { .. }
+        | Change::ConfigReload { .. }
+        | Change::Image { .. }
+        | Change::Rebuild { .. }
+        | Change::Upload { .. }
+        | Change::BuildOptions(_)
+        | Change::AutoUpdate { .. }
+        | Change::Group { .. }
+        | Change::Scale { .. }
+        | Change::Resources { .. }
+        | Change::Servers(_)
+        | Change::SecurityProfile { .. }
+        | Change::Create { .. }
+        | Change::CreateBuiltService(_)
+        | Change::SetBuild(_)
+        | Change::ChooseBuild { .. }
+        | Change::CreateImageService(_)
+        | Change::Compose(_)
+        | Change::CreateObjectStorage(_)
+        | Change::CopyS3Keys(_)
+        | Change::Adopt
+        | Change::Unadopt
+        | Change::CreateProject { .. }
+        | Change::Details { .. }
+        | Change::BuildLimits { .. }
+        | Change::WarnRestricted
+        | Change::SkipSuggestion { .. }
+        | Change::ScheduleTask { .. }
+        | Change::RunTask { .. }
+        | Change::EditTask { .. }
+        | Change::DebugContainer { .. }
+        | Change::ClusterTools => {}
+    }
+}
+
+const fn limit(on: bool) -> AskReason {
+    if on {
+        AskReason::LimitsAccess
+    } else {
+        AskReason::OpensAccess
+    }
+}
+
+fn of_object(object: &PlannedObject, causes: &mut Causes) {
+    use AskReason as R;
+    let isolating = |side: Option<&_>| side.is_some_and(isolates);
+    let (before, after) = (object.before.as_ref(), object.after.as_ref());
+    causes.when(
+        isolating(after) && !isolating(before) && object.target.name != PROJECT_POLICY,
+        R::Isolates,
+    );
+    causes.when(
+        before.is_none()
+            && object.target.kind == "NetworkPolicy"
+            && object.target.name.starts_with(&allow_name("")),
+        R::OpensAccess,
+    );
+    causes.when(
+        before.is_none() && after.is_some_and(isolates_project),
+        R::IsolatesProject,
+    );
+    causes.when(
+        !causes.has(R::Deletes) && removes_keys(object),
+        R::DeletesKeys,
+    );
+    causes.when(
+        operated(&object.target)
+            && before.is_some()
+            && after.is_some()
+            && object.changes.iter().any(|c| c.path.starts_with("spec")),
+        R::ChangesDatabase,
+    );
+    causes.when(
+        !object.owners.is_empty() || !object.conflicts.is_empty(),
+        R::OtherOwner,
+    );
+    causes.when(!object.warnings.is_empty(), R::Warning);
+}
+
+/// The hostnames that the plan's routes serve before and after, as a whole: one that moves to
+/// another route neither opens nor stops.
+fn of_hosts(plan: &Plan, preview: &Preview, causes: &mut Causes) -> Result<(), ReadError> {
+    let mut was = BTreeSet::new();
+    let mut will = BTreeSet::new();
+    let mut edited = BTreeSet::new();
+    for object in &plan.objects {
+        let kind = &object.target.kind;
+        if let Some(before) = &object.before {
+            was.extend(hosts(kind, before)?);
+        }
+        if let Some(after) = &object.after {
+            let after = hosts(kind, after)?;
+            if object.before.is_some() {
+                edited.extend(after.iter().cloned());
+            }
+            will.extend(after);
+        }
+    }
+    causes.when(
+        was.iter().any(|host| !will.contains(host)),
+        AskReason::RemovesDomain,
+    );
+    causes.when(
+        !preview.domains.is_empty() || edited.iter().any(|host| !was.contains(host)),
+        AskReason::MakesPublic,
+    );
+    Ok(())
+}
+
+fn of_preview(preview: &Preview, causes: &mut Causes) {
+    for rollout in &preview.rollouts {
+        let does = |action| rollout.actions.contains(&action);
+        if does(RolloutAction::Scale)
+            && rollout.replicas == Some(0)
+            && rollout.from_replicas != Some(0)
+        {
+            causes.add(AskReason::Stops, Some(&rollout.workload));
+        } else if does(RolloutAction::Roll) && rollout.downtime {
+            causes.add(AskReason::Interrupts, Some(&rollout.workload));
+        }
+    }
+    // New replicas always start without scratch space, so it is not lost data.
+    causes.when(
+        preview
+            .data_loss
+            .iter()
+            .any(|loss| loss.kind != DataLossKind::EmptyDir),
+        AskReason::LosesData,
+    );
+}
+
+/// Whether a person must read `warning` before the plan is applied. The others say what the plan
+/// does, or what a reason already says.
+fn of_warning(warning: &Warning, snapshot: Option<&Snapshot>, causes: &mut Causes) {
+    match warning {
+        Warning::PodReplaced { pod, .. } => {
+            let alone = !snapshot.is_some_and(|s| another_is_ready(s, pod));
+            causes.when(alone, AskReason::Interrupts);
+        }
+        Warning::NetworkPolicyRemoved { .. } => causes.add(AskReason::OpensAccess, None),
+        Warning::SomeNodes { selected, .. } => causes.when(!selected, AskReason::Warning),
+        Warning::ReloaderRestarts { .. }
+        | Warning::IssuerShared { .. }
+        | Warning::HttpOnly { .. }
+        | Warning::NodeCapacityUnknown
+        | Warning::GatewaysUnknown
+        | Warning::BuildsUnknown
+        | Warning::NetworkPolicyUnknown
+        | Warning::BuilderRoleUnknown
+        | Warning::BuildsPermissionDenied
+        | Warning::ReadWriteOnceShared { .. }
+        | Warning::ReadWriteOncePodShared { .. }
+        | Warning::MadeUnlisted { .. }
+        | Warning::ClaimsUnlisted { .. }
+        | Warning::StillUsed { .. }
+        | Warning::UsersUnread { .. }
+        | Warning::RightsMissing { .. }
+        | Warning::ToolsPod { .. }
+        | Warning::PermanentRedirect { .. }
+        | Warning::RemovesCapabilities { .. }
+        | Warning::PublicPort { .. }
+        | Warning::PublicPortBlocked { .. }
+        | Warning::PasswordOverHttp { .. }
+        | Warning::CommandUnproven { .. }
+        | Warning::RemovesFinalizers { .. }
+        | Warning::Recreated { .. } => causes.add(AskReason::Warning, None),
+        Warning::RestartNeeded { .. }
+        | Warning::TlsHostChanged { .. }
+        | Warning::HttpsCertificate { .. }
+        | Warning::OwnCertificate { .. }
+        | Warning::ConfigNotRolledBack { .. }
+        | Warning::StorageClassUnknown { .. }
+        | Warning::DeletesDependents { .. }
+        | Warning::ClaimDataMayBeLost { .. }
+        | Warning::DeletesOwned { .. }
+        | Warning::Stays { .. }
+        | Warning::DebugContainerStays { .. }
+        | Warning::DebugContainerReused { .. }
+        | Warning::ToolsPodReused { .. }
+        | Warning::DomainMoved { .. }
+        | Warning::RouteDeleted { .. }
+        | Warning::TaskImageCopied { .. }
+        | Warning::DeletesProject(_) => {}
+    }
+}
+
+/// Whether another pod of the same controller as `pod` is ready.
+fn another_is_ready(snapshot: &Snapshot, pod: &str) -> bool {
+    let controller = |meta: &ObjectMeta| zeabur_graph::controller_of(meta).map(|o| o.uid.clone());
+    let Some(owner) = snapshot
+        .pods
+        .iter()
+        .find(|p| p.metadata.name.as_deref() == Some(pod))
+        .and_then(|p| controller(&p.metadata))
+    else {
+        return false;
+    };
+    snapshot.pods.iter().any(|other| {
+        other.metadata.name.as_deref() != Some(pod)
+            && controller(&other.metadata).as_ref() == Some(&owner)
+            && zeabur_graph::pod_ready(other)
+    })
+}
+
+/// Whether an operator runs `target` as a database or an object storage.
+fn operated(target: &Target) -> bool {
+    DatabaseProvider::of(&target.api_version, &target.kind).is_some() || is_store(target)
+}
+
+fn is_store(target: &Target) -> bool {
+    target.kind == seaweedfs::SEAWEEDS.kind && in_seaweed(target)
+}
+
+fn is_bucket(target: &Target) -> bool {
+    target.kind == seaweedfs::BUCKETS.kind && in_seaweed(target)
+}
+
+fn in_seaweed(target: &Target) -> bool {
+    target.resource().group == seaweedfs::SEAWEEDS.group
+}
+
+/// The name to type: the project, the database, the bucket or the object storage that goes, or the
+/// disk. A service that takes several disks asks for its own name.
+fn type_name(
+    project: &str,
+    changes: &[Change],
+    objects: &[PlannedObject],
+    preview: &Preview,
+) -> Option<String> {
+    if changes
+        .iter()
+        .any(|c| matches!(c, Change::DeleteProject | Change::ForceDeleteProject))
+    {
+        return Some(project.to_owned());
+    }
+    let gone = || {
+        objects
+            .iter()
+            .filter(|o| matches!(o.write, Write::Delete { .. }))
+            .map(|o| &o.target)
+    };
+    let kept_by_operator = |t: &&Target| operated(t) || is_bucket(t);
+    if let Some(root) = gone().find(kept_by_operator) {
+        return Some(root.name.clone());
+    }
+    let of_sets = preview
+        .data_loss
+        .iter()
+        .find(|loss| loss.kind == DataLossKind::ClaimsOfStatefulSet)
+        .and_then(|loss| loss.workload.as_ref());
+    if let Some(set) = of_sets {
+        return Some(set.name.clone());
+    }
+    let mut disks = gone().filter(|t| t.kind == "PersistentVolumeClaim");
+    let disk = disks.next()?;
+    let service = gone().find(|t| WorkloadKind::parse(&t.kind).is_some());
+    match (disks.next(), service) {
+        (Some(_), Some(service)) => Some(service.name.clone()),
+        _ => Some(disk.name.clone()),
+    }
+}
+
+fn removes_keys(object: &PlannedObject) -> bool {
+    if !matches!(object.target.kind.as_str(), "ConfigMap" | "Secret") {
+        return false;
+    }
+    matches!(object.write, Write::Delete { .. })
+        || object.changes.iter().any(|change| {
+            let map = change.path.split('.').next();
+            change.after.is_none() && matches!(map, Some("data" | "binaryData" | "stringData"))
+        })
+}
+
+/// Whether `object` is a NetworkPolicy that shuts its pods off: it limits what they send
+/// (`Egress`), or it covers ingress and lets nothing in. A policy that only admits more is not:
+/// Kubernetes adds the rules of every policy that selects a pod [k8s-network-policies]. An object
+/// whose kind, or whose NetworkPolicy, does not read may shut pods off, so it counts.
+///
+/// [k8s-network-policies]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn isolates(object: &Value) -> bool {
+    match read_at::<String>(object, "/kind") {
+        Ok(Some(kind)) if kind == "NetworkPolicy" => {}
+        Ok(_) => return false,
+        Err(_) => return true,
+    }
+    let Ok(policy) = read::<NetworkPolicy>(object) else {
+        return true;
+    };
+    let spec = policy.spec.unwrap_or_default();
+    let types = spec.policy_types.as_deref();
+    // Without policyTypes a policy covers ingress, and egress when it has egress rules.
+    let egress = types.map_or_else(
+        || spec.egress.is_some(),
+        |t| t.iter().any(|t| t == "Egress"),
+    );
+    let ingress = types.is_none_or(|t| t.iter().any(|t| t == "Ingress"));
+    egress || (ingress && spec.ingress.unwrap_or_default().is_empty())
+}
+
+/// Whether `object` is the project's own policy: it lets some pods in, but none of another project.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn isolates_project(object: &Value) -> bool {
+    let is = |pointer: &str, value: &str| {
+        read_at::<String>(object, pointer).is_ok_and(|found| found.as_deref() == Some(value))
+    };
+    is("/kind", "NetworkPolicy") && is("/metadata/name", PROJECT_POLICY)
+}

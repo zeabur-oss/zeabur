@@ -28,6 +28,7 @@
 mod autoscalers;
 pub(crate) mod certificates;
 mod creations;
+pub(crate) mod decision;
 mod deletions;
 mod edits;
 mod files;
@@ -37,7 +38,6 @@ mod pods;
 pub(crate) mod preview;
 mod project_deletion;
 pub(crate) mod releases;
-pub(crate) mod risk;
 mod secrets;
 mod stores;
 mod template_upgrade;
@@ -106,8 +106,8 @@ pub struct PlanResponse {
     /// What the plan does once applied: the pods it replaces, whether new ones fit, the data
     /// and fields it removes.
     pub preview: preview::Preview,
-    /// How much the asked changes can hurt, which decides how they are confirmed.
-    pub risk: risk::Risk,
+    /// Whether it is applied at once or asks first, why, and how to take it back.
+    pub decision: decision::Decision,
     /// The databases it creates whose data goes with their container.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<zeabur_model::Gap>,
@@ -583,17 +583,25 @@ async fn build_plan(
     let preview = preview::read(&objects, &plan, &opened).await?;
     let unproven = preview::unproven_commands(&opened.changes, &plan, &preview)?;
     plan.warnings.extend(unproven);
-    let risk = risk::weigh_plan(&opened.changes, &plan.objects, &preview);
     let gaps = if creations::may_lose_data(&request) {
         creations::gaps(project, &plan)
     } else {
         Vec::new()
     };
     secrets::hide_edits(&mut plan, &request)?;
+    let snapshot = objects.read.get().map(|read| &read.snapshot);
+    let mut decision = decision::decide(project, &opened.changes, &plan, &preview, snapshot)?;
+    if let Some(snapshot) = snapshot
+        && matches!(class, PlanClass::Objects)
+    {
+        let components = &crate::cluster::catalog::current(state).await.components;
+        decision.deletion =
+            decision::facts(cluster.as_ref(), components, snapshot, &plan, now).await;
+    }
     Ok(PlanResponse {
         plan,
         preview,
-        risk,
+        decision,
         gaps,
     })
 }

@@ -8875,6 +8875,12 @@ components:
           description: For how many days; until someone removes it when absent.
           minimum: 0
       additionalProperties: false
+    Answer:
+      type: string
+      description: What to do with a plan.
+      enum:
+      - apply
+      - ask
     ApiTokenView:
       type: object
       description: One API token.
@@ -9038,6 +9044,43 @@ components:
           items:
             $ref: "#/components/schemas/Applied"
           description: The objects, in the order written.
+    AskCause:
+      type: object
+      description: One reason, with the workloads it names.
+      required:
+      - reason
+      properties:
+        reason:
+          $ref: "#/components/schemas/AskReason"
+          description: The reason.
+        workloads:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkloadRef"
+          description: For `interrupts` and `stops`, the workloads; empty otherwise.
+    AskReason:
+      type: string
+      description: Why a plan asks.
+      enum:
+      - deletes
+      - losesData
+      - deletesKeys
+      - stops
+      - interrupts
+      - changesDatabase
+      - storage
+      - removesDomain
+      - closesPort
+      - limitsAccess
+      - isolates
+      - isolatesProject
+      - makesPublic
+      - opensPort
+      - opensAccess
+      - yamlEdit
+      - upgradesTemplate
+      - otherOwner
+      - warning
     AttackedHost:
       type: object
       description: The attacks on one host.
@@ -11698,6 +11741,11 @@ components:
               The object as it was read when the edit began. What changed since stays, and the plan
               is refused (`changed_since`) where that is a field the edit changes too. Without it,
               the copy replaces the object as it is now.
+          generated:
+            type: boolean
+            description: |-
+              A form or an undo made the copy, and nobody typed it, so the plan does not ask because
+              of the YAML alone.
           name:
             type: string
             description: Its name.
@@ -14979,6 +15027,24 @@ components:
             enum:
             - remove
       description: One requested change to a ConfigMap or Secret key.
+    DataFacts:
+      type: object
+      description: A disk or a database that a deletion takes or offers to take.
+      required:
+      - object
+      - lastBackup
+      properties:
+        lastBackup:
+          $ref: "#/components/schemas/LastBackup"
+          description: Its newest backup.
+        object:
+          $ref: "#/components/schemas/ObjectName"
+          description: The object.
+        size:
+          type:
+          - string
+          - "null"
+          description: How large the disk is, a Kubernetes quantity; absent for a database.
     DataKind:
       type: string
       description: A ConfigMap or a Secret.
@@ -15981,6 +16047,40 @@ components:
         target:
           type: string
           description: The container it shares processes with.
+    Decision:
+      type: object
+      description: The answer to a plan.
+      required:
+      - answer
+      - reasons
+      properties:
+        answer:
+          $ref: "#/components/schemas/Answer"
+          description: Apply it at once, or ask.
+        deletion:
+          oneOf:
+          - $ref: "#/components/schemas/DeletionFacts"
+            description: For a deletion, what else a person needs to know.
+          - type: "null"
+        reasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/AskCause"
+          description: Why it asks, each reason once; empty when it does not.
+        typeName:
+          type:
+          - string
+          - "null"
+          description: The name the person types before it is applied; absent when no name is needed.
+        undo:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Change"
+          description: |-
+            The changes that take it back, planned like any other; absent when it cannot be taken back.
+            The deletion of an object that the plan creates gets its `resourceVersion` from the apply.
     Decisions:
       type: object
       description: What CrowdSec decided.
@@ -16052,6 +16152,20 @@ components:
             How many backups can be restored; older ones than those searched may hold more
             projects.
           minimum: 0
+    DeletionFacts:
+      type: object
+      description: What a deletion takes with it that the plan's objects do not say.
+      properties:
+        affected:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkloadRef"
+          description: The services that connect to what goes, as the project shows its connections.
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/DataFacts"
+          description: The disks and databases.
     Denied:
       type: object
       description: |-
@@ -19955,6 +20069,55 @@ components:
             type: string
           propertyNames:
             type: string
+    LastBackup:
+      oneOf:
+      - type: object
+        description: It can be restored to this time.
+        required:
+        - at
+        - type
+        properties:
+          at:
+            type: string
+            format: date-time
+            description: When.
+          type:
+            type: string
+            enum:
+            - restorable
+      - type: object
+        description: A backup finished then, but the store was not read.
+        required:
+        - at
+        - type
+        properties:
+          at:
+            type: string
+            format: date-time
+            description: When.
+          type:
+            type: string
+            enum:
+            - finished
+      - type: object
+        description: Everything that could show a backup was read, and there is none.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - none
+      - type: object
+        description: Something did not read, so there may be one.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - unread
+      description: What is known of the newest backup of some data.
     LatestAttack:
       type: object
       description: The newest attack on a host.
@@ -23957,8 +24120,11 @@ components:
       - type: object
         required:
         - preview
-        - risk
+        - decision
         properties:
+          decision:
+            $ref: "#/components/schemas/Decision"
+            description: Whether it is applied at once or asks first, why, and how to take it back.
           gaps:
             type: array
             items:
@@ -23969,9 +24135,6 @@ components:
             description: |-
               What the plan does once applied: the pods it replaces, whether new ones fit, the data
               and fields it removes.
-          risk:
-            $ref: "#/components/schemas/Risk"
-            description: How much the asked changes can hurt, which decides how they are confirmed.
       description: "A plan: the writes it makes, as the person reviews them and as `apply` takes them back."
     PlanTarget:
       type: object
@@ -28426,44 +28589,6 @@ components:
         write:
           $ref: "#/components/schemas/PlannedWrite"
           description: The write.
-    Risk:
-      type: object
-      description: The risk of a plan's changes.
-      required:
-      - level
-      - reasons
-      properties:
-        level:
-          $ref: "#/components/schemas/RiskLevel"
-          description: The highest of the changes.
-        reasons:
-          type: array
-          items:
-            $ref: "#/components/schemas/RiskCause"
-          description: The reasons of the high-risk changes, each once, in the order of the changes.
-    RiskCause:
-      type: object
-      description: One reason of a high risk, with the workloads it names.
-      required:
-      - reason
-      properties:
-        reason:
-          $ref: "#/components/schemas/RiskReason"
-          description: The reason.
-        workloads:
-          type: array
-          items:
-            $ref: "#/components/schemas/WorkloadRef"
-          description: |-
-            For `interrupts`, the workloads that are interrupted; for `scaleToZero`, the
-            stopped workloads; empty otherwise.
-    RiskLevel:
-      type: string
-      description: How much a change can hurt.
-      enum:
-      - low
-      - normal
-      - high
     RiskLocale:
       type: object
       description: A risk's words in one language.
@@ -28477,21 +28602,6 @@ components:
         risk:
           type: string
           description: The risk.
-    RiskReason:
-      type: string
-      description: Why a change is high risk.
-      enum:
-      - interrupts
-      - scaleToZero
-      - deletesKeys
-      - rollback
-      - storage
-      - yamlEdit
-      - removesDomain
-      - isolates
-      - isolatesProject
-      - opensPort
-      - deletes
     RoleRule:
       type: object
       description: What a role reads.

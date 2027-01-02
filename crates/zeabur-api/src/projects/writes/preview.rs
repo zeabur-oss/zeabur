@@ -200,17 +200,6 @@ pub struct Preview {
     pub removals: Vec<Removal>,
 }
 
-impl Preview {
-    /// The workloads whose roll interrupts them.
-    pub(crate) fn interrupted(&self) -> Vec<&WorkloadRef> {
-        self.rollouts
-            .iter()
-            .filter(|r| r.downtime)
-            .map(|r| &r.workload)
-            .collect()
-    }
-}
-
 /// The workload a planned object is, when it is one.
 pub(super) fn workload_of(object: &PlannedObject) -> Option<WorkloadRef> {
     let kind = WorkloadKind::parse(&object.target.kind)?;
