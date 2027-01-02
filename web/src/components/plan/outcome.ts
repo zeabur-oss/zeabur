@@ -79,22 +79,41 @@ export async function carryOut(confirmed: Confirmed, before?: Unfinished): Promi
   else notify()
 }
 
+/** Why a domain has no HTTPS. */
+export function httpOnlySentence(
+  t: Translate,
+  warning: Extract<Schemas.PlanWarning, { type: "httpOnly" }>,
+): string {
+  switch (warning.reason) {
+    case "certificatesElsewhere":
+      return t("warn.httpOnlyElsewhere", warning.hostname, warning.route ?? "")
+    case "wildcardNeedsDns01":
+      return t("warn.httpOnlyWildcard", warning.hostname)
+    default:
+      return t("warn.httpOnlyNoIssuer", warning.hostname)
+  }
+}
+
 const viewOf = ({ t, view, navigate }: Confirmed) =>
   view && navigate ? { label: t("toast.view"), onClick: () => navigate(view) } : undefined
 
-/** Says that it is done, with the one thing to do next: a restart that still has to come, undo it,
- * or see it. */
+const stillMissing = (
+  t: Translate,
+  { warnings }: Schemas.PlanResponse,
+  waiting: Schemas.WorkloadRef[],
+) => {
+  const names = waiting.map((w) => w.name)
+  return t("common.sentences", [
+    names.length > 0 ? t("warn.restartNeeded", t("common.list", names)) : undefined,
+    ...warnings.map((w) => (w.type === "httpOnly" ? httpOnlySentence(t, w) : undefined)),
+  ])
+}
+
+/** Says that it is done, with what is still missing and the one thing to do next: a restart that
+ * has to come, undo it, or see it. */
 function sayApplied(id: string | number | undefined, confirmed: Confirmed, undo?: () => void) {
   const { plan, ask, t } = confirmed
   const waiting = waitingFor(plan, ask)
-  const did = confirmed.description ?? ask.title
-  const needs = t(
-    "warn.restartNeeded",
-    t(
-      "common.list",
-      waiting.map((w) => w.name),
-    ),
-  )
   const restart = waiting.length > 0 && {
     label: t("action.restart"),
     onClick: () => void follow(confirmed, restartOf(t, waiting)),
@@ -102,7 +121,7 @@ function sayApplied(id: string | number | undefined, confirmed: Confirmed, undo?
   const action = undo ? { label: t("toast.undo"), onClick: undo } : viewOf(confirmed)
   toast.success(confirmed.done ?? t("toast.applied"), {
     id,
-    description: restart ? t("common.sentences", [did, needs]) : did,
+    description: stillMissing(t, plan, waiting) || (confirmed.description ?? ask.title),
     duration: restart || action ? WITH_ACTION_MS : undefined,
     cancel: restart || undefined,
     action,

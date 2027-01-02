@@ -17,6 +17,7 @@ import {
   type Description,
   type StartOf,
 } from "@/components/plan/describe"
+import { httpOnlySentence } from "@/components/plan/outcome"
 import { bounded, type MountsOf } from "@/components/plan/groups"
 import { ChangedFields } from "@/components/plan/changed-fields"
 import { PlanGroups } from "@/components/plan/groups-view"
@@ -1066,20 +1067,6 @@ function networkPolicyRemovedSentence(
         )
       : undefined,
   ])
-}
-
-function httpOnlySentence(
-  t: Translate,
-  warning: Extract<Schemas.PlanWarning, { type: "httpOnly" }>,
-): string {
-  switch (warning.reason) {
-    case "certificatesElsewhere":
-      return t("warn.httpOnlyElsewhere", warning.hostname, warning.route ?? "")
-    case "wildcardNeedsDns01":
-      return t("warn.httpOnlyWildcard", warning.hostname)
-    default:
-      return t("warn.httpOnlyNoIssuer", warning.hostname)
-  }
 }
 
 const usersUnreadSentence = (

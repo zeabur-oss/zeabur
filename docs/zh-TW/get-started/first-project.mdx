@@ -3,7 +3,7 @@ title: 部署第一個服務
 description: 用一個公開的 Nginx 映像檔，從建立專案走到在瀏覽器打開網址。
 ---
 
-這一頁會把一個 Nginx 網頁放上網路：建立專案、填入映像檔、檢查變更、套用，最後在瀏覽器看到 Nginx 的歡迎頁。不需要 Git repository，大約五分鐘。
+這一頁會把一個 Nginx 網頁放上網路：建立專案、填入映像檔、部署，最後在瀏覽器看到 Nginx 的歡迎頁。不需要 Git repository，大約五分鐘。
 
 開始前需要一個能登入的 Zeabur 開源版，以及一個能指向叢集的網域，例如 `web.example.com`。如果管理員已經設好應用程式網域，表單會直接建議一個網址，DNS 也不用自己設。
 
@@ -81,7 +81,7 @@ Namespace 帶 `zeabur.com/project=true`，Deployment 的 `READY` 是 `1/1`，Ing
 
 ## 練習完清掉
 
-在 `web` 服務右上角的**更多**選**刪除服務**。刪除也會先列出要刪的物件，這次是 Deployment、Service 和 Ingress，看過清單後輸入 `web`，再按**刪除**。
+在 `web` 服務右上角的**更多**選**刪除服務**。刪除也會先列出要刪的物件，這次是 Deployment、Service 和 Ingress，看過清單後按**刪除**。
 
 要連專案一起清掉，到專案**設定**最下面的**刪除專案**按**刪除**，檢查要刪的東西後輸入 `hello` 確認，見[刪除專案](../configure/delete-project.mdx)。同一處的**從 Zeabur 開源版移除**只會拿掉專案標籤，Namespace 和裡面的東西都會留著。
 

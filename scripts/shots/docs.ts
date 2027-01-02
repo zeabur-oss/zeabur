@@ -513,18 +513,6 @@ test("domain-add", async ({ page, shot }) => {
   await page.locator("[role=dialog] form input").first().fill("app.example.com")
   await shot({ clip: "#net-public" })
 })
-test("domain-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
-    waitUntil: "networkidle",
-  })
-  await expect(page.locator('#net-public [data-slot="container-header"] button')).toBeVisible()
-  await page.locator('#net-public [data-slot="container-header"] button').click()
-  await page.locator("[role=dialog] form input").first().fill("app.example.com")
-  await page.locator('[role=dialog] form button[type="submit"]').click()
-  await page.locator('[data-slot="draft-bar"] button:first-child').click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
-})
 
 // Feature pages: what the reader chooses or checks (forms, review dialogs, results).
 // Deploy from an app template (docs/zh-TW/deploy/templates.mdx).
@@ -677,13 +665,6 @@ test.describe(() => {
     await shot({ clip: services })
   })
 })
-test("restart-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web", { waitUntil: "networkidle" })
-  await expect(page.locator("main h1")).toBeVisible()
-  await page.locator("main button").nth(1).click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
-})
 test("release-compare", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=deployments", {
     waitUntil: "networkidle",
@@ -692,18 +673,6 @@ test("release-compare", async ({ page, shot }) => {
   const first = "section[aria-labelledby=deployments-title] li:last-child"
   await page.locator(first).locator("button").first().click()
   await shot({ clip: first })
-})
-test("rollback-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=deployments", {
-    waitUntil: "networkidle",
-  })
-  await expect(page.locator("main h1")).toBeVisible()
-  await page
-    .locator("section[aria-labelledby=deployments-title] li:last-child button")
-    .last()
-    .click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("service-logs", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=logs", { waitUntil: "networkidle" })
@@ -779,18 +748,6 @@ test("objects-create", async ({ page, shot }) => {
       "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: hello-config\ndata:\n  MESSAGE: hello\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: hello\n  labels:\n    app.kubernetes.io/name: hello\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: hello\n  template:\n    metadata:\n      labels:\n        app.kubernetes.io/name: hello\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n        - name: hello\n          image: nginxinc/nginx-unprivileged:1.29\n          ports:\n            - containerPort: 8080\n          envFrom:\n            - configMapRef:\n                name: hello-config\n          securityContext:\n            allowPrivilegeEscalation: false\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: hello\n  labels:\n    app.kubernetes.io/name: hello\nspec:\n  selector:\n    app.kubernetes.io/name: hello\n  ports:\n    - name: http\n      port: 8080\n      targetPort: 8080\n",
     )
   await shot({ clip: "main" })
-})
-test("objects-create-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/create/yaml", { waitUntil: "networkidle" })
-  await expect(page.locator("main h1")).toBeVisible()
-  await page
-    .locator(".cm-content")
-    .fill(
-      "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: hello-config\ndata:\n  MESSAGE: hello\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: hello\n  labels:\n    app.kubernetes.io/name: hello\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app.kubernetes.io/name: hello\n  template:\n    metadata:\n      labels:\n        app.kubernetes.io/name: hello\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        seccompProfile:\n          type: RuntimeDefault\n      containers:\n        - name: hello\n          image: nginxinc/nginx-unprivileged:1.29\n          ports:\n            - containerPort: 8080\n          envFrom:\n            - configMapRef:\n                name: hello-config\n          securityContext:\n            allowPrivilegeEscalation: false\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: hello\n  labels:\n    app.kubernetes.io/name: hello\nspec:\n  selector:\n    app.kubernetes.io/name: hello\n  ports:\n    - name: http\n      port: 8080\n      targetPort: 8080\n",
-    )
-  await page.locator('xpath=(//main//button[@data-slot="button"])[last()]').click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
 })
 // DNS, IP allow lists and deleting a project (docs/zh-TW/configure/dns.mdx, ip-limits.mdx, delete-project.mdx).
 test("cluster-domains", async ({ page, shot }) => {

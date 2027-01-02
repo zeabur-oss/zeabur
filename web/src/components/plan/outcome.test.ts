@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { toast } from "sonner"
 
 import type { Problem, Schemas } from "@/api/client"
 import { changedRecently } from "@/api/query-client"
@@ -111,4 +112,22 @@ test("the rest of an apply is sent as it was reviewed, with what is done", async
   expect(second?.writes).toEqual(first?.writes ?? [])
   expect(second?.done).toEqual([done])
   expect(second?.lost).toBe(false)
+})
+
+test("a service made public without HTTPS says so once it is done", async () => {
+  globalThis.fetch = fetching(() => Response.json({ applied: [] }))
+  const plan: Schemas.PlanResponse = {
+    ...planOf([]),
+    warnings: [{ type: "httpOnly", hostname: "shop.example.com", reason: "noIssuer" }],
+  }
+  await carryOut({
+    project: "public",
+    plan,
+    ask: { title: "Make web public", changes: [] },
+    t: echoT,
+    locale: "en",
+    reopen: () => undefined,
+  })
+  const said = toast.getHistory().at(-1)
+  expect(said && "description" in said && said.description).toContain("warn.httpOnlyNoIssuer")
 })

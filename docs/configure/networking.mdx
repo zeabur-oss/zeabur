@@ -60,9 +60,9 @@ To let clients connect on another number, type it in **External port**, such as 
 </Step>
 <Step>
 
-### Review and apply
+### Open the port
 
-Click **Review changes**, confirm the changes, and apply them.
+Click **Open port**. The port opens at once. To close it again, click **Undo** in the notification.
 
 </Step>
 <Step>
@@ -80,7 +80,7 @@ Public ports have no password or HTTPS protection in front of them. Anyone on th
 
 ServiceLB listens on the external port on every node, so an external port can only be exposed once across the cluster. Zeabur OSS rejects the change if another LoadBalancer Service in the same project already exposes that external port using the same protocol.
 
-To close a port, click **Close** on its Service, review the change, and apply it.
+To close a port, click **Close** on its Service, then confirm. Connections through the port stop working.
 
 ## Restrict incoming and outgoing connections with connection rules
 

@@ -106,7 +106,7 @@ wget -qO- http://localhost:8080/healthz
 
 ### 映像檔沒有 shell 時
 
-distroless 這類精簡映像檔沒有 shell，終端機會說明這一點，並顯示**開啟除錯終端機**。按下去，檢查並套用後，同一個副本會多一個 busybox 除錯容器，名稱是 `zeabur-debug-` 開頭。這需要 `pods/ephemeralcontainers` 的 `patch` 權限。除錯容器看得到應用程式正在執行的程式，也掛載同樣的磁碟區（用 `subPath` 掛載的除外）。
+distroless 這類精簡映像檔沒有 shell，終端機會說明這一點，並顯示**開啟除錯終端機**。按下去，同一個副本會多一個 busybox 除錯容器，名稱是 `zeabur-debug-` 開頭。這需要 `pods/ephemeralcontainers` 的 `patch` 權限。除錯容器看得到應用程式正在執行的程式，也掛載同樣的磁碟區（用 `subPath` 掛載的除外）。
 
 ![映像檔沒有 shell 時的終端機，說明這一點，並提供開啟除錯終端機的按鈕](../images/shots/terminal-no-shell.avif)
 

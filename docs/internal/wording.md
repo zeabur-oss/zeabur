@@ -9,13 +9,14 @@ sends with a problem, the sign-in pages `zeabur` serves, `zeaburctl`'s output an
 
 1. **Alert titles describe the situation; buttons name the result.** Never "Error" as a title;
    "Delete disk" / "Cancel", not "OK" / "Yes". Body text only when it adds a consequence; do not
-   explain the buttons. The button that applies a review follows one rule, whether a form, YAML,
-   a drawer or the draft asked: one kind of change takes its verb ("Restart 3 services", "Save
+   explain the buttons. The button that applies a change follows one rule, in a form, a
+   dialog, a drawer or the draft: one kind of change takes its verb ("Restart 3 services", "Save
    variables"); changes that only create say "Create", with the count when there are more than
    one ("Create 3 objects"); several kinds together say "Apply 4 changes". A form whose objects
    are only the means (database backups) says the change in its own words and takes its own verb
-   ("Set up backups"), not the object edits. The service draft bar says **Apply** (套用／应用)
-   and **Details** (詳細資訊／详细信息). The dialog keeps the action verb.
+   ("Set up backups"), not the object edits. A form that gives access says what happens and its
+   button names it ("Make public", 公開服務／公开服务); no second dialog asks. The
+   service draft bar says **Apply** (套用／应用) and **Details** (詳細資訊／详细信息). The dialog keeps the action verb.
 2. **Limits where they bite.** Warn only before an uncommon or irreversible action, and state the
    real consequence. Whether deleting a disk deletes data depends on its reclaim policy; say what
    is known.

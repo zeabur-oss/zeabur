@@ -106,7 +106,7 @@ The terminal closes automatically after 15 minutes without input or output. Clic
 
 ### When the image has no shell
 
-Minimal images such as distroless don't have a shell. The terminal explains this and shows **Open debug terminal**. Click it, then review and apply: the same replica gets a busybox debug container with a name starting with `zeabur-debug-`. You need `patch` on `pods/ephemeralcontainers`. It can see the application's running processes and mounts the same volumes, except those mounted with `subPath`.
+Minimal images such as distroless don't have a shell. The terminal explains this and shows **Open debug terminal**. Click it, and the same replica gets a busybox debug container with a name starting with `zeabur-debug-`. You need `patch` on `pods/ephemeralcontainers`. It can see the application's running processes and mounts the same volumes, except those mounted with `subPath`.
 
 ![The terminal explaining that the image has no shell, with a button to open a debug terminal](../images/shots/terminal-no-shell.avif)
 

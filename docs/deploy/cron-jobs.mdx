@@ -3,7 +3,7 @@ title: Run service commands on a schedule
 description: Create scheduled jobs from an existing service, set a time zone and concurrency policy, and view the results of each run.
 ---
 
-Open the service’s **Settings** → **Disks and schedules** → **Scheduled tasks**, click **Add scheduled task**, enter a command, cron schedule, and time zone, then click **Review changes**. Each run starts a new container while the source service keeps running.
+Open the service’s **Settings** → **Disks and schedules** → **Scheduled tasks**, click **Add scheduled task**, enter a command, cron schedule, and time zone, then click **Create**. Each run starts a new container while the source service keeps running.
 
 ## Before you start
 
@@ -66,7 +66,7 @@ Set **Successful runs to keep** and **Failed runs to keep** to a value from 0 to
 
 ### Review and apply
 
-Click **Review changes**, check the source service, container, image, command, schedule, time zone, and concurrency policy, then apply the changes. Creating a scheduled job doesn’t restart the source service.
+Click **Create**. To see the CronJob first, click **YAML**. Creating a scheduled job doesn’t restart the source service.
 
 After you create the job, open it from the source service’s **Scheduled tasks** list or the project’s service list.
 
@@ -80,7 +80,7 @@ Open the scheduled job, then click **Run now** at the top of its page. On a phon
 **Run now** also follows the **If the last run is still running** setting:
 
 - **Skip the new run**: The button is disabled while the previous run is still running. Hover over it to see why.
-- **Stop the last run and start the new one**: The review screen lists the runs that will stop first.
+- **Stop the last run and start the new one**: If a run would stop, Zeabur OSS names it and asks first.
 - **Run both**: Create another Job immediately.
 
 Wait for **Succeeded** or **Failed** in **Runs**. If you have permission to read logs and the replica for that run still exists, click **Logs** in its row to view the output. Then check the result in the application, such as whether it generated the report.
@@ -103,7 +103,7 @@ Volume mounts point to the same disk (PVC). The scheduled job doesn’t get a co
 
 In the scheduled job’s **Settings**, find **Schedule** under **Disks and schedules** and click **Edit**. In the drawer, change **Schedule**, **Time zone**, **Command**, **If the last run is still running**, **Successful runs to keep**, or **Failed runs to keep**, then click **Add to changes**. Click **Apply** in the bar. The new settings take effect on the next run. Any run already in progress continues. Clear the command to run the image's own. A job with several containers has no **Command** field; change its commands in YAML.
 
-To pause automatic scheduling, click **Pause schedule** at the top of the page, then review and apply. **Run now** remains available while the schedule is paused. To resume, click **Resume schedule** in the same location.
+To pause automatic scheduling, click **Pause schedule** at the top of the page. **Run now** remains available while the schedule is paused. To resume, click **Resume schedule** in the same location.
 
 ## Verify the results
 

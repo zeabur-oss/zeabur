@@ -3,7 +3,7 @@ title: Deploy your first service
 description: Deploy a public Nginx image, from creating a project to opening it in a browser.
 ---
 
-Put an Nginx page online: create a project, enter an image, review the changes, apply them, and open the Nginx welcome page in a browser. You don't need a Git repository. It takes about five minutes.
+Put an Nginx page online: create a project, enter an image, deploy it, and open the Nginx welcome page in a browser. You don't need a Git repository. It takes about five minutes.
 
 Before you start, you need a Zeabur OSS installation you can sign in to and a domain that can point to the cluster, such as `web.example.com`. If an administrator has already configured an application domain, the form suggests an address, and you don't need to configure DNS yourself.
 
@@ -81,7 +81,7 @@ These are standard Kubernetes objects. You can create the same service with `kub
 
 ## Clean up
 
-In the upper-right corner of the `web` service, open **More** and select **Delete service**. Zeabur OSS lists the objects to delete first: the Deployment, Service, and Ingress. Review the list, enter `web`, then click **Delete**.
+In the upper-right corner of the `web` service, open **More** and select **Delete service**. Zeabur OSS lists the objects to delete first: the Deployment, Service, and Ingress. Review the list, then click **Delete**.
 
 To delete the project too, open the project's **Settings** and click **Delete** in the **Delete project** row at the bottom. Review what will be deleted, then enter `hello` to confirm. See [Delete a project](../configure/delete-project.mdx). **Remove from Zeabur OSS** in the same section only removes the project label. The Namespace and everything in it remain.
 

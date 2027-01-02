@@ -66,7 +66,7 @@ To apply the template with your own tools instead, [export its YAML with `zeabur
 
 Click **Deploy**. The page of the new service opens.
 
-If something needs your decision first, such as a high risk or a warning from the cluster, Zeabur OSS shows the changes and waits for you to confirm them. If the cluster refuses the deployment, nothing is created and the reason is above the form.
+If something needs your decision first, such as a warning from the cluster, Zeabur OSS shows it and waits for you to confirm. If the cluster refuses the deployment, nothing is created and the reason is above the form.
 
 </Step>
 </Steps>
@@ -79,7 +79,7 @@ Wait for the service to be ready, then open the address and confirm that the app
 
 ## Upgrade a template
 
-A new release of the Zeabur Catalog can bring a newer revision of a template. You don't have to upgrade Zeabur OSS for it. To upgrade, open **Create service** in the project. The page marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Review changes**: an upgrade changes something that runs, so it is always reviewed first.
+A new release of the Zeabur Catalog can bring a newer revision of a template. You don't have to upgrade Zeabur OSS for it. To upgrade, open **Create service** in the project. The page marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Upgrade**: an upgrade changes something that runs, so Zeabur OSS always asks first.
 
 The review lists **Fields that differ from the template**. These are usually fields that someone changed, in the YAML when deploying or later, such as a service's CPU and memory. Each field keeps its current value. To use the template's value instead, click **Use the template's value** next to the field, and the review is made again. A field that the new revision no longer sets is removed, unless someone changed it.
 

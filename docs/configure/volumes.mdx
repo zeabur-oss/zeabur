@@ -75,8 +75,8 @@ If the storage class doesn't support expansion, create a new disk with a class t
 In the project's sidebar, click **Data**. **Disks** lists each disk with the service or database that uses it, its space, and where the data is. When every disk shares the space of one server, the line at the top says how much is left on that server, and the list shows mount paths instead.
 
 - A disk that is full or almost full is named at the top. Click **Expand disk** to enter a larger size.
-- Click **Edit** or **View** on a row to open the same panel as in the service's **Settings**. A change there opens a review before anything is applied.
-- **No Pod using it** marks a disk that belongs to no service or database Zeabur knows, and that no Pod mounts now. A stopped service or a scheduled job has no Pod, but may still need the disk. On Kubernetes v1.37 and later, the row also shows since when. For a disk that was already unused when the cluster was upgraded to v1.37, it shows the date of the upgrade. Click **Delete** to remove it. The confirmation says what happens to its files.
+- Click **Edit** or **View** on a row to open the same panel as in the service's **Settings**. Zeabur OSS asks first when the change stops the service or deletes files.
+- **No Pod using it** marks a disk that belongs to no service or database Zeabur knows, and that no Pod mounts now. A stopped service or a scheduled job has no Pod, but may still need the disk. On Kubernetes v1.37 and later, the row also shows since when. For a disk that was already unused when the cluster was upgraded to v1.37, it shows the date of the upgrade. Click **Delete** to remove it. The confirmation says what happens to its files and when they were last backed up, and asks for the disk's name.
 - A database's disk can't be resized or deleted here.
 
 ## Set up disk backups
@@ -112,9 +112,9 @@ For **Schedule**, choose **Every day** or **Every week**, then the **Day** for w
 
 ### Review backup objects and the run-as user
 
-Click **Review changes** in the panel. This panel has its own apply step; its changes aren't added to the storage settings draft above.
+Click **Set up backups**. The panel applies its change on its own and doesn't add it to the storage settings draft above.
 
-The review screen lists the secret that stores the keys and repository password, the backup labels and annotations on the disk, and the K8up Schedule. If the backup doesn't run as root, it also includes a PodConfig. For the disk `data-redis-0`, for example, both the secret and Schedule are named `data-redis-0-backup`.
+It writes the secret that stores the keys and repository password, the backup labels and annotations on the disk, and the K8up Schedule. If the backup doesn't run as root, it also includes a PodConfig. For the disk `data-redis-0`, for example, both the secret and Schedule are named `data-redis-0-backup`.
 
 Review and apply the changes. If you select a registered storage location, its keys are copied to a secret in the project. If the storage location's keys change later, you must update this copy separately.
 
@@ -123,7 +123,7 @@ Review and apply the changes. If you select a registered storage location, its k
 
 ### Run a backup and check the result
 
-Creating a schedule doesn't start a backup immediately. Click **Back up now** for the disk, then review and apply. K8up runs a backup immediately.
+Creating a schedule doesn't start a backup immediately. Click **Back up now** for the disk, and K8up runs a backup immediately.
 
 Under the disk in **Backups**, check the run's status, completion time, and failure message. Only **Succeeded** confirms that the files have been copied to S3.
 
@@ -253,7 +253,7 @@ kubectl -n demo patch deployment web --type=json -p='[
 ]'
 ```
 
-If the replica template doesn't have `volumes` or the container doesn't have `volumeMounts`, `/-` fails. Use `kubectl edit deployment web` to add these two sections directly instead. When you add a disk while creating a service, Zeabur OSS sets the Deployment to 1 replica and `strategy: Recreate` so old and new replicas don't compete for the same ReadWriteOnce disk. Adding a disk later doesn't change these two settings. The review screen warns about the restrictions on sharing a ReadWriteOnce disk across multiple replicas.
+If the replica template doesn't have `volumes` or the container doesn't have `volumeMounts`, `/-` fails. Use `kubectl edit deployment web` to add these two sections directly instead. When you add a disk while creating a service, Zeabur OSS sets the Deployment to 1 replica and `strategy: Recreate` so old and new replicas don't compete for the same ReadWriteOnce disk. Adding a disk later doesn't change these two settings. Zeabur OSS warns about the restrictions on sharing a ReadWriteOnce disk across multiple replicas.
 
 ### Expand capacity
 
@@ -387,9 +387,9 @@ The disk's `STATUS` should be `Bound`, and `CAPACITY` shows its current size. Ex
 
 To discard storage changes you haven't applied, click **Discard** at the bottom of the page. To remove an applied mount, click **Edit** on its row, click **Unmount disk** in the drawer, then review and apply the pending change. Removing a mount only stops the container from mounting the disk. The disk and its data remain.
 
-To stop backups, click **Stop backups** next to the disk in **Backups**, review the changes, then click **Stop backups**. K8up stops backing up the disk, but completed backups in S3 remain. The backup secret and the PodConfig also remain, because restoring those backups needs them. This button is available only for schedules created specifically for this disk. Ask an administrator to adjust schedules that cover multiple disks.
+To stop backups, click **Stop backups** next to the disk in **Backups**. To start them again, click **Undo** in the notification. K8up stops backing up the disk, but completed backups in S3 remain. The backup secret and the PodConfig also remain, because restoring those backups needs them. This button is available only for schedules created specifically for this disk. Ask an administrator to adjust schedules that cover multiple disks.
 
-To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says when the disk was last backed up. If there is no backup, click **Back up first**. If the schedule form opens, set up backups, then click **Back up now**. Review and apply the backup, wait for it to succeed, then reopen the deletion dialog. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
+To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says when the disk was last backed up. If there is no backup, click **Back up first**. If the schedule form opens, set up backups, then click **Back up now**. Wait for the backup to succeed, then reopen the deletion dialog. Enter the disk's name, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
 
 <Callout type="warn">
 The dialog also says whether the data is deleted with the disk (reclaim policy `Delete`) or stays in the cluster (`Retain`). Data that stays must be handled by an administrator, through the remaining PersistentVolume.

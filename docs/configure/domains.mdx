@@ -37,7 +37,7 @@ Open the service's **Networking** tab. Under **Domains**, click **Add domain** a
 
 ![The Add domain dialog with app.example.com entered, saying that a DNS record is still needed](../images/shots/domain-add.avif)
 
-If the cluster has multiple issuers, the form shows an **Issuer** field. Keep the default or choose another issuer. If the domain can't get a certificate, the change review warns that it'll use HTTP only.
+If the cluster has multiple issuers, the form shows an **Issuer** field. Keep the default or choose another issuer. If the domain can't get a certificate, the notification after you make the service public says that it uses HTTP only.
 
 A cluster administrator may also have set up a Gateway, a shared entry point for the cluster's traffic. If a Gateway accepts this project's domains, the form also shows a **Route** field. The default is **Ingress (default)**, the cluster's usual entry point. You can also select a Gateway's listener so the domain comes in through that entry point. When you select a Gateway, the issuer field disappears because the Gateway provides the HTTPS certificate. Only accounts that can read the cluster's Gateways see this option. If you don't see it, ask a cluster administrator for help.
 
@@ -46,11 +46,9 @@ Choosing **Ingress (default)** uses Ingress even if other domains use a Gateway.
 </Step>
 <Step>
 
-### Add to changes, then review
+### Make the service public
 
-Click **Add to changes** to add the domain to this service's draft. The cluster hasn't changed yet. Click **Details** at the bottom of the page. Check the domain, the service it connects to, and the certificate settings, then apply.
-
-![Reviewing changes to web before saving: app.example.com will connect to web over HTTPS](../images/shots/domain-review.avif)
+Click **Make public**. Zeabur OSS adds the domain at once, and anyone can open the service there once DNS points to the cluster. To see what it writes first, click **YAML**. To remove the domain again, click **Undo** in the notification.
 
 The form has no port field. Zeabur OSS reuses the service's existing route, If it has none, Zeabur OSS creates one that forwards to the first port of the service's first Kubernetes Service, the service's address inside the cluster. A route is the rule the cluster uses to send a domain's requests to a service.
 
@@ -97,7 +95,7 @@ Click a domain's row on the **Networking** tab to open the domain's page. Its se
 - **Who can open it**: **Password** and **Allowed IP addresses**.
 - **What visitors see**: **Error page** and **Maintenance mode**.
 
-Each row shows the current value. **Edit** opens a side panel for that one setting, and the maintenance row has **Start maintenance** or **End maintenance** instead. Every panel ends with an **Add to changes** button. These changes go into the same draft as added and renamed domains. The setting's row shows **Changed**, with an **Undo** button beside it. Once you've finished editing, click **Details** at the bottom of the page, check the changes, and apply them together. For a single kind of change, the button names the action, such as **Add domain**. For multiple kinds, it says **Apply N changes**.
+Each row shows the current value. **Edit** opens a side panel for that one setting, and the maintenance row has **Start maintenance** or **End maintenance** instead. Every panel ends with an **Add to changes** button. These changes go into the same draft as renamed and removed domains. The setting's row shows **Changed**, with an **Undo** button beside it. Once you've finished editing, click **Details** at the bottom of the page, check the changes, and apply them together.
 
 To change a setting that is already in the draft, click **Undo** on its row, then edit it again.
 
@@ -206,7 +204,7 @@ Redirects run before password checks. If the source domain also has a redirect, 
 
 ## Check that a domain keeps answering
 
-On the domain's page, under **Regular check**, click **Start checking**, review the change, and apply it. The check needs Prometheus Blackbox Exporter, which in turn needs VictoriaMetrics to keep the results. If it isn't installed, a cluster administrator can install it from the same section.
+On the domain's page, under **Regular check**, click **Start checking**. The check needs Prometheus Blackbox Exporter, which in turn needs VictoriaMetrics to keep the results. If it isn't installed, a cluster administrator can install it from the same section.
 
 The cluster opens the domain every minute and follows redirects. A 2xx response counts as an answer. The top of the page shows whether the domain answers now, its response time, and the share of checks it answered in the last 7 days. When the check fails, **View logs** takes you to the service's logs. The **Regular check** section has:
 
@@ -214,7 +212,7 @@ The cluster opens the domain every minute and follows redirects. A 2xx response 
 - Each outage, with its start, how long it lasted, and the reason, such as **Responded with 502** or **Timed out**, as well as the times without checks.
 - The notification channels that get a message, with a **Set notifications** link to the project settings.
 
-The check has no password, so a domain that asks for one can't be checked. To stop checking, click **Stop checking**, then review and apply. The button isn't there when the check also covers other URLs.
+The check has no password, so a domain that asks for one can't be checked. To stop checking, click **Stop checking**. The button isn't there when the check also covers other URLs.
 
 The check runs inside the cluster. It finds a stopped service, a broken route, or an expired certificate, but not a network problem between your visitors and the cluster. If the whole server is down, no check runs and no message is sent.
 

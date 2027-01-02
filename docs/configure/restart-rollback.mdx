@@ -3,7 +3,7 @@ title: Restart, roll back, and pause services
 description: Restart a service, roll back to an earlier version, or pause or restart all services in a project.
 ---
 
-If a service is stuck, click **Restart** at the top of its page to replace its replicas. If a new version has problems, open **Deployments**, choose an earlier version, and click **Roll back**. To pause an entire project, go to **Settings** → **Batch actions** in the project. To restart all its services, open the **⋯** menu at the top right of the project page. Each action opens a review screen before you confirm and apply it.
+If a service is stuck, click **Restart** at the top of its page to replace its replicas. If a new version has problems, open **Deployments**, choose an earlier version, and click **Roll back**. To pause an entire project, go to **Settings** → **Batch actions** in the project. To restart all its services, open the **⋯** menu at the top right of the project page. Zeabur OSS asks first only when a service would stop or be down for a moment.
 
 ## Before you start
 
@@ -29,9 +29,7 @@ Scheduled jobs keep their schedule. The review also tells you if replicas change
 
 ### Click Restart
 
-Open the service and click **Restart** at the top of the page. The review screen is titled **Restart web** and states whether the service will be interrupted.
-
-![Review before a restart: web replaces its replicas step by step](../images/shots/restart-review.avif)
+Open the service and click **Restart** at the top of the page. If the service stays up during the restart, it starts at once. If it would be down for a moment, Zeabur OSS says so and asks first.
 
 </Step>
 <Step>
@@ -67,11 +65,9 @@ Open the service's **Deployments** tab and click **Compare** on the version you 
 
 ### Roll back
 
-Click **Roll back to this version**. The review screen is titled **Roll back web to #1**. Confirm and apply the change.
+Click **Roll back to this version**. If the service would be down for a moment, Zeabur OSS asks first. Otherwise it rolls back at once. To return to the version you came from, click **Undo** in the notification.
 
-Rollback restores only the pod template: settings such as the image, environment variables, resources, and health checks. It doesn't restore the previous contents of config files and secrets that the containers read. The review screen also notes this.
-
-![Roll back web to #1 review screen noting that rollback won't change the contents of config files and secrets](../images/shots/rollback-review.avif)
+Rollback restores only the pod template: settings such as the image, environment variables, resources, and health checks. It doesn't restore the previous contents of config files and secrets that the containers read.
 
 </Step>
 <Step>

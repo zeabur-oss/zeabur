@@ -48,7 +48,7 @@ description: 建立專案，把叢集裡已有的應用程式加進 Zeabur 開�
 
    ![專案頁的「叢集裡的其他服務」列出還不是專案的 Namespace](../images/shots/existing-namespaces.avif)
 
-2. 按頁面最上面的**加入 Zeabur 開源版**，檢查後套用。
+2. 按頁面最上面的**加入 Zeabur 開源版**。想取消時，按通知裡的**復原**。
 
 Zeabur 開源版會替 Namespace 加上專案標籤 `zeabur.com/project: "true"`，並和新專案一樣允許 Zeabur Builder 在這裡建置。裡面的服務、資料和安全性設定都保持原樣。如果裡面已經有同名但用途不同的 RoleBinding `zeabur-builder`，請先用別的名稱重建那一個，再刪掉舊的。
 
@@ -86,7 +86,7 @@ Zeabur 開源版會替 Namespace 加上專案標籤 `zeabur.com/project: "true"`
 
    ![專案設定的進階，第一列說明哪些專案能連進來](../images/shots/project-network.avif)
 
-2. 還沒隔離時，按**編輯**，選**只限允許的專案**，勾選可以連進來的專案。沒有勾選時，其他專案都連不進來。按**儲存變更**，檢查後套用。
+2. 還沒隔離時，按**編輯**，選**只限允許的專案**，勾選可以連進來的專案。沒有勾選時，其他專案都連不進來。最後按**儲存變更**。
 
 隔離後，專案裡的服務仍然互相連得到。Traefik、資料庫 operator 這類 Zeabur 開源版元件也連得到，因為這些元件所在的 Namespace 標了 `zeabur.com/platform: "true"`，`kube-system` 也一樣。
 
