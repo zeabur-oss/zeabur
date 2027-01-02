@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_model::adapters::gateway::Attachable;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
+use zeabur_model::adapters::traefik;
 use zeabur_model::{
     GATEWAY_GROUP, Message, Project, WorkloadKind, WorkloadRef, http_route as httproutes,
 };
@@ -652,6 +653,7 @@ fn plan_of(
     planner.write_build_env()?;
     let mut plan = planner.finish()?;
     crate::built_service::secrets_beside_builds(&mut plan.objects);
+    middlewares_before_ingresses(&mut plan.objects);
     Ok(plan)
 }
 
@@ -1202,6 +1204,31 @@ impl<'a> Planner<'a> {
             impact: self.impact.into_iter().collect(),
             warnings: self.warnings,
         })
+    }
+}
+
+/// Puts the Secrets, Services and `Middleware`s a plan makes before the first change that lists a
+/// new `Middleware` on an Ingress: Traefik answers 404 on an Ingress that lists one that is not
+/// there, or one whose Secret or Service is not. Every other write keeps its place.
+fn middlewares_before_ingresses(objects: &mut [PlannedObject]) {
+    let makes = |o: &PlannedObject| matches!(o.write, Write::Create { .. });
+    let made: Vec<String> = objects
+        .iter()
+        .filter(|o| o.target.kind == "Middleware" && makes(o))
+        .map(|o| o.target.name.clone())
+        .collect();
+    let lists_new = |o: &PlannedObject| {
+        let meta = o.after.as_ref().and_then(|after| meta_of(after).ok());
+        let listed = meta.iter().flat_map(traefik::middlewares);
+        o.target.kind == "Ingress" && !makes(o) && listed.into_iter().any(|m| made.contains(&m))
+    };
+    let first = objects.iter().position(lists_new);
+    if let Some(rest) = first.and_then(|first| objects.get_mut(first..)) {
+        rest.sort_by_key(|o| match o.target.kind.as_str() {
+            "Secret" | "Service" if makes(o) => 0,
+            "Middleware" if makes(o) => 1,
+            _ => 2,
+        });
     }
 }
 
