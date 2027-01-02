@@ -2632,7 +2632,6 @@ export const zhCN: Messages = {
   "create.more": "其他可创建的类型",
   "create.documents": (n) => `${n} 份文档`,
   "create.editor": "要创建的 YAML",
-  "create.review": "检查变更",
   "create.empty": "用 YAML 写下要创建的对象，或插入示例。",
   "create.inOrder": "按 YAML 中的顺序",
   "create.inOrderHint":
@@ -2728,7 +2727,7 @@ export const zhCN: Messages = {
   "deletionRow.affectedUnread": "无法读取有哪些服务会连接到这里。",
   "deletionRow.lastBackup": (at) => `最近一次备份在${latinStart(at)}${at}`,
   "deletionRow.lastRun": (at) =>
-    `最近一次备份在${latinStart(at)}${at}${latinEnd(at)}完成，但无法读取能恢复的内容`,
+    `最近一次备份在${latinStart(at)}${at}${latinEnd(at)}完成，但没有列出恢复点`,
   "deletionRow.noBackup": "没有备份",
   "deletionRow.backupUnread": "无法读取备份记录，不确定有没有备份",
   "plan.added": "新增",

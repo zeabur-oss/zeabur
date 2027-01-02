@@ -2900,7 +2900,6 @@ export const en = {
   "create.more": "Other kinds you may create",
   "create.documents": (n: number) => plural(n, "document", "documents"),
   "create.editor": "YAML to create",
-  "create.review": "Review changes",
   "create.empty": "Write the objects as YAML, or insert an example.",
   "create.inOrder": "In the order written",
   "create.inOrderHint":
@@ -2994,7 +2993,7 @@ export const en = {
   "deletionRow.affectedUnread": "Couldn't read which services connect to it.",
   "deletionRow.lastBackup": (at: string) => `Last backup ${at}`,
   "deletionRow.lastRun": (at: string) =>
-    `Last backup finished ${at}, but what it can restore couldn't be read`,
+    `Last backup finished ${at}, but no restore point is listed`,
   "deletionRow.noBackup": "No backup",
   "deletionRow.backupUnread": "Couldn't read the backup records, so there may be a backup",
   "plan.added": "added",

@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub(super) use undo::undo;
 use utoipa::ToSchema;
-use zeabur_graph::Snapshot;
+use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -40,7 +40,7 @@ use zeabur_modules::{k8up, percona_mongodb, seaweedfs};
 use zeabur_plan::json::{ReadError, read, read_at};
 use zeabur_plan::{Change, ObjectName, Plan, PlannedObject, Target, Warning, Write};
 
-use super::preview::{DataLossKind, Preview, RolloutAction, hosts, workload_of};
+use super::preview::{DataLossKind, Preview, RolloutAction, hosts, strategy, workload_of};
 
 /// What to do with a plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -117,7 +117,7 @@ pub enum LastBackup {
         #[schema(value_type = String, format = DateTime)]
         at: Timestamp,
     },
-    /// A backup finished then, but the store was not read.
+    /// A backup finished then, but no restore point of it is known.
     Finished {
         /// When.
         #[schema(value_type = String, format = DateTime)]
@@ -241,7 +241,7 @@ pub(super) fn decide(
     of_hosts(plan, preview, &mut causes)?;
     of_preview(preview, &mut causes);
     for warning in &plan.warnings {
-        of_warning(warning, snapshot, &mut causes);
+        of_warning(warning, snapshot, &mut causes)?;
     }
     let reasons = causes.0;
     Ok(Decision {
@@ -486,7 +486,15 @@ fn of_preview(preview: &Preview, causes: &mut Causes) {
 
 /// Whether a person must read `warning` before the plan is applied. The others say what the plan
 /// does, or what a reason already says.
-fn of_warning(warning: &Warning, snapshot: Option<&Snapshot>, causes: &mut Causes) {
+///
+/// # Errors
+///
+/// When the strategy of a workload does not read.
+fn of_warning(
+    warning: &Warning,
+    snapshot: Option<&Snapshot>,
+    causes: &mut Causes,
+) -> Result<(), ReadError> {
     match warning {
         Warning::PodReplaced { pod, .. } => {
             let alone = !snapshot.is_some_and(|s| another_is_ready(s, pod));
@@ -494,8 +502,14 @@ fn of_warning(warning: &Warning, snapshot: Option<&Snapshot>, causes: &mut Cause
         }
         Warning::NetworkPolicyRemoved { .. } => causes.add(AskReason::OpensAccess, None),
         Warning::SomeNodes { selected, .. } => causes.when(!selected, AskReason::Warning),
-        Warning::ReloaderRestarts { .. }
-        | Warning::IssuerShared { .. }
+        Warning::ReloaderRestarts { workloads, .. } => {
+            for workload in workloads {
+                if restart_interrupts(snapshot, workload)? {
+                    causes.add(AskReason::Interrupts, Some(workload));
+                }
+            }
+        }
+        Warning::IssuerShared { .. }
         | Warning::NodeCapacityUnknown
         | Warning::GatewaysUnknown
         | Warning::BuildsUnknown
@@ -538,6 +552,24 @@ fn of_warning(warning: &Warning, snapshot: Option<&Snapshot>, causes: &mut Cause
         | Warning::TaskImageCopied { .. }
         | Warning::DeletesProject(_) => {}
     }
+    Ok(())
+}
+
+/// Whether new pods for `of` leave a moment without one; also when it was not read.
+fn restart_interrupts(snapshot: Option<&Snapshot>, of: &WorkloadRef) -> Result<bool, ReadError> {
+    let found = snapshot.and_then(|s| {
+        workloads(s)
+            .into_iter()
+            .find(|w| w.kind() == of.kind && w.name() == of.name)
+    });
+    let object = match found {
+        None => return Ok(true),
+        Some(Workload::CronJob(_) | Workload::Job(_)) => return Ok(false),
+        Some(Workload::DaemonSet(o)) => serde_json::to_value(o),
+        Some(Workload::Deployment(o)) => serde_json::to_value(o),
+        Some(Workload::StatefulSet(o)) => serde_json::to_value(o),
+    };
+    Ok(strategy(of.kind, &object.unwrap_or_default())?.1)
 }
 
 /// Whether another pod of the same controller as `pod` is ready.

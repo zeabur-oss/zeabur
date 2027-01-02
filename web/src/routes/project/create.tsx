@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
-import CaretRightIcon from "~icons/ph/caret-right"
 import PlusIcon from "~icons/ph/plus"
 
 import { isUnread, shownData, type Schemas } from "@/api/client"
@@ -168,8 +167,7 @@ export function CreatePage() {
               {t("plan.cancel")}
             </Link>
             <Button size="sm" disabled={docs.length === 0} onClick={review}>
-              {t("create.review")}
-              <CaretRightIcon aria-hidden="true" data-icon="inline-end" />
+              {t("action.create")}
             </Button>
           </span>
         </div>

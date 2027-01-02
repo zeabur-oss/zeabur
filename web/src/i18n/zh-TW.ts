@@ -2638,7 +2638,6 @@ export const zhTW: Messages = {
   "create.more": "其他可建立的類型",
   "create.documents": (n) => `${n} 份文件`,
   "create.editor": "要建立的 YAML",
-  "create.review": "檢查變更",
   "create.empty": "用 YAML 寫下要建立的物件，或插入範例。",
   "create.inOrder": "依 YAML 中的順序",
   "create.inOrderHint":
@@ -2734,7 +2733,7 @@ export const zhTW: Messages = {
   "deletionRow.affectedUnread": "讀不到有哪些服務會連線到這裡。",
   "deletionRow.lastBackup": (at) => `最近一次備份在${latinStart(at)}${at}`,
   "deletionRow.lastRun": (at) =>
-    `最近一次備份在${latinStart(at)}${at}${latinEnd(at)}完成，但讀不到能還原的內容`,
+    `最近一次備份在${latinStart(at)}${at}${latinEnd(at)}完成，但沒有列出還原點`,
   "deletionRow.noBackup": "沒有備份",
   "deletionRow.backupUnread": "讀不到備份紀錄，不確定有沒有備份",
   "plan.added": "新增",

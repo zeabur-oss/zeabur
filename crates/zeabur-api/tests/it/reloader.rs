@@ -141,7 +141,7 @@ mod tests {
             "changes": [{"op": "set", "key": "MODE", "value": "maintenance"}]}]})
     }
 
-    async fn warnings(cluster: &MemoryCluster) -> Value {
+    async fn plan_of_settings(cluster: &MemoryCluster) -> Value {
         let (status, planned) = send(
             &app(cluster),
             "POST",
@@ -150,7 +150,31 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        planned["warnings"].clone()
+        planned
+    }
+
+    async fn warnings(cluster: &MemoryCluster) -> Value {
+        plan_of_settings(cluster).await["warnings"].clone()
+    }
+
+    #[tokio::test]
+    async fn a_change_asks_only_when_reloader_leaves_a_moment_without_a_pod() {
+        let cluster = cluster();
+        cluster.update(|s| s.dynamic.push(reloader(1)));
+        let rolls = plan_of_settings(&cluster).await;
+        assert_eq!(rolls["decision"]["answer"], "apply", "{rolls}");
+        cluster.update(|s| {
+            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let spec = web.spec.as_mut().unwrap();
+            spec.replicas = Some(1);
+            spec.strategy = serde_json::from_value(json!({"type": "Recreate"})).unwrap();
+        });
+        let stops = plan_of_settings(&cluster).await;
+        assert_eq!(
+            stops["decision"]["reasons"],
+            json!([{"reason": "interrupts",
+                "workloads": [{"kind": "Deployment", "name": "web"}]}])
+        );
     }
 
     #[tokio::test]

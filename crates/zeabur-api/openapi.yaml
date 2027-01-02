@@ -20091,7 +20091,7 @@ components:
             enum:
             - restorable
       - type: object
-        description: A backup finished then, but the store was not read.
+        description: A backup finished then, but no restore point of it is known.
         required:
         - at
         - type
