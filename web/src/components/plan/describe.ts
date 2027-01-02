@@ -410,21 +410,30 @@ const own: Partial<Record<Reason, readonly Change["op"][]>> = {
   yamlEdit: ["edit"],
 }
 
+/** What stops, or is down for a moment. */
+function stoppedSaid(
+  t: Translate,
+  plan: Plan,
+  reason: "interrupts" | "stops",
+  workloads: readonly WorkloadRef[],
+  named: Named,
+): string | string[] {
+  const names = workloads.map((w) => w.name)
+  if (reason === "stops") return named(names, (list) => t("risk.stops", list, names.length))
+  const affected =
+    plan.preview?.rollouts.filter((r) => workloads.some((w) => same(w, r.workload))) ?? []
+  return affected.length === workloads.length
+    ? replaceEffects(t, affected, named).map((row) => row.title)
+    : named(names, (list) => t("restartAll.gap", list))
+}
+
 /** Why the plan asks, one sentence per reason; for one change, those its own sentence leaves out. */
 function reasonsSaid(t: Translate, plan: Plan, ask: Asked, named: Named): string | undefined {
   const [first] = ask.changes
   const one = ask.changes.length === 1 ? first : undefined
   const said = (plan.decision?.reasons ?? []).flatMap(({ reason, workloads = [] }) => {
-    const names = workloads.map((w) => w.name)
-    if (reason === "interrupts" || reason === "stops") {
-      if (one || names.length === 0) return []
-      if (reason === "stops") return named(names, (list) => t("risk.stops", list, names.length))
-      const affected =
-        plan.preview?.rollouts.filter((r) => workloads.some((w) => same(w, r.workload))) ?? []
-      return affected.length === workloads.length
-        ? replaceEffects(t, affected, named).map((row) => row.title)
-        : named(names, (list) => t("restartAll.gap", list))
-    }
+    if (reason === "interrupts" || reason === "stops")
+      return one || workloads.length === 0 ? [] : stoppedSaid(t, plan, reason, workloads, named)
     if (one && own[reason]?.includes(one.op)) return []
     return sentences[reason](t, ask, plan) ?? []
   })

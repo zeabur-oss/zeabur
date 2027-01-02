@@ -87,6 +87,26 @@ interface PlanProps {
   onRefused?: (problem: ProblemBody) => void
 }
 
+/** Puts the worst that happens, else the first line, under the title. */
+function sayWorst(
+  t: Translate,
+  description: Description,
+): { sentence?: string; description: Told } {
+  const { risk, consequence, lines, more } = description
+  const [first] = lines
+  // A sentence that leaves names out is in the body, where Show all lists them.
+  if (more[risk ?? first ?? ""]) return { description }
+  return {
+    sentence: risk ?? t("common.sentences", [first, consequence]),
+    description: {
+      ...description,
+      risk: undefined,
+      consequence: undefined,
+      lead: risk ? undefined : first,
+    },
+  }
+}
+
 /** What the dialog says: `sentence` under the title, then the description. A form that says it in
  * rows, and a project's deletion, have their own sentence in place of the plan's list. */
 function sayPlan(
@@ -101,21 +121,7 @@ function sayPlan(
     ? (ask.summary.intro?.(plan) ?? ask.summary.lines.join(t("common.gap")))
     : deletion && t("deletion.intro")
   if (intro !== undefined) return { sentence: intro, brief: true, deletion, description }
-  const { risk, consequence, lines, more } = description
-  const [first] = lines
-  const worst = risk ?? t("common.sentences", [first, consequence])
-  // A sentence that leaves names out is in the body, where Show all lists them.
-  if (more[risk ?? first ?? ""]) return { brief: false, description }
-  return {
-    sentence: worst,
-    brief: false,
-    description: {
-      ...description,
-      risk: undefined,
-      consequence: undefined,
-      lead: risk ? undefined : first,
-    },
-  }
+  return { brief: false, ...sayWorst(t, description) }
 }
 
 /** Why the cluster refused the plan, and the way to the field in the YAML it names. */
@@ -211,21 +217,36 @@ function useServicesNow(project: string) {
 const editsYaml = ({ decision }: Schemas.PlanResponse) =>
   decision.reasons.some(({ reason }) => reason === "yamlEdit")
 
-/** The plan of an ask: what it says, and its buttons. */
-function usePlan(props: PlanProps) {
-  const { open, onClose, onRefused, reopen } = props
+/** What the plan of an ask says, once it is read. */
+function useReading(open: Open) {
   const t = useT()
   const asked = useOwnedPlan(open)
   const { ask, plan } = asked
-  const apply = useApplyReviewed(open.project, reopen)
   const now = useServicesNow(open.project)
+  const data = plan.isFetching ? undefined : plan.data
+  if (!data) return { asked, action: actionOf(t, ask) }
+  const said = sayPlan(t, ask, data, now)
+  const edits = editsYaml(data)
+  return {
+    asked,
+    data,
+    said,
+    action: said.description.action ?? actionOf(t, ask),
+    wide: !!said.description.facts || edits,
+    objects: edits ? undefined : plannedObjects(data.objects),
+  }
+}
+
+/** The plan of an ask: what it says, and its buttons. */
+function usePlan(props: PlanProps) {
+  const { open, onClose, onRefused, reopen } = props
+  const { asked, data, said, action, wide, objects } = useReading(open)
+  const { ask, plan } = asked
+  const apply = useApplyReviewed(open.project, reopen)
   const [yaml, showYaml] = useState(!!ask.yaml)
   const [typed, setTyped] = useState("")
   const name = useRef<HTMLInputElement>(null)
-  const data = plan.isFetching ? undefined : plan.data
-  const said = data && sayPlan(t, ask, data, now)
-  const typeName = plan.data?.decision.typeName ?? undefined
-  const objects = data && !editsYaml(data) ? plannedObjects(data.objects) : undefined
+  const typeName = plan.data?.decision.typeName
 
   const cancel = () => {
     if (plan.isError) onRefused?.(toProblem(plan.error))
@@ -238,49 +259,106 @@ function usePlan(props: PlanProps) {
     void apply(ask, data, open)
     onClose()
   }
-  const content =
-    yaml && objects ? (
-      objects
-    ) : (
-      <>
-        {data && open.reviewed ? <Replanned reviewed={open.reviewed} plan={data} /> : null}
-        <ReviewBody asked={asked} props={props} cancel={cancel} said={said} />
-        <PlanOptions asked={asked} props={props} deletion={said?.deletion} />
-        {typeName === undefined ? null : (
-          <TypeName name={typeName} typed={typed} onType={setTyped} input={name} />
-        )}
-      </>
-    )
-  // A form's YAML button opened this, so its way back is the form.
-  const back = ask.yaml ? cancel : () => showYaml(false)
-  const left = yaml ? (
-    <Button variant="ghost" size="sm" className="mr-auto" onClick={back}>
-      <CaretLeftIcon aria-hidden="true" data-icon="inline-start" />
-      {t("plan.back")}
-    </Button>
-  ) : objects ? (
-    <YamlButton onClick={() => showYaml(true)} />
-  ) : null
-  const action = plan.isError ? null : (
-    <Button
-      size="sm"
-      variant={plan.data && cutsOff(plan.data.decision) ? "destructive" : "default"}
-      disabled={!data || (typeName !== undefined && typed.trim() !== typeName)}
-      onClick={confirm}
-    >
-      {said?.description.action ?? actionOf(t, ask)}
-    </Button>
-  )
   return {
-    wide: !!said?.description.facts || (!!data && editsYaml(data)),
+    wide,
     title: ask.title,
     sentence: said?.sentence,
     cancel,
-    content,
-    left,
-    action,
+    content: (yaml && objects) || (
+      <>
+        <Review asked={asked} props={props} cancel={cancel} said={said} />
+        {typeName ? (
+          <TypeName name={typeName} typed={typed} onType={setTyped} input={name} />
+        ) : null}
+      </>
+    ),
+    left: (
+      <YamlOrBack
+        yaml={yaml}
+        offered={!!objects}
+        // A form's YAML button opened this, so its way back is the form.
+        onBack={ask.yaml ? cancel : () => showYaml(false)}
+        onYaml={() => showYaml(true)}
+      />
+    ),
+    action: plan.isError ? null : (
+      <ConfirmButton decision={data?.decision} label={action} typed={typed} onConfirm={confirm} />
+    ),
     name,
   }
+}
+
+/** Names the change; waits for the plan and for the name it wants typed. */
+function ConfirmButton({
+  decision,
+  label,
+  typed,
+  onConfirm,
+}: {
+  decision: Schemas.Decision | undefined
+  label: string
+  typed: string
+  onConfirm: () => void
+}) {
+  const ready = decision && (!decision.typeName || typed.trim() === decision.typeName)
+  return (
+    <Button
+      size="sm"
+      variant={decision && cutsOff(decision) ? "destructive" : "default"}
+      disabled={!ready}
+      onClick={onConfirm}
+    >
+      {label}
+    </Button>
+  )
+}
+
+/** What the plan does, with what the person can still choose. */
+function Review({
+  asked,
+  props,
+  cancel,
+  said,
+}: {
+  asked: ReturnType<typeof useOwnedPlan>
+  props: PlanProps
+  cancel: () => void
+  said: ReturnType<typeof sayPlan> | undefined
+}) {
+  const { plan } = asked
+  const { reviewed } = props.open
+  return (
+    <>
+      {reviewed && plan.data && !plan.isFetching ? (
+        <Replanned reviewed={reviewed} plan={plan.data} />
+      ) : null}
+      <ReviewBody asked={asked} props={props} cancel={cancel} said={said} />
+      <PlanOptions asked={asked} props={props} deletion={said?.deletion} />
+    </>
+  )
+}
+
+/** The way to the changed YAML, and back. */
+function YamlOrBack({
+  yaml,
+  offered,
+  onBack,
+  onYaml,
+}: {
+  yaml: boolean
+  /** Whether the plan has YAML to show. */
+  offered: boolean
+  onBack: () => void
+  onYaml: () => void
+}) {
+  const t = useT()
+  if (!yaml) return offered ? <YamlButton onClick={onYaml} /> : null
+  return (
+    <Button variant="ghost" size="sm" className="mr-auto" onClick={onBack}>
+      <CaretLeftIcon aria-hidden="true" data-icon="inline-start" />
+      {t("plan.back")}
+    </Button>
+  )
 }
 
 function PlanOptions({
@@ -842,6 +920,9 @@ type WorkloadsWarning = Extract<
   { type: "restartNeeded" | "reloaderRestarts" | "stillUsed" }
 >
 
+const objectName = (t: Translate, { kind, name }: { kind: string; name: string }) =>
+  `${kindName(t, kind)} ${name}`
+
 const stillUsedSentence: Partial<Record<string, "warn.claimStillMounted" | "warn.storeUsed">> = {
   PersistentVolumeClaim: "warn.claimStillMounted",
   Seaweed: "warn.storeUsed",
@@ -853,7 +934,7 @@ const workloadCodes = new Set<string>(["restartNeeded", "reloaderRestarts", "sti
 function workloadsText(t: Translate, warning: WorkloadsWarning): Said {
   const all = warning.workloads.map((w) => w.name)
   const cut = bounded(t, all).rest.length > 0
-  return { text: warningSentence(t, warning), names: cut ? all : undefined }
+  return { text: warningSentence(t, warning.type, warning), names: cut ? all : undefined }
 }
 
 type PlainWarning = Extract<
@@ -922,7 +1003,7 @@ function warningText(
         (list) => t("warn.rightsMissing", list),
       )
     default:
-      return { text: warningSentence(t, warning), health: healthOf(warning) }
+      return { text: warningSentence(t, warning.type, warning), health: healthOf(warning) }
   }
 }
 
@@ -964,74 +1045,6 @@ function staysSentence(
   return sentences[warning.reason]()
 }
 
-function warningSentence(
-  t: Translate,
-  warning: Exclude<
-    Schemas.PlanWarning,
-    {
-      type:
-        | "deletesDependents"
-        | "deletesOwned"
-        | "stays"
-        | "buildsUnknown"
-        | "rightsMissing"
-        | "claimDataMayBeLost"
-        | "claimsUnlisted"
-        | "recreated"
-        | "deletesProject"
-        | "removesFinalizers"
-        | PlainWarning["type"]
-    }
-  >,
-): string {
-  switch (warning.type) {
-    case "restartNeeded":
-      return t("warn.restartNeeded", names(t, warning.workloads))
-    case "reloaderRestarts":
-      return warning.confirmed
-        ? t("warn.reloaderRestarts", names(t, warning.workloads))
-        : t("warn.reloaderMayRestart", names(t, warning.workloads))
-    case "someNodes":
-      return t("warn.someNodes", warning.template, warning.others.join(", "), warning.selected)
-    case "tlsHostChanged":
-      return t("warn.tlsHostChanged", warning.hostname, warning.route)
-    case "httpsCertificate":
-      return t("warn.httpsCertificate", warning.hostname, warning.issuer)
-    case "httpOnly":
-      return httpOnlySentence(t, warning)
-    case "configNotRolledBack":
-      return t("warn.configNotRolledBack", warning.workload.name)
-    case "storageClassUnknown":
-      return t("warn.storageClassUnknown", warning.claim)
-    case "readWriteOnceShared":
-      return t("warn.readWriteOnceShared", warning.workload.name)
-    case "readWriteOncePodShared":
-      return t("warn.readWriteOncePodShared", warning.workload.name)
-    case "podReplaced":
-      return t(
-        "warn.podReplaced",
-        warning.pod,
-        `${kindName(t, warning.owner.kind)} ${warning.owner.name}`,
-      )
-    case "stillUsed":
-      return t(
-        stillUsedSentence[warning.target.kind] ?? "warn.stillUsed",
-        warning.target.name,
-        names(t, warning.workloads),
-        warning.workloads.length,
-      )
-    case "networkPolicyRemoved":
-      return networkPolicyRemovedSentence(t, warning)
-    case "debugContainerStays":
-    case "debugContainerReused":
-    case "toolsPod":
-    case "toolsPodReused":
-      return ""
-    default:
-      return accessWarning(t, warning)
-  }
-}
-
 function networkPolicyRemovedSentence(
   t: Translate,
   warning: Extract<Schemas.PlanWarning, { type: "networkPolicyRemoved" }>,
@@ -1069,51 +1082,6 @@ function httpOnlySentence(
   }
 }
 
-function routeWarning(
-  t: Translate,
-  warning: Extract<
-    Schemas.PlanWarning,
-    {
-      type:
-        | "ownCertificate"
-        | "issuerShared"
-        | "routeDeleted"
-        | "domainMoved"
-        | "permanentRedirect"
-        | "passwordOverHttp"
-    }
-  >,
-): string {
-  switch (warning.type) {
-    case "ownCertificate":
-      return t("warn.ownCertificate", warning.hostname, warning.notAfter.slice(0, 10))
-    case "issuerShared":
-      return t(
-        "warn.issuerShared",
-        warning.route,
-        warning.issuer,
-        t("common.list", warning.hostnames),
-      )
-    case "domainMoved":
-      return t(
-        "warn.domainMoved",
-        warning.hostname,
-        `${kindName(t, warning.from.kind)} ${warning.from.name}`,
-        `${kindName(t, warning.to.kind)} ${warning.to.name}`,
-      )
-    case "permanentRedirect":
-      return t("warn.permanentRedirect", warning.hostname)
-    case "passwordOverHttp":
-      return t("warn.passwordOverHttp", t("common.list", warning.hostnames))
-    case "routeDeleted":
-      return t(
-        "warn.routeDeleted",
-        `${kindName(t, warning.route.kind)} ${warning.route.name}`,
-        warning.hostname,
-      )
-  }
-}
-
 const usersUnreadSentence = (
   t: Translate,
   { target, resources, projects = [] }: Extract<Schemas.PlanWarning, { type: "usersUnread" }>,
@@ -1125,56 +1093,82 @@ const usersUnreadSentence = (
     ...(projects.length > 0 ? [t("warn.keyElsewhere", t("common.list", projects))] : []),
   ].join(t("common.gap"))
 
-function accessWarning(
-  t: Translate,
-  warning: Extract<
-    Schemas.PlanWarning,
-    {
-      type:
-        | "taskImageCopied"
-        | "commandUnproven"
-        | "permanentRedirect"
-        | "passwordOverHttp"
-        | "publicPort"
-        | "publicPortBlocked"
-        | "removesCapabilities"
-        | "ownCertificate"
-        | "issuerShared"
-        | "routeDeleted"
-        | "domainMoved"
-        | "madeUnlisted"
-        | "usersUnread"
-    }
-  >,
-): string {
-  switch (warning.type) {
-    case "madeUnlisted":
-      return t("warn.madeUnlisted", warning.resources.join(","), warning.label)
-    case "usersUnread":
-      return usersUnreadSentence(t, warning)
-    case "commandUnproven":
-      return t(`warn.commandUnproven.${warning.reason}`, warning.workload.name)
-    case "taskImageCopied":
-      return t("warn.taskImageCopied", warning.from.name, warning.image)
-    case "publicPort":
-      return warning.dataStore
-        ? t("warn.publicDatabase", warning.workload.name)
-        : t("warn.publicPort", portName(warning.port, warning.protocol))
-    case "removesCapabilities":
-      return t(
-        "warn.removesCapabilities",
-        t(
-          "common.list",
-          warning.containers.map((c) => `${c.container} (${c.capabilities.join(", ")})`),
-        ),
-      )
-    case "publicPortBlocked":
-      return t(
-        "warn.publicPortBlocked",
-        portName(warning.port, warning.protocol),
-        t("common.list", warning.policies),
-      )
-    default:
-      return routeWarning(t, warning)
-  }
+type WarningType = Schemas.PlanWarning["type"]
+type WarningOf = { [W in Schemas.PlanWarning as W["type"]]: W }
+type InOneSentence = Exclude<
+  WarningType,
+  | "deletesDependents"
+  | "deletesOwned"
+  | "stays"
+  | "buildsUnknown"
+  | "rightsMissing"
+  | "claimDataMayBeLost"
+  | "claimsUnlisted"
+  | "recreated"
+  | "deletesProject"
+  | "removesFinalizers"
+  | PlainWarning["type"]
+>
+
+/** The debug container and the tools pod have a part of the dialog of their own. */
+const saidElsewhere = () => ""
+
+const warningSentences: {
+  [K in InOneSentence]: (t: Translate, warning: WarningOf[K]) => string
+} = {
+  restartNeeded: (t, w) => t("warn.restartNeeded", names(t, w.workloads)),
+  reloaderRestarts: (t, w) =>
+    t(w.confirmed ? "warn.reloaderRestarts" : "warn.reloaderMayRestart", names(t, w.workloads)),
+  someNodes: (t, w) => t("warn.someNodes", w.template, w.others.join(", "), w.selected),
+  tlsHostChanged: (t, w) => t("warn.tlsHostChanged", w.hostname, w.route),
+  httpsCertificate: (t, w) => t("warn.httpsCertificate", w.hostname, w.issuer),
+  httpOnly: httpOnlySentence,
+  configNotRolledBack: (t, w) => t("warn.configNotRolledBack", w.workload.name),
+  storageClassUnknown: (t, w) => t("warn.storageClassUnknown", w.claim),
+  readWriteOnceShared: (t, w) => t("warn.readWriteOnceShared", w.workload.name),
+  readWriteOncePodShared: (t, w) => t("warn.readWriteOncePodShared", w.workload.name),
+  podReplaced: (t, w) => t("warn.podReplaced", w.pod, objectName(t, w.owner)),
+  stillUsed: (t, w) =>
+    t(
+      stillUsedSentence[w.target.kind] ?? "warn.stillUsed",
+      w.target.name,
+      names(t, w.workloads),
+      w.workloads.length,
+    ),
+  networkPolicyRemoved: networkPolicyRemovedSentence,
+  debugContainerStays: saidElsewhere,
+  debugContainerReused: saidElsewhere,
+  toolsPod: saidElsewhere,
+  toolsPodReused: saidElsewhere,
+  madeUnlisted: (t, w) => t("warn.madeUnlisted", w.resources.join(","), w.label),
+  usersUnread: usersUnreadSentence,
+  commandUnproven: (t, w) => t(`warn.commandUnproven.${w.reason}`, w.workload.name),
+  taskImageCopied: (t, w) => t("warn.taskImageCopied", w.from.name, w.image),
+  publicPort: (t, w) =>
+    w.dataStore
+      ? t("warn.publicDatabase", w.workload.name)
+      : t("warn.publicPort", portName(w.port, w.protocol)),
+  removesCapabilities: (t, w) =>
+    t(
+      "warn.removesCapabilities",
+      t(
+        "common.list",
+        w.containers.map((c) => `${c.container} (${c.capabilities.join(", ")})`),
+      ),
+    ),
+  publicPortBlocked: (t, w) =>
+    t("warn.publicPortBlocked", portName(w.port, w.protocol), t("common.list", w.policies)),
+  ownCertificate: (t, w) => t("warn.ownCertificate", w.hostname, w.notAfter.slice(0, 10)),
+  issuerShared: (t, w) => t("warn.issuerShared", w.route, w.issuer, t("common.list", w.hostnames)),
+  domainMoved: (t, w) =>
+    t("warn.domainMoved", w.hostname, objectName(t, w.from), objectName(t, w.to)),
+  permanentRedirect: (t, w) => t("warn.permanentRedirect", w.hostname),
+  passwordOverHttp: (t, w) => t("warn.passwordOverHttp", t("common.list", w.hostnames)),
+  routeDeleted: (t, w) => t("warn.routeDeleted", objectName(t, w.route), w.hostname),
 }
+
+const warningSentence = <K extends InOneSentence>(
+  t: Translate,
+  type: K,
+  warning: WarningOf[K],
+): string => warningSentences[type](t, warning)

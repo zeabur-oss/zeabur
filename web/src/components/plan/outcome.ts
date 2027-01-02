@@ -47,7 +47,7 @@ export interface Confirmed {
 /** Report the outcome here, or in a toast after the person leaves. `before` is how the apply of the
  * same plan ended that this goes on from. */
 export async function carryOut(confirmed: Confirmed, before?: Unfinished): Promise<void> {
-  const { project, plan, ask, t, view, navigate } = confirmed
+  const { project, plan, ask, t } = confirmed
   const inline = confirmed.hooks?.inline
   const id = inline?.here()
     ? undefined
@@ -74,35 +74,39 @@ export async function carryOut(confirmed: Confirmed, before?: Unfinished): Promi
       const back = { title: t("toast.undoOf", title), service, changes: undo }
       void follow(confirmed, back, { description: title, done: t("toast.undone") })
     })
-  const waiting = waitingFor(plan, ask)
-  const names = waiting.map((w) => w.name)
-  const notify = () =>
-    toast.success(confirmed.done ?? t("toast.applied"), {
-      id,
-      description: names.length
-        ? t("common.sentences", [
-            confirmed.description ?? ask.title,
-            t("warn.restartNeeded", t("common.list", names)),
-          ])
-        : (confirmed.description ?? ask.title),
-      duration: undo || view || names.length ? WITH_ACTION_MS : undefined,
-      cancel: names.length
-        ? {
-            label: t("action.restart"),
-            onClick: () => void follow(confirmed, restartOf(t, waiting)),
-          }
-        : undefined,
-      action: takeBackNow
-        ? {
-            label: t("toast.undo"),
-            onClick: takeBackNow,
-          }
-        : view && navigate
-          ? { label: t("toast.view"), onClick: () => navigate(view) }
-          : undefined,
-    })
+  const notify = () => sayApplied(id, confirmed, takeBackNow)
   if (inline?.here()) inline.applied(plan, takeBackNow, notify)
   else notify()
+}
+
+const viewOf = ({ t, view, navigate }: Confirmed) =>
+  view && navigate ? { label: t("toast.view"), onClick: () => navigate(view) } : undefined
+
+/** Says that it is done, with the one thing to do next: a restart that still has to come, undo it,
+ * or see it. */
+function sayApplied(id: string | number | undefined, confirmed: Confirmed, undo?: () => void) {
+  const { plan, ask, t } = confirmed
+  const waiting = waitingFor(plan, ask)
+  const did = confirmed.description ?? ask.title
+  const needs = t(
+    "warn.restartNeeded",
+    t(
+      "common.list",
+      waiting.map((w) => w.name),
+    ),
+  )
+  const restart = waiting.length > 0 && {
+    label: t("action.restart"),
+    onClick: () => void follow(confirmed, restartOf(t, waiting)),
+  }
+  const action = undo ? { label: t("toast.undo"), onClick: undo } : viewOf(confirmed)
+  toast.success(confirmed.done ?? t("toast.applied"), {
+    id,
+    description: restart ? t("common.sentences", [did, needs]) : did,
+    duration: restart || action ? WITH_ACTION_MS : undefined,
+    cancel: restart || undefined,
+    action,
+  })
 }
 
 function readAgain(project: string, changes: Schemas.Change[]) {
