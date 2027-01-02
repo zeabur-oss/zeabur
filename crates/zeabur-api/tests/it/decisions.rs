@@ -254,6 +254,24 @@ mod tests {
         assert_eq!(reasons(&closes), ["deletes", "removesDomain"]);
     }
 
+    /// The form that opens the port says so; the warning that comes with every port adds no
+    /// second question.
+    #[tokio::test]
+    async fn an_open_port_is_one_reason() {
+        let cluster = cluster();
+        let service = json!([{"op": "create", "object": {"apiVersion": "v1", "kind": "Service",
+            "metadata": {"name": "web"},
+            "spec": {"selector": {"app": "web"}, "ports": [{"port": 8080}]}}}]);
+        planned_and_applied(&app(&cluster), "shop", service).await;
+        let opens = decision(
+            &cluster,
+            &json!([{"op": "publicPort", "workload": web(), "service": "web", "port": 8080,
+                "protocol": "TCP"}]),
+        )
+        .await;
+        assert_eq!(reasons(&opens), ["opensPort"]);
+    }
+
     /// The plan is only an answer: nothing is written before the apply.
     #[tokio::test]
     async fn a_plan_that_applies_at_once_still_writes_nothing() {
