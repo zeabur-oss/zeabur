@@ -285,6 +285,8 @@ function runNowAct({
     run: () =>
       void planner.plan({
         title: t("tasks.runTitle", service.name),
+        // Only the note says that the runs are unread.
+        details: !!unread,
         changes: [{ op: "runTask", cronJob: service.name }],
         service: { kind: service.kind, name: service.name },
         notes,

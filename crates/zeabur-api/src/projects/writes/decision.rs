@@ -35,7 +35,8 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, allow_name};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::databases::DatabaseProvider;
-use zeabur_modules::seaweedfs;
+use zeabur_modules::percona_mongodb::crd::PerconaServerMongoDBRestore;
+use zeabur_modules::{k8up, percona_mongodb, seaweedfs};
 use zeabur_plan::json::{ReadError, read, read_at};
 use zeabur_plan::{Change, ObjectName, Plan, PlannedObject, Target, Warning, Write};
 
@@ -57,7 +58,7 @@ pub enum Answer {
 pub enum AskReason {
     /// It deletes an object or a project.
     Deletes,
-    /// Data goes that is more than scratch space.
+    /// Data goes that is more than scratch space, or a backup is restored over it.
     LosesData,
     /// It removes ConfigMap or Secret keys.
     DeletesKeys,
@@ -228,6 +229,14 @@ pub(super) fn decide(
     }
     for object in &plan.objects {
         of_object(object, &mut causes);
+        causes.when(overwrites(object, &plan.objects)?, AskReason::LosesData);
+    }
+    // Nobody reaches a project that is not there yet.
+    if changes
+        .iter()
+        .any(|c| matches!(c, Change::CreateProject { .. }))
+    {
+        causes.0.retain(|c| c.reason != AskReason::IsolatesProject);
     }
     of_hosts(plan, preview, &mut causes)?;
     of_preview(preview, &mut causes);
@@ -360,6 +369,11 @@ fn of_object(object: &PlannedObject, causes: &mut Causes) {
     use AskReason as R;
     let isolating = |side: Option<&_>| side.is_some_and(isolates);
     let (before, after) = (object.before.as_ref(), object.after.as_ref());
+    // A task that replaces its run ends the one that is going.
+    causes.when(
+        matches!(object.write, Write::Delete { .. }) && object.target.kind == "Job",
+        R::Deletes,
+    );
     causes.when(
         isolating(after) && !isolating(before) && object.target.name != PROJECT_POLICY,
         R::Isolates,
@@ -390,6 +404,32 @@ fn of_object(object: &PlannedObject, causes: &mut Causes) {
         R::OtherOwner,
     );
     causes.when(!object.warnings.is_empty(), R::Warning);
+}
+
+/// Whether `object` restores a backup over a disk or a database that the plan does not make.
+fn overwrites(object: &PlannedObject, all: &[PlannedObject]) -> Result<bool, ReadError> {
+    let (None, Some(after)) = (&object.before, &object.after) else {
+        return Ok(false);
+    };
+    let is = |read: &zeabur_modules::Read| {
+        object.target.kind == read.kind
+            && object.target.api_version == read.resource().api_version()
+    };
+    let over = if is(&k8up::RESTORES) {
+        let restore: k8up::crd::Restore = read(after)?;
+        let folder = restore.spec.restore_method.and_then(|m| m.folder);
+        folder.map(|f| ("PersistentVolumeClaim", f.claim_name))
+    } else if is(&percona_mongodb::RESTORES) {
+        let restore: PerconaServerMongoDBRestore = read(after)?;
+        let cluster = restore.spec.cluster_name;
+        cluster.map(|name| ("PerconaServerMongoDB", name))
+    } else {
+        None
+    };
+    Ok(over.is_some_and(|(kind, name)| {
+        !all.iter()
+            .any(|o| o.before.is_none() && o.target.kind == kind && o.target.name == name)
+    }))
 }
 
 /// The hostnames that the plan's routes serve before and after, as a whole: one that moves to
@@ -555,8 +595,11 @@ fn type_name(
             .filter(|o| matches!(o.write, Write::Delete { .. }))
             .map(|o| &o.target)
     };
-    let kept_by_operator = |t: &&Target| operated(t) || is_bucket(t);
-    if let Some(root) = gone().find(kept_by_operator) {
+    // The store before the buckets that go with it.
+    let root = gone()
+        .find(|t| operated(t))
+        .or_else(|| gone().find(|t| is_bucket(t)));
+    if let Some(root) = root {
         return Some(root.name.clone());
     }
     let of_sets = preview

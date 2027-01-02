@@ -79,6 +79,8 @@ function useDraftApply(props: Props) {
     changes: draft.withHeld(),
     notes: draft.notes.length ? draft.notes : undefined,
     service: { kind: service.kind, name: service.name },
+    // The forms of a password, allowed addresses, a redirect and maintenance say it.
+    says: ["limitsAccess"],
   }
   const refuse = (problem: Problem) =>
     dispatch({ type: "refused", problem, submitted: ask.changes })
@@ -112,7 +114,7 @@ function useDraftApply(props: Props) {
       else toastRefusal(t, locale)(error)
       return
     }
-    if (asksMore(plan.decision)) {
+    if (asksMore(plan.decision, ask.says)) {
       dispatch({ type: "review" })
       planner.reopen(ask, undefined, plan)
     } else void apply(ask, plan, { onApplied: draft.applied, hooks })

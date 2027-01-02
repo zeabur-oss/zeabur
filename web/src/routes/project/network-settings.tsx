@@ -53,7 +53,7 @@ export function ReachDrawer({
         title: t("title.reach", project),
         changes,
         yaml,
-        says: ["opensAccess"],
+        says: ["isolatesProject", "limitsAccess", "opensAccess"],
         summary: {
           lines: [reachText(t, choice)],
           action: t("projectSettings.save"),

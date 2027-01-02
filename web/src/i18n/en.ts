@@ -3067,6 +3067,7 @@ export const en = {
   "risk.deletesKeys": "A deleted value can't be restored here.",
   "risk.storage":
     "A disk can't shrink once it grows, and changing its mount path replaces the replicas.",
+  "risk.overwrites": "The backup replaces the data that is there now.",
   "risk.removesDomain": "Requests to a removed domain no longer reach this project.",
   "risk.opensPort": "Anyone on the internet can connect to it without a password from Zeabur OSS.",
   "risk.deletes": "Deleting can't be undone.",

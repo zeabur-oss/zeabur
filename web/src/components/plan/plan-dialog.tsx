@@ -109,7 +109,12 @@ function sayPlan(
   return {
     sentence: worst,
     brief: false,
-    description: { ...description, risk: undefined, consequence: undefined, lead: first },
+    description: {
+      ...description,
+      risk: undefined,
+      consequence: undefined,
+      lead: risk ? undefined : first,
+    },
   }
 }
 

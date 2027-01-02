@@ -5,9 +5,11 @@
 mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
+    use zeabur_kube::ServedResource;
     use zeabur_kube::memory::MemoryCluster;
 
     use crate::common::{app, send};
+    use crate::namespace::tests::cluster_with_platform;
     use crate::support::planned_and_applied;
     use crate::volume_restores::tests as disks;
     use crate::writes::tests::{cluster, with_flags, with_mongodb};
@@ -270,6 +272,68 @@ mod tests {
         )
         .await;
         assert_eq!(reasons(&opens), ["opensPort"]);
+    }
+
+    /// A restore into a new disk loses nothing; one into a disk that is there does.
+    #[tokio::test]
+    async fn a_restore_over_a_disk_asks() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "k8up.io", "v1", "restores", "Restore", true,
+            ));
+        });
+        let restore = json!({"op": "create", "object": {"apiVersion": "k8up.io/v1",
+            "kind": "Restore", "metadata": {"name": "back"},
+            "spec": {"snapshot": "abc", "restoreMethod": {"folder": {"claimName": "copy"}}}}});
+        let claim = json!({"op": "create", "object": {"apiVersion": "v1",
+            "kind": "PersistentVolumeClaim", "metadata": {"name": "copy"},
+            "spec": {"accessModes": ["ReadWriteOnce"],
+                "resources": {"requests": {"storage": "1Gi"}}}}});
+        let fresh = decision(&cluster, &json!([claim, restore])).await;
+        assert_eq!(fresh["answer"], "apply", "{fresh}");
+        let over = decision(&cluster, &json!([restore])).await;
+        assert_eq!(reasons(&over), ["losesData"]);
+    }
+
+    /// A run that is going is lost, so a task that replaces it asks; the first run does not.
+    #[tokio::test]
+    async fn a_run_that_replaces_another_asks() {
+        let cluster = cluster();
+        let task = json!({"metadata": {"name": "report", "namespace": "shop", "uid": "u-report",
+                "resourceVersion": "4"},
+            "spec": {"schedule": "@daily", "concurrencyPolicy": "Replace",
+                "jobTemplate": {"spec": {"template": {"spec": {"restartPolicy": "Never",
+                    "containers": [{"name": "report", "image": "report:1"}]}}}}}});
+        let run = json!({"metadata": {"name": "report-1", "namespace": "shop", "uid": "u-run",
+            "resourceVersion": "5", "ownerReferences": [{"apiVersion": "batch/v1",
+                "kind": "CronJob", "name": "report", "uid": "u-report", "controller": true}]}});
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().cron_jobs =
+                vec![serde_json::from_value(task).unwrap()];
+        });
+        let now = json!([{"op": "runTask", "cronJob": "report"}]);
+        assert_eq!(decision(&cluster, &now).await["answer"], "apply");
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().jobs = vec![serde_json::from_value(run).unwrap()];
+        });
+        assert_eq!(reasons(&decision(&cluster, &now).await), ["deletes"]);
+    }
+
+    /// The policy that keeps other projects out shuts nobody off in a project that is new.
+    #[tokio::test]
+    async fn a_new_project_is_made_at_once() {
+        let cluster = cluster_with_platform();
+        let body = json!({"changes": [{"op": "createProject", "displayName": "Bakery"}]});
+        let (status, made) = send(
+            &app(&cluster),
+            "POST",
+            "/api/v1/projects/bakery/plan",
+            Some(&body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{made}");
+        assert_eq!(made["decision"]["answer"], "apply", "{made}");
     }
 
     /// The plan is only an answer: nothing is written before the apply.

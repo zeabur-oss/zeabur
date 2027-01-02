@@ -2793,6 +2793,7 @@ export const zhCN: Messages = {
   "risk.stops": (names) => `${names} 会停止，在再次调高副本数之前不会提供服务。`,
   "risk.deletesKeys": "删除的值无法在这里恢复。",
   "risk.storage": "磁盘扩容后无法缩小，修改挂载路径会更换副本。",
+  "risk.overwrites": "备份会取代当前的数据。",
   "risk.removesDomain": "移除域名后，访问该域名的请求不会再进入这个项目。",
   "risk.opensPort": "互联网上任何人都能连接到这个端口，Zeabur 开源版不会要求密码。",
   "risk.deletes": "删除后无法撤销。",

@@ -2799,6 +2799,7 @@ export const zhTW: Messages = {
   "risk.stops": (names) => `${names} 會停止，再次調高副本數之前都不會提供服務。`,
   "risk.deletesKeys": "刪除的值無法在這裡復原。",
   "risk.storage": "磁碟擴充後無法縮小，修改掛載路徑會更換副本。",
+  "risk.overwrites": "備份會取代目前的資料。",
   "risk.removesDomain": "移除網域後，送到該網域的請求不會再進入這個專案。",
   "risk.opensPort": "網際網路上任何人都能連線到這個連接埠，Zeabur 開源版不會要求密碼。",
   "risk.deletes": "刪除後無法復原。",

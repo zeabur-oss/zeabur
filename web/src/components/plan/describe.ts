@@ -22,7 +22,7 @@ type Change = Schemas.Change
 type WorkloadRef = Schemas.WorkloadRef
 type Reason = Schemas.AskReason
 /** Why the plan asks, as its button and its sentences read it. */
-type Reasons = Pick<Schemas.Decision, "reasons">
+type Reasons = Pick<Schemas.Decision, "reasons" | "deletion">
 type Plan = Pick<Schemas.PlanResponse, "objects" | "impact" | "warnings"> & {
   preview?: Schemas.Preview
   decision?: Reasons
@@ -373,7 +373,9 @@ const sentences: Record<
   (t: Translate, ask: Asked, plan: Plan) => string | undefined
 > = {
   deletes: (t) => t("risk.deletes"),
-  losesData: () => undefined,
+  // A deletion and a loss of the preview have rows of their own.
+  losesData: (t, _, plan) =>
+    plan.decision?.deletion || plan.preview?.dataLoss.length ? undefined : t("risk.overwrites"),
   deletesKeys: (t) => t("risk.deletesKeys"),
   changesDatabase: (t) => t("risk.changesDatabase"),
   storage: (t, ask) =>
