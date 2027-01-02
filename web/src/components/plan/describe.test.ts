@@ -433,10 +433,9 @@ group("describe", () => {
     )
     expect(d.consequence).toBe("common.sentences([confirm.isolates(api)])")
     expect(d.lines).toStrictEqual(["confirm.create(NetworkPolicy, zeabur-isolate-api)"])
-    expect(d.action).toBe("action.isolate")
   })
 
-  test("isolating a project says what happens to other projects, and its button isolates", () => {
+  test("isolating a project says what happens to other projects", () => {
     const own = {
       apiVersion: "networking.k8s.io/v1",
       kind: "NetworkPolicy",
@@ -449,7 +448,6 @@ group("describe", () => {
       pods({}),
     )
     expect(d.consequence).toBe("common.sentences([confirm.isolatesProject])")
-    expect(d.action).toBe("action.isolate")
   })
 })
 

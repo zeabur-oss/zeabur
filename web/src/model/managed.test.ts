@@ -23,7 +23,7 @@ describe("toolNotes", () => {
     ])
   })
 
-  test("names the fields a tool will put back, and nothing for Zeabur's own", () => {
+  test("names the fields a tool will put back", () => {
     const notes = toolNotes({
       objects: [
         object("api", [
@@ -31,11 +31,6 @@ describe("toolNotes", () => {
             path: "spec.replicas",
             managers: ["kubectl-client-side-apply"],
             reappliers: ["kubectl"],
-          },
-          {
-            path: "spec.template.spec.containers[api].image",
-            managers: ["zeabur"],
-            reappliers: [],
           },
         ]),
         object("worker", [

@@ -158,7 +158,7 @@ export function describe(
     lines: [...new Set(lines)].filter((line) => !risk?.includes(line)),
     more,
     commands: commandsOf(t, ask, plan, startOf),
-    action: actionOf(t, ask, plan.decision),
+    action: actionOf(t, ask),
     said: [...spoken, ...rolled, ...scaled(ask, plan), ...reach.workloads],
     cost: costOf(t, ask, plan, mountsOf),
     facts: factsOf(t, groups, ask, plan),
@@ -351,10 +351,7 @@ function describeWritten(t: Translate, ask: Asked, plan: Plan) {
   return {
     lines,
     commands: {},
-    action:
-      one?.after && plan.objects.length === 1
-        ? actionOf(t, { changes: [{ op: "create", object: one.after }] }, plan.decision)
-        : actionOf(t, ask, plan.decision),
+    action: one && plan.objects.length === 1 ? t("action.create") : actionOf(t, ask),
     said: [],
     cost: plan.objects.length > 1 ? t("create.noTransaction") : undefined,
     listsRemovals: false,
@@ -561,15 +558,14 @@ const opOf = (change: Change): Change["op"] =>
     ? "create"
     : change.op
 
-/** The button's words; `decision` is the plan's, which tells an isolating policy from one that
- * lets traffic in. */
-export function actionOf(t: Translate, ask: Asked, decision?: Reasons): string {
+/** The button's words. */
+export function actionOf(t: Translate, ask: Asked): string {
   const [change] = ask.changes
   if (!change) return t("plan.apply")
   if (ask.summary) return ask.summary.action
   const many = manyAction(t, ask.changes)
   if (many) return many
-  return actionOfChange(t, change, ask.changes, decision)
+  return actionOfChange(t, change, ask.changes)
 }
 
 /** The button for changes of more than one kind, or for only creates or only storage. */

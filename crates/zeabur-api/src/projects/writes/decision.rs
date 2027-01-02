@@ -30,8 +30,9 @@ pub(super) use undo::undo;
 use utoipa::ToSchema;
 use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_model::adapters::selector::matches;
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, allow_name};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::databases::DatabaseProvider;
@@ -225,19 +226,11 @@ pub(super) fn decide(
 ) -> Result<Decision, ReadError> {
     let mut causes = Causes::default();
     for change in changes {
-        of_change(change, &mut causes);
+        of_change(change, plan, &mut causes);
     }
-    // Nobody reaches a service that is not there yet.
-    let makes_pods = plan
-        .objects
-        .iter()
-        .any(|o| o.before.is_none() && (workload_of(o).is_some() || operated(&o.target)));
     for object in &plan.objects {
         of_object(object, &mut causes);
-        causes.when(
-            !makes_pods && starts_to_isolate(object),
-            AskReason::Isolates,
-        );
+        causes.when(shuts_off(object, snapshot), AskReason::Isolates);
         causes.when(overwrites(object, &plan.objects)?, AskReason::LosesData);
     }
     // Nobody reaches a project that is not there yet.
@@ -267,18 +260,20 @@ pub(super) fn decide(
 }
 
 /// The reasons that only the change says. A new change must say here whether it has one.
-fn of_change(change: &Change, causes: &mut Causes) {
+fn of_change(change: &Change, plan: &Plan, causes: &mut Causes) {
     use AskReason as R;
     match change {
         Change::Delete { resource, name, .. } => {
-            // A pod comes back, and the project's settings write a rule of who reaches it again.
-            let rule = resource.resource == "networkpolicies";
+            let is =
+                |group: &str, plural: &str| resource.group == group && resource.resource == plural;
+            // The project's settings write a rule of who reaches it again.
+            let rule = is("networking.k8s.io", "networkpolicies");
             if rule && name == PROJECT_POLICY {
                 causes.add(R::OpensAccess, None);
             } else if rule && name.starts_with(&allow_name("")) {
                 causes.add(R::LimitsAccess, None);
             } else {
-                causes.when(resource.resource != "pods", R::Deletes);
+                causes.when(!(is("", "pods") && comes_back(plan, name)), R::Deletes);
             }
         }
         Change::RemoveBuild { .. } | Change::DeleteProject | Change::ForceDeleteProject => {
@@ -366,6 +361,18 @@ fn of_change(change: &Change, causes: &mut Causes) {
     }
 }
 
+/// Whether a controller that keeps a number of pods makes `pod` again. A Job that is done does not,
+/// and a pod of no controller is gone.
+fn comes_back(plan: &Plan, pod: &str) -> bool {
+    plan.warnings.iter().any(|warning| {
+        matches!(warning, Warning::PodReplaced { pod: of, owner } if of == pod
+        && matches!(
+            owner.kind.as_str(),
+            "ReplicaSet" | "StatefulSet" | "DaemonSet" | "ReplicationController"
+        ))
+    })
+}
+
 const fn limit(on: bool) -> AskReason {
     if on {
         AskReason::LimitsAccess
@@ -392,8 +399,9 @@ fn of_object(object: &PlannedObject, causes: &mut Causes) {
         before.is_none() && after.is_some_and(isolates_project),
         R::IsolatesProject,
     );
+    // `deletes` stands for the keys that go with a deleted object, not for those of another one.
     causes.when(
-        !causes.has(R::Deletes) && removes_keys(object),
+        removes_keys(object) && (after.is_some() || !causes.has(R::Deletes)),
         R::DeletesKeys,
     );
     causes.when(
@@ -410,15 +418,42 @@ fn of_object(object: &PlannedObject, causes: &mut Causes) {
     causes.when(!object.warnings.is_empty(), R::Warning);
 }
 
-/// Whether `object` is a NetworkPolicy that shuts pods off and did not before. The project's own
-/// policies have reasons of their own.
-fn starts_to_isolate(object: &PlannedObject) -> bool {
+/// Whether `object` is a NetworkPolicy that shuts off pods that are there already and that it let
+/// alone before. Nobody reaches the pods of a new service yet. What does not read counts.
+///
+/// The creation of the project's own policies has reasons of its own.
+fn shuts_off(object: &PlannedObject, snapshot: Option<&Snapshot>) -> bool {
     let name = object.target.name.as_str();
-    let isolating = |side: Option<&_>| side.is_some_and(isolates);
-    name != PROJECT_POLICY
-        && !name.starts_with(&allow_name(""))
-        && isolating(object.after.as_ref())
-        && !isolating(object.before.as_ref())
+    let own = name == PROJECT_POLICY || name.starts_with(&allow_name(""));
+    let Some(after) = object.after.as_ref().filter(|after| isolates(after)) else {
+        return false;
+    };
+    if own && object.before.is_none() {
+        return false;
+    }
+    let (Some(snapshot), Ok(now)) = (snapshot, selected(after)) else {
+        return true;
+    };
+    let before = object.before.as_ref().filter(|before| isolates(before));
+    let was = before.and_then(|before| selected(before).ok());
+    let templates = workloads(snapshot)
+        .into_iter()
+        .filter_map(Workload::pod_template)
+        .filter_map(|template| template.metadata.as_ref());
+    let pods = snapshot.pods.iter().map(|pod| &pod.metadata);
+    templates.chain(pods).any(|meta| {
+        let labels = meta.labels.clone().unwrap_or_default();
+        matches(&now, &labels) && !was.as_ref().is_some_and(|was| matches(was, &labels))
+    })
+}
+
+/// The pods that `policy` selects: all of them without a selector.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn selected(policy: &Value) -> Result<LabelSelector, ReadError> {
+    Ok(read_at(policy, "/spec/podSelector")?.unwrap_or_default())
 }
 
 /// Whether `object` restores a backup over a disk or a database that the plan does not make.

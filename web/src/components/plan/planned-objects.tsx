@@ -60,9 +60,6 @@ function PlannedObject({ object, named }: { object: Schemas.PlannedObject; named
   const t = useT()
   const before = object.beforeYaml ?? ""
   const after = object.afterYaml ?? ""
-  const owned = object.owners.filter((o) =>
-    o.managers.some((m) => m !== "zeabur" && m !== "zeabur-catalog"),
-  )
   return (
     <section
       aria-label={`${object.target.kind}/${object.target.name}`}
@@ -81,12 +78,12 @@ function PlannedObject({ object, named }: { object: Schemas.PlannedObject; named
           ) : null}
         </header>
       ) : null}
-      {owned.length > 0 ? (
+      {object.owners.length > 0 ? (
         <p className="type-meta text-muted-foreground">
           {t("plan.owners")}
           {t("common.colon")}
           <span className="font-mono" translate="no">
-            {owned.map((o) => `${o.path} (${o.managers.join(", ")})`).join(t("common.sep"))}
+            {object.owners.map((o) => `${o.path} (${o.managers.join(", ")})`).join(t("common.sep"))}
           </span>
         </p>
       ) : null}

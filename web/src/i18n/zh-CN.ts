@@ -3085,8 +3085,6 @@ export const zhCN: Messages = {
   "action.save": "保存",
   "action.applyMany": (n) => `应用 ${n} 项变更`,
   "action.saveYaml": "保存 YAML",
-  "action.isolate": "隔离",
-  "action.allow": "允许",
   "action.create": "创建",
   "action.redirect": "重定向",
   "action.stopRedirect": "取消重定向",

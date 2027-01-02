@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_graph::fields::{Fields, FieldsError, shown};
 use zeabur_model::adapters::provenance::Tool;
+use zeabur_model::kernel::names::{CATALOG_FIELD_MANAGER, FIELD_MANAGER, SETTINGS_FIELD_MANAGER};
 
 use crate::change::FieldOwners;
 
@@ -154,7 +155,8 @@ pub fn gone_versions(
 /// The fields a write takes from their managers, one entry per field.
 ///
 /// A field is taken when an entry owns it in `read`, the `managedFields` of the object as read,
-/// and no longer owns it in `answer`, those of the write's answer. Managers are sorted.
+/// and no longer owns it in `answer`, those of the write's answer. Managers are sorted. Zeabur's
+/// own entries do not count: a write that removes what Zeabur set takes nothing from anyone.
 ///
 /// An update compares the objects in the `apiVersion` of each other entry and keeps that version
 /// [smd-update], so the two tries of one entry are always in the same version. An entry that is
@@ -180,6 +182,12 @@ pub fn taken(
     let kept = by_entry(answer)?;
     let mut fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (id, owned) in by_entry(read)? {
+        if matches!(
+            id.manager,
+            FIELD_MANAGER | CATALOG_FIELD_MANAGER | SETTINGS_FIELD_MANAGER
+        ) {
+            continue;
+        }
         let now = match kept.get(&id) {
             Some(now) => Some(now),
             None if unserved.iter().any(|v| v == id.version) => continue,
@@ -397,6 +405,23 @@ mod tests {
         )];
         let answer = [entry("helm", json!({"f:spec": {"f:selector": {}}}))];
         assert_eq!(taken(&read, &answer, &[]).unwrap(), []);
+    }
+
+    /// Given a variable an earlier write of Zeabur's set beside one of kubectl's, when a rollback
+    /// removes both, then only kubectl loses one.
+    #[test]
+    fn zeabur_takes_nothing_from_itself() {
+        let owns = |manager: &str, name: &str| {
+            entry(manager, json!({"f:spec": {"f:env": {(name): {".": {}}}}}))
+        };
+        let read = [
+            owns("zeabur", r#"k:{"name":"A"}"#),
+            owns("zeabur-catalog", r#"k:{"name":"B"}"#),
+            owns("kubectl-edit", r#"k:{"name":"C"}"#),
+        ];
+        let taken = taken(&read, &[], &[]).unwrap();
+        let paths: Vec<_> = taken.iter().map(|t| t.path.as_str()).collect();
+        assert_eq!(paths, ["spec.env[name=C]"]);
     }
 
     #[test]

@@ -317,6 +317,72 @@ mod tests {
             "spec": {"selector": {"matchLabels": {"app": "new"}}, "template": pods}}});
         let made = decision(&cluster, &json!([new, rule("new", &one)])).await;
         assert_eq!(made["answer"], "apply", "{made}");
+        // The new service does not stand for the one that is there.
+        let both = decision(&cluster, &json!([new, rule("web", &one)])).await;
+        assert_eq!(reasons(&both), ["isolates"]);
+        cluster.update(|s| {
+            let pod = json!({"metadata": {"name": "debug", "namespace": "shop",
+                "labels": {"app": "debug"}}});
+            s.objects.get_mut("shop").unwrap().pods = vec![serde_json::from_value(pod).unwrap()];
+        });
+        let alone = decision(&cluster, &json!([new, rule("debug", &one)])).await;
+        assert_eq!(reasons(&alone), ["isolates"]);
+    }
+
+    /// A ReplicaSet makes its pod again. Nothing does so for a pod on its own, or for a Job's.
+    #[tokio::test]
+    async fn a_pod_that_does_not_come_back_is_deleted() {
+        let pod = |name: &str, owner: Option<&str>| {
+            let owners = owner.map(|kind| {
+                json!([{"apiVersion": "v1", "kind": kind, "name": "of", "uid": format!("u-{kind}"),
+                    "controller": true}])
+            });
+            serde_json::from_value(json!({
+                "metadata": {"name": name, "namespace": "shop", "uid": format!("u-{name}"),
+                    "resourceVersion": "5", "ownerReferences": owners},
+                "status": {"conditions": [{"type": "Ready", "status": "True"}]}}))
+            .unwrap()
+        };
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().pods = vec![
+                pod("web-1", Some("ReplicaSet")),
+                pod("web-2", Some("ReplicaSet")),
+                pod("run-1", Some("Job")),
+                pod("run-2", Some("Job")),
+                pod("alone", None),
+            ];
+        });
+        let delete = async |name: &str| {
+            let change = json!([{"op": "delete", "name": name,
+                "resource": resource("", "v1", "pods")}]);
+            decision(&cluster, &change).await
+        };
+        let back = delete("web-1").await;
+        assert_eq!(back["answer"], "apply", "{back}");
+        assert_eq!(reasons(&delete("run-1").await), ["deletes"]);
+        assert_eq!(reasons(&delete("alone").await), ["deletes"]);
+    }
+
+    /// The deletion of one ConfigMap does not hide the key that another one loses.
+    #[tokio::test]
+    async fn a_deleted_object_does_not_hide_the_keys_of_another() {
+        let cluster = cluster();
+        with_flags(&cluster);
+        cluster.update(|s| {
+            let maps = &mut s.objects.get_mut("shop").unwrap().config_maps;
+            let mut old = maps[0].clone();
+            old.metadata.name = Some("old".to_owned());
+            maps.push(old);
+        });
+        let delete = json!({"op": "delete", "name": "old",
+            "resource": resource("", "v1", "configmaps")});
+        let only = decision(&cluster, &json!([delete])).await;
+        assert_eq!(reasons(&only), ["deletes"]);
+        let key = json!({"op": "data", "kind": "ConfigMap", "name": "flags",
+            "changes": [{"op": "remove", "key": "beta"}]});
+        let both = decision(&cluster, &json!([delete, key])).await;
+        assert_eq!(reasons(&both), ["deletes", "deletesKeys"]);
     }
 
     /// A run that is going is lost, so a task that replaces it asks; the first run does not.

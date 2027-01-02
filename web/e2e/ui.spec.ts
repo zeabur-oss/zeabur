@@ -632,9 +632,6 @@ test("variables are edited, added by pasting lines, and saved as one plan", asyn
   )
   await expect(panel).toContainText("Use letters, digits")
   await expect(
-    page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Details", exact: true }),
-  ).toBeDisabled()
-  await expect(
     page.locator("[data-slot=draft-bar]").getByRole("button", { name: "Apply", exact: true }),
   ).toBeDisabled()
   await panel.getByRole("button", { name: "Edit bad name" }).click()
@@ -1039,7 +1036,7 @@ test("a new domain shows in the list at once, and goes with Undo", async ({ page
     .getByRole("region", { name: "Domains" })
   await expect(domains).toContainText("No public domains yet")
   await domains.getByRole("button", { name: "Add domain" }).click()
-  const adding = page.getByRole("dialog", { name: `Make ${healthy} public` })
+  const adding = page.getByRole("dialog", { name: "Add domain" })
   await adding.getByRole("textbox", { name: "Domain" }).fill(host)
   await adding.getByRole("button", { name: "Make public" }).click()
   await expect(adding).toHaveCount(0)
@@ -1086,7 +1083,7 @@ test("Networking shows who may reach a service, and a ready-made policy isolates
   await confirmPlan(
     page,
     `Isolate ${editor}`,
-    "Isolate",
+    "Create",
     `${editor} then accepts and sends only what this and other policies allow`,
   )
   await expect(panel).toContainText(`zeabur-isolate-${editor}`, {
@@ -1106,7 +1103,7 @@ test("a ready-made policy is undone from its toast, and deleted from Objects", a
     const panel = page.getByRole("tabpanel", { name: "Networking" })
     await panel.getByRole("button", { name: "Add rule" }).click()
     await page.getByRole("menuitem", { name: "Allow traffic from public domains" }).click()
-    const applied = await confirmPlan(page, `Let public domains reach ${editor}`, "Allow")
+    const applied = await confirmPlan(page, `Let public domains reach ${editor}`, "Create")
     await expect(panel).toContainText(policy, { timeout: 15_000 })
     expect(await status()).toBe(200)
     return { panel, applied }
@@ -1158,7 +1155,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
 
   await page.goto(`/projects/${other}/settings`)
   await page.getByRole("button", { name: "Remove", exact: true }).click()
-  await expect(toast(page, "Applied")).toBeVisible({ timeout: 15_000 })
+  await confirmPlan(page, `Remove ${other} from Zeabur OSS`, "Remove", "Services keep running")
   await page.goto("/projects")
   await expect(others.getByRole("link", { name: other })).toBeVisible({ timeout: 15_000 })
 })

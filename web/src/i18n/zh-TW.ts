@@ -3091,8 +3091,6 @@ export const zhTW: Messages = {
   "action.save": "儲存",
   "action.applyMany": (n) => `套用 ${n} 項變更`,
   "action.saveYaml": "儲存 YAML",
-  "action.isolate": "隔離",
-  "action.allow": "允許",
   "action.create": "建立",
   "action.redirect": "轉址",
   "action.stopRedirect": "取消轉址",

@@ -3421,8 +3421,6 @@ export const en = {
   "action.save": "Save",
   "action.applyMany": (n: number) => `Apply ${n} changes`,
   "action.saveYaml": "Save YAML",
-  "action.isolate": "Isolate",
-  "action.allow": "Allow",
   "action.create": "Create",
   "action.redirect": "Redirect",
   "action.stopRedirect": "Remove redirect",

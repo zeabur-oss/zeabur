@@ -27,11 +27,11 @@ test("a deployment is named by its change, and Compare lists the settings that d
   await rows.nth(2).getByRole("button", { name: "View YAML diff" }).click()
   await expect(rows.nth(2)).toContainText("containerPort: 3000")
 
-  await rows.nth(1).getByRole("button", { name: "Roll back to this version" }).click()
   const image = async () =>
     (await projectDocument(page, "shop")).services.find((s) => s.name === "web")?.containers[0]
       .image
   expect(await image()).toBe("ghcr.io/example/shop-web:1.4.2")
+  await rows.nth(1).getByRole("button", { name: "Roll back to this version" }).click()
   await expect.poll(image).toBe("ghcr.io/example/shop-web:1.4.1")
 })
 
