@@ -19,9 +19,11 @@ pub(crate) mod tests {
     use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
+    use zeabur_plan::{Plan, PlannedObject, Write};
 
     use crate::common::{app, apply_body, send};
     use crate::support::TestApi;
+    use crate::uptime::tests::{checked_shop, ingress};
 
     fn deployment(name: &str, labels: &Value) -> Deployment {
         serde_json::from_value(json!({
@@ -672,6 +674,47 @@ pub(crate) mod tests {
         let pages = named("ConfigMap", "error-pages").unwrap();
         assert_eq!(pages["data"]["maintenance.html"], "<p>Back soon</p>");
         assert_eq!(pages["metadata"]["namespace"], "shop");
+    }
+
+    /// Traefik answers 404 on an Ingress that lists a Middleware that is not there, or one whose
+    /// Service is not.
+    #[tokio::test]
+    async fn an_ingress_lists_only_middlewares_that_are_there() {
+        let cluster = checked_shop(vec![ingress("web", &["shop.example.com"])]);
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "traefik.io",
+                "v1alpha1",
+                "middlewares",
+                "Middleware",
+                true,
+            ));
+        });
+        let app = app(&cluster);
+        let route = json!({"kind": "Ingress", "name": "web"});
+        let on = json!({"op": "errorPages", "route": route, "enabled": true});
+        let password = json!({"op": "basicAuth", "route": route,
+            "user": {"username": "ops", "password": "correct horse"}});
+        let made = |write: &Write| matches!(write, Write::Create { .. });
+        let patched = |write: &Write| matches!(write, Write::Patch { .. });
+        let deleted = |write: &Write| matches!(write, Write::Delete { .. });
+        let at = |plan: &Plan, kind: &str, is: fn(&Write) -> bool| {
+            let found = |o: &PlannedObject| o.target.kind == kind && is(&o.write);
+            plan.objects.iter().position(found).unwrap()
+        };
+
+        let request = json!({"changes": [on, password, {"op": "pageServer"}]});
+        let planned: Plan = serde_json::from_value(plan(&app, &request).await).unwrap();
+        assert!(at(&planned, "Secret", made) < at(&planned, "Ingress", patched));
+
+        crate::support::planned_and_applied(&app, "shop", json!([password])).await;
+        let off = json!({"op": "basicAuth", "route": route});
+        let request = json!({"changes": [off, on, {"op": "pageServer"}]});
+        let planned: Plan = serde_json::from_value(plan(&app, &request).await).unwrap();
+        let listed = at(&planned, "Ingress", patched);
+        assert!(at(&planned, "Service", made) < at(&planned, "Middleware", made));
+        assert!(at(&planned, "Middleware", made) < listed);
+        assert!(listed < at(&planned, "Middleware", deleted));
     }
 
     /// Sets the generation of the Deployment `name`, and its `resourceVersion` to `version`.
