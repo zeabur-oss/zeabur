@@ -23,7 +23,7 @@
       "@zeabur-oss/design-system": "0.1.8",
       "class-variance-authority": "0.7.1",
       "cn": "0.5.2",
-      "oxc-transform-react": "0.163.0",
+      "oxc-transform-react": "0.164.0",
       "oxfmt": "0.83.0",
       "oxlint": "1.99.0",
       "react": "19.3.1",
