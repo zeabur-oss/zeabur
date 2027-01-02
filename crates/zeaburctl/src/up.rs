@@ -4,7 +4,8 @@
 //! The folder is packed (`.gitignore` and `.dockerignore` applied, see [`crate::pack`]), then the
 //! steps of the web interface follow: a plan creates a `BuildRun` that waits for the folder, and
 //! the API pushes the folder to the registry, where Zeabur Builder finds it.
-//! The write is a plan, applied at once because this command is the confirmation.
+//! The write is a plan, applied at once unless the server answers that it asks first: then the
+//! person says yes in the terminal, and without one nothing is written.
 //!
 //! The API runs in this process ([`InProcess`]), as in `zeaburctl ui`, and acts with the
 //! kubeconfig through kube-apiserver: the credentials stay on this computer, and the folder goes
@@ -308,7 +309,12 @@ fn named<'a>(builds: &'a ProjectBuilds, name: &str) -> Option<&'a ProjectBuild> 
 
 /// Applies `change`, which uploads a folder, and gives the name of the `BuildRun` that waits for
 /// it.
-async fn start_upload(api: &Zeabur, project: &str, change: Change) -> Result<String, Failure> {
+async fn start_upload(
+    api: &Zeabur,
+    project: &str,
+    change: Change,
+    ask: &mut Ask<'_>,
+) -> Result<String, Failure> {
     let changes = vec![change];
     let planned: PlanResponse = api
         .post(
@@ -318,6 +324,7 @@ async fn start_upload(api: &Zeabur, project: &str, change: Change) -> Result<Str
             },
         )
         .await?;
+    agreed(&planned, ask)?;
     api.post::<_, ApplyResponse>(
         &format!("/api/v1/projects/{project}/apply"),
         &ApplyRequest {
@@ -334,6 +341,34 @@ async fn start_upload(api: &Zeabur, project: &str, change: Change) -> Result<Str
         .build_run()
         .map(str::to_owned)
         .ok_or_else(|| Failure::failed("The plan starts no build."))
+}
+
+/// Refuses a plan that asks for a decision, unless the person says yes to its reasons.
+fn agreed(planned: &PlanResponse, ask: &mut Ask<'_>) -> Result<(), Failure> {
+    let reasons: Vec<String> = planned
+        .decision
+        .reasons
+        .iter()
+        .map(|cause| format!("{:?}", cause.reason))
+        .collect();
+    if reasons.is_empty() {
+        return Ok(());
+    }
+    let reasons = reasons.join(", ");
+    let Some(ask) = ask.as_mut() else {
+        return Err(Failure::needs_input(format!(
+            "This change asks for a decision first ({reasons}), so nothing was written. Run the command in a terminal to decide, or deploy the folder in Zeabur OSS, which shows the whole change."
+        )));
+    };
+    let answer = answer(
+        *ask,
+        &format!("This change asks for a decision first: {reasons}. Apply it? [y/N] "),
+    )?;
+    if matches!(answer.to_ascii_lowercase().as_str(), "y" | "yes") {
+        Ok(())
+    } else {
+        Err(Failure::failed("Nothing was written."))
+    }
 }
 
 /// The projects the person may put a service in.
@@ -506,7 +541,7 @@ async fn deploy(
         }
         Some(_) => {
             let build = build_name.to_owned();
-            start_upload(api, project, Change::Upload { build }).await?
+            start_upload(api, project, Change::Upload { build }, &mut ask).await?
         }
         None => {
             if !target.yes {
@@ -524,7 +559,7 @@ async fn deploy(
                 }
             }
             output::info(&format!("Making {service} in {project}."));
-            start_upload(api, project, new_service(service, target)).await?
+            start_upload(api, project, new_service(service, target), &mut ask).await?
         }
     };
     wait_until_ready(api, project, &run, timing).await?;
@@ -1131,6 +1166,31 @@ mod tests {
             error.detail.contains("nowhere") && error.detail.contains("blog"),
             "{error:?}"
         );
+        assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+    }
+
+    /// A plan that asks is never applied on its own, also with `--yes`, which only makes a missing
+    /// service.
+    #[tokio::test]
+    async fn a_plan_that_asks_waits_for_a_yes() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.write_warnings
+                .insert("Deployment/site".to_owned(), vec!["deprecated".to_owned()]);
+        });
+        let api = local(&cluster);
+        let mut wanted = target(Some("shop"), Some("site"));
+        wanted.yes = true;
+        let alone = deploy(&api, &wanted, vec![7], QUICK, None)
+            .await
+            .unwrap_err();
+        assert_eq!(alone.kind, crate::failure::Kind::NeedsInput);
+        assert!(alone.detail.contains("Warning"), "{alone:?}");
+        let mut no = |_: &str| Some(String::new());
+        let declined = deploy(&api, &wanted, vec![7], QUICK, Some(&mut no))
+            .await
+            .unwrap_err();
+        assert_eq!(declined.kind, crate::failure::Kind::Failed);
         assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
     }
 
