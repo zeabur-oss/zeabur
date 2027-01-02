@@ -62,7 +62,7 @@ export function DomainPage(props: Props) {
   const [range, setRange] = useState<UptimeRange>("7d")
   const owner = routesOf(network, service).find((r) => r.name === entry.ingress)
   const { host } = entry
-  const edit = staged.edits.get(entry.key)
+  const edit = staged.get(entry.key)
   const url = host && !host.includes("*") ? hostUrl({ host, https: entry.https }) : undefined
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -246,7 +246,7 @@ function EditItems({
   const closed = useGateReason()(useGate(project, "changeDomains"))
   const tool = service.provenance.tool
   const reason = tool ? t("ops.managedEdit", tool) : closed
-  const disabled = reason !== undefined || !owner || staged.edits.has(entry.key)
+  const disabled = reason !== undefined || !owner || staged.has(entry.key)
   const last = owner?.rules.every((rule) => rule.host === host)
   return (
     <>

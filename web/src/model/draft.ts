@@ -174,28 +174,22 @@ export function dropChanges(staged: readonly Change[], dropped: readonly Change[
 }
 
 export type DomainEdit =
-  | Extract<Change, { op: "addDomain" }>
   | Extract<Change, { op: "renameDomain" }>
   | Extract<Change, { op: "removeDomain" }>
 
-/** The staged domain edits of a workload: domains to add, and edits of its routes' hosts by
- * `route/host`. */
+/** The staged edits of the routes' hosts, by `route/host`. */
 export function stagedDomains(
   changes: readonly Change[],
-  workload: Schemas.WorkloadRef,
   routes: readonly string[],
-): { added: Extract<Change, { op: "addDomain" }>[]; edits: Map<string, DomainEdit> } {
-  const added: Extract<Change, { op: "addDomain" }>[] = []
+): Map<string, DomainEdit> {
   const edits = new Map<string, DomainEdit>()
   for (const change of changes)
-    if (change.op === "addDomain") {
-      if (workloadKey(change.workload) === workloadKey(workload)) added.push(change)
-    } else if (change.op === "removeDomain" || change.op === "renameDomain") {
+    if (change.op === "removeDomain" || change.op === "renameDomain") {
       if (!routes.includes(change.route.name)) continue
       const host = change.op === "removeDomain" ? change.hostname : change.from
       edits.set(`${change.route.name}/${host}`, change)
     }
-  return { added, edits }
+  return edits
 }
 
 /** The staged changes of a domain's certificate, redirect, password, allow list and pages drawers

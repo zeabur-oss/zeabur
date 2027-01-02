@@ -111,7 +111,7 @@ export function CreateForm({
   const t = useT()
   const [viewed, setViewed] = useState<PlanAsk>()
   const { run: deploy, waiting } = useAfterRead(read, () => {
-    if (check.check()) void deployment.deploy(ask())
+    if (check.check()) void deployment.deploy({ ...ask(), says: ["makesPublic"] })
   })
   return (
     <form
@@ -239,13 +239,13 @@ export const madeDomain = (t: Translate, host: string, domains: Domains): Made[]
 
 /** `run`, and again once the read ends when it was asked for meanwhile: a click before an answer
  * the form depends on is kept, not dropped. An edit by the person drops it. */
-export function useAfterRead({ pending, typed }: Read, run: () => void) {
+export function useAfterRead({ pending, typed }: Read, run: (yaml?: boolean) => void) {
   // What was typed at the click that waits.
-  const [clicked, setClicked] = useState<readonly unknown[]>()
-  const edited = clicked?.some((value, i) => !Object.is(value, typed[i])) ?? false
+  const [clicked, setClicked] = useState<{ typed: readonly unknown[]; yaml?: boolean }>()
+  const edited = clicked?.typed.some((value, i) => !Object.is(value, typed[i])) ?? false
   if (edited) setClicked(undefined)
   const waiting = clicked !== undefined && !edited
-  const rerun = useEffectEvent(run)
+  const rerun = useEffectEvent(() => run(clicked?.yaml))
   useEffect(() => {
     if (!waiting || pending) return
     setClicked(undefined)
@@ -253,9 +253,9 @@ export function useAfterRead({ pending, typed }: Read, run: () => void) {
   }, [waiting, pending])
   return {
     waiting,
-    run: () => {
-      if (pending) setClicked(typed)
-      run()
+    run: (yaml?: boolean) => {
+      if (pending) setClicked({ typed, yaml })
+      run(yaml)
     },
   }
 }

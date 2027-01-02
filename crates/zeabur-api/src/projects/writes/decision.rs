@@ -456,7 +456,6 @@ fn of_warning(warning: &Warning, snapshot: Option<&Snapshot>, causes: &mut Cause
         Warning::SomeNodes { selected, .. } => causes.when(!selected, AskReason::Warning),
         Warning::ReloaderRestarts { .. }
         | Warning::IssuerShared { .. }
-        | Warning::HttpOnly { .. }
         | Warning::NodeCapacityUnknown
         | Warning::GatewaysUnknown
         | Warning::BuildsUnknown
@@ -473,13 +472,15 @@ fn of_warning(warning: &Warning, snapshot: Option<&Snapshot>, causes: &mut Cause
         | Warning::ToolsPod { .. }
         | Warning::PermanentRedirect { .. }
         | Warning::RemovesCapabilities { .. }
-        | Warning::PublicPort { .. }
         | Warning::PublicPortBlocked { .. }
         | Warning::PasswordOverHttp { .. }
         | Warning::CommandUnproven { .. }
         | Warning::RemovesFinalizers { .. }
         | Warning::Recreated { .. } => causes.add(AskReason::Warning, None),
-        Warning::RestartNeeded { .. }
+        // `makesPublic` and `opensPort` stand for these two.
+        Warning::HttpOnly { .. }
+        | Warning::PublicPort { .. }
+        | Warning::RestartNeeded { .. }
         | Warning::TlsHostChanged { .. }
         | Warning::HttpsCertificate { .. }
         | Warning::OwnCertificate { .. }

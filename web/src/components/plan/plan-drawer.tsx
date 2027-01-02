@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import type { PlanStepState } from "@/components/plan/planner"
 import { GateTip, type Gate } from "@/components/gate"
 import { useT } from "@/i18n"
+import { YamlButton } from "@/components/plan/yaml-button"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 
@@ -85,17 +86,21 @@ export function ReviewForm({ onReview, children }: { onReview: () => void; child
   )
 }
 
-/** A plan drawer's footer: cancel, or review the changes. `note` goes on the left. */
+/** A form's footer: its YAML at the left, then cancel and the button that does it. */
 export function ReviewFooter({
   onCancel,
   onReview,
+  yaml = false,
   disabled,
   note,
   label,
   gate,
 }: {
   onCancel: () => void
-  onReview: () => void
+  /** With `yaml`, to see the YAML before anything is applied. */
+  onReview: (yaml?: boolean) => void
+  /** The form can show the YAML of its change. */
+  yaml?: boolean
   disabled?: boolean
   note?: ReactNode
   /** The review button's words, when not "Review changes". */
@@ -105,12 +110,15 @@ export function ReviewFooter({
 }) {
   const t = useT()
   const review = (
-    <Button size="sm" disabled={disabled} onClick={onReview}>
+    <Button size="sm" disabled={disabled} onClick={() => onReview()}>
       {label ?? t("edit.review")}
     </Button>
   )
   return (
     <div className="flex items-center justify-end gap-2">
+      {yaml ? (
+        <YamlButton disabled={disabled || gate?.open === false} onClick={() => onReview(true)} />
+      ) : null}
       {note ? <span className="mr-auto type-meta text-muted-foreground">{note}</span> : null}
       <Button variant="ghost" size="sm" onClick={onCancel}>
         {t("edit.cancel")}

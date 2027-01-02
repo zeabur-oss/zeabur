@@ -35,6 +35,7 @@ import PlusIcon from "~icons/ph/plus"
 
 import { FormField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
+import { YamlButton } from "@/components/plan/yaml-button"
 import { usePlanner } from "@/components/plan/planner"
 import { ServiceIcon } from "@/components/service-icon"
 import { useT } from "@/i18n"
@@ -75,9 +76,9 @@ export function GroupButton({ project, services }: { project: string; services: 
         <GroupDialog
           services={services}
           onClose={() => setOpen(false)}
-          onSave={(changes) => {
+          onSave={(changes, yaml) => {
             setOpen(false)
-            planner.plan({ title: t("group.edit"), changes })
+            planner.plan({ title: t("group.edit"), changes, yaml })
           }}
         />
       ) : null}
@@ -118,7 +119,7 @@ function GroupDialog({
 }: {
   services: Service[]
   onClose: () => void
-  onSave: (changes: ReturnType<typeof groupMoves>) => void
+  onSave: (changes: ReturnType<typeof groupMoves>, yaml?: boolean) => void
 }) {
   const t = useT()
   const [placement, setPlacement] = useState<Placement>({})
@@ -194,11 +195,12 @@ function GroupDialog({
           </div>
         </DialogBody>
         <DialogFooter>
+          <YamlButton disabled={moves.length === 0} onClick={() => onSave(moves, true)} />
           <Button variant="ghost" size="sm" onClick={onClose}>
             {t("edit.cancel")}
           </Button>
           <Button size="sm" disabled={moves.length === 0} onClick={() => onSave(moves)}>
-            {t("edit.review")}
+            {t("action.saveGroup")}
           </Button>
         </DialogFooter>
       </DialogContent>

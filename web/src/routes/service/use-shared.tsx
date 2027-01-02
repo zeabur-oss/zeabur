@@ -118,13 +118,14 @@ export default function UseSharedDrawer({
     key: one.key,
   })
   const disabled = !name || one.missing
-  const review = () => {
+  const review = (yaml?: boolean) => {
     setTried(true)
     if (disabled || !change) return
     step.plan({
       title: t("useShared.planTitle", name, service.name),
       service: workload,
       changes: [change],
+      yaml,
     })
   }
   const shown = (message?: string) => (tried && message ? [message] : [])
@@ -134,7 +135,15 @@ export default function UseSharedDrawer({
       onClose={onClose}
       title={t("useShared.title", service.name)}
       description={t("useShared.lead")}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={disabled} />}
+      footer={
+        <ReviewFooter
+          onCancel={onClose}
+          onReview={review}
+          yaml
+          disabled={disabled}
+          label={t("action.save")}
+        />
+      }
     >
       <ReviewForm onReview={review}>
         <GroupField

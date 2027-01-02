@@ -127,12 +127,13 @@ function ScheduleTaskDrawer({
   const [tried, setTried] = useState(false)
   const words = describeCron(t, zoned(schedule.trim(), zone.trim()))
   const problems = taskProblems(t, { name, command, schedule, keepSucceeded, keepFailed })
-  const review = () => {
+  const review = (yaml?: boolean) => {
     setTried(true)
     const starts = startCommand(command)
     if (!starts || Object.values(problems).some(Boolean)) return
     step.plan({
       title: t("tasks.planTitle", name, service.name),
+      yaml,
       changes: [
         {
           op: "scheduleTask",
@@ -156,7 +157,7 @@ function ScheduleTaskDrawer({
       onClose={onClose}
       title={t("tasks.addTitle", service.name)}
       description={t("tasks.addHint", service.name)}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} />}
+      footer={<ReviewFooter onCancel={onClose} onReview={review} yaml label={t("action.create")} />}
     >
       <ReviewForm onReview={review}>
         <StartFields

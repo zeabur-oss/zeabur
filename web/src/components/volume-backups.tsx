@@ -331,14 +331,14 @@ export function ScheduleDrawer({
     tried && problems.includes(problem)
       ? [t(problem === "keep" ? "backups.volume.problem.keep" : `db.backup.problem.${problem}`)]
       : []
-  const review = () => {
+  const review = (yaml?: boolean) => {
     setTried(true)
     if (refused || problems.length > 0) return
     const notes = [t("backups.volume.password", `${claim}-backup`), userNote(t, user)]
     setFailure(undefined)
     void zeabur
       .planVolumeBackups(project, claim, volumeBackupForm(target, user))
-      .then(({ changes }) => step.plan({ title: t("db.backup.plan", claim), changes, notes }))
+      .then(({ changes }) => step.plan({ title: t("db.backup.plan", claim), changes, notes, yaml }))
       .catch(setFailure)
   }
   const count = (key: "keepLast" | "keepDays" | "keepWeekly", label: string) => (
@@ -352,7 +352,15 @@ export function ScheduleDrawer({
       onClose={onClose}
       title={t("db.backup.plan", claim)}
       description={t("backups.volume.body")}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={refused} />}
+      footer={
+        <ReviewFooter
+          onCancel={onClose}
+          onReview={review}
+          yaml
+          disabled={refused}
+          label={t("db.backup.setUp")}
+        />
+      }
     >
       <ReviewForm onReview={review}>
         {refused ? (

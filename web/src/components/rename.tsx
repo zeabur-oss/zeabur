@@ -121,7 +121,7 @@ export function NameForm({ edit }: { edit: NameEdit }) {
             onFocus={(event) => event.target.select()}
             onChange={(event) => setValue(event.target.value)}
           />
-          <Button type="submit" variant="ghost" size="icon-sm" aria-label={t("edit.review")}>
+          <Button type="submit" variant="ghost" size="icon-sm" aria-label={t("action.save")}>
             <CheckIcon aria-hidden="true" />
           </Button>
           <Button

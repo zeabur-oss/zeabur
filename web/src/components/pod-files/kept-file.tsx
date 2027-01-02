@@ -361,7 +361,7 @@ function NewFile(props: NewFileProps) {
           disabled={busy || (!file && !text)}
           onClick={() => void save(replaceSecret)}
         >
-          {t("edit.review")}
+          {t("action.save")}
         </Button>
       )
     if (writing)

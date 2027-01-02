@@ -71,7 +71,7 @@ export function EditBar({
   )
   const review = (
     <Button size="sm" onClick={edits.review}>
-      {t("draft.review")}
+      {t("edit.review")}
     </Button>
   )
   if (matter.type === "refused") {

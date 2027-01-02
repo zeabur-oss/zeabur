@@ -45,7 +45,6 @@ export function NetworkingTab(props: Props) {
   const routes = publicRoutesOf(network, service)
   const staged = stagedDomains(
     useDraft()?.changes ?? [],
-    { kind: service.kind, name: service.name },
     routes.map((r) => r.ingress),
   )
   const opened = entryAt(domainEntries(routes), place.domain, place.route)
@@ -73,13 +72,15 @@ function Everything(props: Props & { staged: Staged; suffixes?: string[] }) {
   const routes = publicRoutesOf(network, service)
   const endpoints = endpointsOf(network, service)
   const refused = refusedAddresses(unreadable, endpoints)
-  const undecided = routes.length + staged.added.length === 0 && adding === undefined
+  const undecided = routes.length === 0 && adding === undefined
   const add = () =>
     setAdding(
-      generatedHost(service.name, project, suffixes, [
-        ...routes.map((r) => r.host),
-        ...staged.added.map((c) => c.hostname),
-      ]),
+      generatedHost(
+        service.name,
+        project,
+        suffixes,
+        routes.map((r) => r.host),
+      ),
     )
   const addressForm = (offerDomain: boolean) => (
     <PrivateAddressForm
@@ -109,7 +110,6 @@ function Everything(props: Props & { staged: Staged; suffixes?: string[] }) {
               adding={adding}
               onAdd={add}
               onAdded={() => setAdding(undefined)}
-              plan={planner.plan}
             />
           )}
           <ServiceAddresses

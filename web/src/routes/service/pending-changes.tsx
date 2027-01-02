@@ -5,8 +5,10 @@ import {
   useLayoutEffect,
   useReducer,
   useRef,
+  type ComponentProps,
   type ReactNode,
 } from "react"
+import XIcon from "~icons/ph/x"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { DraftBar } from "@zeabur-oss/design-system/components/draft-bar"
 import { usePresence } from "@zeabur-oss/design-system/components/presence"
@@ -122,7 +124,7 @@ function useDraftApply(props: Props) {
     current,
     error,
     submit,
-    details: () => planner.plan(ask),
+    details: () => planner.plan({ ...ask, details: true }),
     dialog: planner.dialog,
     close: () => dispatch({ type: "dismissed" }),
   }
@@ -157,34 +159,11 @@ export function PendingChanges(props: Props) {
 
 type View = Props & { state: ReturnType<typeof useDraftApply>; visible: boolean }
 
-function EditActions({ view, busy, focus }: { view: View; busy: boolean; focus: () => void }) {
-  const t = useT()
-  return (
-    <>
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={busy || view.draft.blocked !== undefined}
-        tabIndex={busy ? -1 : undefined}
-        onClick={view.state.details}
-        // The dialog returns focus here. Only the main button stays after Apply.
-        onFocus={busy ? focus : undefined}
-        focusableWhenDisabled={busy}
-      >
-        {t("refused.details")}
-      </Button>
-      <Button variant="ghost" size="sm" disabled={busy} onClick={view.draft.discard}>
-        {t("draft.discard")}
-      </Button>
-    </>
-  )
-}
-
 // Keep the last words and actions during the exit.
 const BarView = memo(
   function BarView(view: View) {
     const { project, service, draft, onTab, state } = view
-    const { bar, effect, current, error, submit, close } = state
+    const { bar, effect, current, error, submit, details, close } = state
     const t = useT()
     const { locale } = useI18n()
     const write = useSentence()
@@ -204,94 +183,122 @@ const BarView = memo(
       "data-phase": "failed",
     } as const
 
-    // All phases render the same button in the same slot.
+    // All phases render their main button in the same slot, so it keeps the focus.
     function actions(
-      before: ReactNode,
-      text: string,
-      onClick: () => void,
-      variant: "outline" | "default" = "outline",
-      busy = false,
+      main: ComponentProps<typeof Button>,
+      { before, after }: { before?: ReactNode; after?: ReactNode } = {},
     ) {
       return (
         <>
           {before}
-          <Button
-            size="sm"
-            variant={variant}
-            ref={action}
-            loading={busy}
-            focusableWhenDisabled={busy}
-            disabled={draft.blocked !== undefined}
-            onClick={onClick}
-          >
-            {text}
-          </Button>
+          <Button size="sm" ref={action} {...main} />
+          {after}
         </>
       )
     }
 
-    function editActions(text: string, busy: boolean) {
+    function editActions(text: string, busy = false) {
+      const stuck = draft.blocked !== undefined
       return actions(
-        <EditActions view={view} busy={busy} focus={() => action.current?.focus()} />,
-        text,
-        submit,
-        "default",
-        busy,
+        {
+          children: text,
+          onClick: submit,
+          loading: busy,
+          focusableWhenDisabled: busy,
+          disabled: stuck,
+        },
+        {
+          before: (
+            <Button variant="ghost" size="sm" disabled={busy} onClick={draft.discard}>
+              {t("draft.discard")}
+            </Button>
+          ),
+        },
       )
     }
 
-    function undoAction(undo?: () => void) {
-      if (!undo) return null
+    /** Undo where there is one, and the cross. */
+    function doneActions(undo?: () => void, recovery?: ReactNode) {
+      const cross = {
+        variant: "ghost",
+        size: "icon-sm",
+        "aria-label": t("common.close"),
+        onClick: close,
+        children: <XIcon aria-hidden="true" />,
+      } as const
+      return undo
+        ? actions(undoButton(undo), { after: <Button {...cross} /> })
+        : actions(cross, { before: recovery })
+    }
+
+    const undoButton = (undo: () => void) =>
+      ({
+        variant: "outline",
+        onClick: () => {
+          close()
+          undo()
+        },
+        children: t("toast.undo"),
+      }) as const
+
+    /** A sentence under the label that ends with a way to see more. */
+    function sentence(text: string | undefined, link: ReactNode) {
       return (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            close()
-            undo()
-          }}
-        >
-          {t("toast.undo")}
-        </Button>
+        <span className="block whitespace-normal wrap-anywhere">
+          {text} {link}
+        </span>
       )
     }
 
-    function draftContent() {
+    function draftContent(busy = false) {
       const { label, edits } = describeDraft(t, draft, service)
       return {
         label: label ?? <DraftEdits edits={edits} />,
         detail: (
           <>
-            <DraftEdits edits={label ? edits : []} />
-            {effect ? <span className="block whitespace-normal">{effect}</span> : null}
+            <DraftEdits edits={label || busy ? edits : []} />
+            {sentence(
+              effect,
+              <Button
+                variant="link"
+                size="xs"
+                disabled={busy}
+                focusableWhenDisabled={busy}
+                tabIndex={busy ? -1 : undefined}
+                // The dialog returns the focus here, and only the main button stays after Apply.
+                onFocus={busy ? () => action.current?.focus() : undefined}
+                onClick={details}
+              >
+                {t("refused.details")}
+              </Button>,
+            )}
           </>
         ),
       }
     }
 
     function editingView(problem?: Problem) {
-      const buttons = editActions(t("plan.apply"), false)
-      if (!problem) return <DraftBar {...status} {...draftContent()} actions={buttons} />
+      if (!problem)
+        return <DraftBar {...status} {...draftContent()} actions={editActions(t("plan.apply"))} />
       const failure = failureOf(t, locale, problem)
       return (
         <DraftBar
           {...alert}
           label={failure.title}
           detail={<span className="whitespace-normal wrap-anywhere">{failure.description}</span>}
-          actions={buttons}
+          actions={editActions(t("common.retry"))}
         />
       )
     }
 
-    function planningView() {
+    function busyView(label: string) {
       return (
-        <DraftBar {...status} {...draftContent()} actions={editActions(t("plan.planning"), true)} />
-      )
-    }
-
-    function applyingView() {
-      return (
-        <DraftBar {...status} {...draftContent()} actions={editActions(t("plan.applying"), true)} />
+        <DraftBar
+          {...status}
+          detail={draftContent(true).detail}
+          label={label}
+          actions={editActions(t("plan.apply"), true)}
+        />
       )
     }
 
@@ -300,43 +307,46 @@ const BarView = memo(
         <DraftBar
           {...status}
           label={current ? <Progress service={service} rollout={current} /> : t("draft.replacing")}
-          detail={error ? t("draft.unread") : t("draft.leaveSafe")}
-          actions={actions(undoAction(undo), t("draft.progress"), () => onTab("overview"))}
+          detail={sentence(
+            t(error ? "draft.unread" : "draft.leaveSafe"),
+            <Button
+              variant="link"
+              size="xs"
+              // Without Undo the button that had the focus is gone.
+              ref={(node) => {
+                if (!undo && document.activeElement === document.body) node?.focus()
+              }}
+              onClick={() => onTab("overview")}
+            >
+              {t("draft.progress")}
+            </Button>,
+          )}
+          actions={undo ? actions(undoButton(undo)) : null}
         />
       )
     }
 
     function appliedView(undo?: () => void) {
-      return (
-        <DraftBar
-          {...status}
-          label={t("toast.applied")}
-          actions={actions(undoAction(undo), t("common.close"), close)}
-        />
-      )
+      return <DraftBar {...status} label={t("toast.applied")} actions={doneActions(undo)} />
     }
 
     function failedView({ rollout, undo }: Extract<Bar, { phase: "failed" }>) {
-      const recovery = (
-        <>
-          {logs ? (
-            <Button variant="outline" size="sm" onClick={() => onTab("logs")}>
-              {t("deployments.seeLogs")}
-            </Button>
-          ) : null}
-          {undo ? (
-            undoAction(undo)
-          ) : (
-            <Recovery project={project} service={service} rollout={rollout} />
-          )}
-        </>
-      )
       return (
         <DraftBar
           {...alert}
           label={write(rollout.message)}
-          detail={rollout.old > 0 ? t("rollout.older", rollout.old) : undefined}
-          actions={actions(recovery, t("common.close"), close)}
+          detail={sentence(
+            rollout.old > 0 ? t("rollout.older", rollout.old) : undefined,
+            logs ? (
+              <Button variant="link" size="xs" onClick={() => onTab("logs")}>
+                {t("deployments.seeLogs")}
+              </Button>
+            ) : null,
+          )}
+          actions={doneActions(
+            undo,
+            <Recovery project={project} service={service} rollout={rollout} />,
+          )}
         />
       )
     }
@@ -345,9 +355,9 @@ const BarView = memo(
       case "editing":
         return editingView(bar.refusal?.problem)
       case "planning":
-        return planningView()
+        return busyView(t("plan.planning"))
       case "applying":
-        return applyingView()
+        return busyView(t("plan.applying"))
       case "replacing":
         return replacingView(bar.undo)
       case "applied":

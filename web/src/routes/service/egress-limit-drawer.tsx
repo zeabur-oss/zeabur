@@ -37,7 +37,7 @@ export default function EgressLimitDrawer({
   const cidrs = splitAddresses(text)
   const problem = problemOf("out", on, cidrs)
   const unchanged = isUnchanged(before, on, cidrs)
-  const review = () => {
+  const review = (yaml?: boolean) => {
     setTried(true)
     if (problem || unchanged) return
     const workload = { kind: service.kind, name: service.name }
@@ -45,6 +45,7 @@ export default function EgressLimitDrawer({
       title: t("ip.planOut", service.name),
       service: workload,
       changes: [egressChange(workload, on, cidrs)],
+      yaml,
     })
   }
   return (
@@ -57,6 +58,8 @@ export default function EgressLimitDrawer({
         <ReviewFooter
           onCancel={onClose}
           onReview={review}
+          yaml
+          label={t("action.save")}
           note={tried && unchanged ? t("ip.nothing") : undefined}
         />
       }

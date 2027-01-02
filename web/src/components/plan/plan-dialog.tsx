@@ -59,7 +59,7 @@ import { cn } from "@/lib/utils"
 import { toolNotes, type Skipped, type ToolNote } from "@/model/managed"
 import { startDiff } from "@/model/start-command"
 import { generatedSecrets } from "@/model/app-templates"
-import { cutsOff } from "@/model/decision"
+import { asksMore, cutsOff } from "@/model/decision"
 import { aroundName } from "@/model/typed-name"
 import { portName } from "@/model/public-ports"
 import { projectDeletionOf } from "@/model/project-deletion"
@@ -228,6 +228,8 @@ function usePlan(props: PlanProps) {
   }
   const confirm = () => {
     if (!data) return
+    // The YAML came first, so what the server asks is not seen yet.
+    if (yaml && ask.yaml && asksMore(data.decision, ask.says)) return showYaml(false)
     void apply(ask, data, open)
     onClose()
   }

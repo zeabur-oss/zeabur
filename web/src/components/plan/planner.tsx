@@ -49,7 +49,9 @@ export interface PlanAsk {
   first?: { label: string; onClick: () => void }
   /** What the form itself says will happen, so the server need not ask about it. */
   says?: Schemas.AskReason[]
-  /** Show the YAML before anything is applied. */
+  /** Show the plan before anything is applied, also when the server need not ask. */
+  details?: boolean
+  /** The same, from its YAML. */
   yaml?: boolean
   /** The form that made the ask, when the apply should say so. */
   via?: Schemas.Via
@@ -128,7 +130,7 @@ function useOpenPlan(project: string, after: After) {
   }
   /** `send`, with a refusal shown in the dialog. */
   const plan = (ask: PlanAsk, follows = after) => {
-    if (ask.yaml) show(ask, undefined, follows)
+    if (ask.yaml || ask.details) show(ask, undefined, follows)
     else
       void send(ask, follows).then((problem) => {
         if (problem) again(ask, undefined, undefined, follows)

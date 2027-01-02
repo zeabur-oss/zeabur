@@ -235,11 +235,12 @@ function Connect({
     pending: git.problems.url === "pending",
     typed: [form, container, ...github.typed],
   }
-  const { run: review } = useAfterRead(read, () => {
+  const { run: review } = useAfterRead(read, (yaml) => {
     setTried(true)
     if (Object.values(problems).some(Boolean)) return
     step.plan({
       title: t("title.gitSource", service.name),
+      yaml,
       changes: [
         gitSourceChange(
           withPathsOf({ ...form, ...git.resolved }, build),
@@ -279,7 +280,15 @@ function Connect({
   return (
     <PlanDrawer
       {...drawer}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={problems.method} />}
+      footer={
+        <ReviewFooter
+          onCancel={onClose}
+          onReview={review}
+          yaml
+          disabled={problems.method}
+          label={t("action.connectGit")}
+        />
+      }
     >
       <ReviewForm onReview={review}>
         <RepositoryFields git={git} shown={shown} />
@@ -335,11 +344,12 @@ function UploadSource({
     const run = createdRun(plan)
     void startUpload({ project, build: service.name, blob: ready.packed.blob, run, t })
   })
-  const review = () => {
+  const review = (yaml?: boolean) => {
     setTried(true)
     if (!ready || aiMissing) return
     planner.plan({
       title: t("title.uploadSource", service.name),
+      yaml,
       changes: [
         uploadSourceChange(build, {
           workload: { kind: service.kind, name: service.name },
@@ -355,7 +365,15 @@ function UploadSource({
       onClose={onClose}
       title={t("builds.upload")}
       description={t("buildSource.uploadBody", service.name)}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={aiMissing} />}
+      footer={
+        <ReviewFooter
+          onCancel={onClose}
+          onReview={review}
+          yaml
+          disabled={aiMissing}
+          label={t("action.upload")}
+        />
+      }
     >
       <ReviewForm onReview={review}>
         <FolderDrop folder={folder} missing={tried && !ready} />

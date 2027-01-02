@@ -9,7 +9,7 @@ import PlusIcon from "~icons/ph/plus"
 import TrashIcon from "~icons/ph/trash"
 import XIcon from "~icons/ph/x"
 
-import { ReviewWord } from "@/components/plan/draft"
+import { useDraft } from "@/components/plan/draft"
 import type { Schemas } from "@/api/client"
 import { CopyButton } from "@/components/bits"
 import { useDataObject, type DataKind, saveProblem } from "@/components/data-object"
@@ -18,6 +18,7 @@ import { FormField } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"
 import { GateNote, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
+import { YamlButton } from "@/components/plan/yaml-button"
 import { Problem } from "@/components/problem"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -306,7 +307,8 @@ export function DataEditor({
   const keys = [...Object.keys(values), ...Object.keys(binary)].toSorted()
   const gate = useGates(project)(kind === "Secret" ? "changeSecrets" : "changeConfig")
   const planner = usePlanner(project, onClose)
-  const { form, problem, locked } = useDataEdit(data, Boolean(managed) || !gate.open, (value) => {
+  const drafting = useDraft() !== null
+  const save = (value: typeof blank, yaml?: boolean) => {
     const staged = planner.plan({
       title: t("title.data", kindName(t, kind), name),
       changes: [
@@ -319,9 +321,11 @@ export function DataEditor({
         },
       ],
       service,
+      yaml,
     })
     if (staged) onClose()
-  })
+  }
+  const { form, problem, locked } = useDataEdit(data, Boolean(managed) || !gate.open, save)
 
   const toggle = (key: string) =>
     setVisible((shown) => {
@@ -488,7 +492,13 @@ export function DataEditor({
         <div className="flex flex-wrap items-center gap-3 border-t px-6 py-3">
           <form.Subscribe selector={(s) => dataChangesOf(s.values).length}>
             {(count) => (
-              <span className="ml-auto flex items-center gap-2">
+              <span className="flex flex-1 items-center justify-end gap-2">
+                {drafting ? null : (
+                  <YamlButton
+                    disabled={count === 0 || locked}
+                    onClick={() => save(form.state.values, true)}
+                  />
+                )}
                 {count === 0 ? (
                   <span className="type-meta text-muted-foreground">{t("data.noChanges")}</span>
                 ) : null}
@@ -497,7 +507,7 @@ export function DataEditor({
                   disabled={count === 0 || locked}
                   onClick={() => void form.handleSubmit()}
                 >
-                  <ReviewWord />
+                  {t(drafting ? "draft.add" : "action.save")}
                 </Button>
               </span>
             )}

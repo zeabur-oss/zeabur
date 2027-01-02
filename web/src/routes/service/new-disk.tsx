@@ -89,11 +89,11 @@ function useNewDisk({ project, service, storage, containers, problemOf, onClose 
   const noClass = lacksClass(storage, row.storageClass) ? "noClass" : undefined
   const wrong = blank ? "badPath" : (problemOf(row) ?? noClass)
   const problem = (blank || wrong === noClass) && !tried ? undefined : wrong
-  const add = () => {
+  const add = (yaml?: boolean) => {
     setTried(true)
     if (deployment.deploying || wrong) return
     const workload = { kind: service.kind, name: service.name }
-    void deploy({ title: t("disk.add"), changes: changesOf([row], workload) })
+    void deploy({ title: t("disk.add"), changes: changesOf([row], workload), yaml })
   }
   const errors = useProblems(problem)
   return { ...typed, row, problem, errors, add, ...deployment }
@@ -112,6 +112,7 @@ export function NewDiskDrawer(props: NewDiskProps) {
         <ReviewFooter
           onCancel={onClose}
           onReview={add}
+          yaml
           disabled={deploying}
           label={t("disk.add")}
         />

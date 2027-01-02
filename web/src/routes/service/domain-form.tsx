@@ -5,8 +5,11 @@ import { useState, type ReactNode } from "react"
 import type { Schemas } from "@/api/client"
 import { clusterIssuersQuery } from "@/api/queries/settings"
 import { projectGatewaysQuery } from "@/api/queries/networking"
+import { FoldedFields } from "@/components/folded-fields"
 import { FormField } from "@/components/form-field"
-import { ReviewWord, useDraft } from "@/components/plan/draft"
+import { Refusal } from "@/components/add/create-form"
+import type { useDeploy } from "@/components/plan/deploy"
+import { YamlButton } from "@/components/plan/yaml-button"
 import { Unusable } from "@/components/refused"
 import { useT } from "@/i18n"
 import { listItems, unreadError } from "@/lib/status"
@@ -33,38 +36,42 @@ const isHost = (text: string) => {
   return host.length > 0 && host.length <= 253 && hostname.test(host)
 }
 
-/** Asks for a domain: a new one with `choices`, or another name for the one in `value`. */
+/** Asks for a domain: a new one that makes the service public at once, or another name for the one
+ * in `value`, which waits in the draft. */
 export function HostDialog({
   value,
   hint,
-  choices,
+  publish,
   onCancel,
   onReview,
 }: {
   value: string
   /** What the typed host will need, once it is a host name. */
   hint?: (host: string) => ReactNode
-  /** The project whose Gateways and the cluster's issuers to offer, for a new domain. */
-  choices?: string
+  /** For a new domain: the project, and how making the service public goes. */
+  publish?: { project: string } & Pick<ReturnType<typeof useDeploy>, "deploying" | "refusal">
   onCancel: () => void
-  onReview: (host: string, route: Schemas.DomainRoute) => void
+  onReview: (host: string, route: Schemas.DomainRoute, yaml?: boolean) => void
 }) {
   const t = useT()
-  const drafting = useDraft() !== null
   const [issuer, setIssuer] = useState("")
   const [gateway, setGateway] = useState("")
   const read = useQuery({
-    ...projectGatewaysQuery(choices ?? ""),
-    enabled: choices !== undefined,
+    ...projectGatewaysQuery(publish?.project ?? ""),
+    enabled: publish !== undefined,
   }).data?.gateways
   const gateways = listItems(read) ?? []
   const unread = unreadError(read)
   const valid = (host: string) =>
     isHost(host) && (!gateway || offered(gateways, host.trim().toLowerCase()).includes(gateway))
+  const review = (host: string, yaml?: boolean) => {
+    if (valid(host) && !publish?.deploying)
+      onReview(host.trim().toLowerCase(), routeChoice(gateway, issuer), yaml)
+  }
   const form = useForm({
     defaultValues: { host: value },
     onSubmit: ({ value: { host } }) => {
-      if (valid(host)) onReview(host.trim().toLowerCase(), routeChoice(gateway, issuer))
+      review(host)
     },
   })
   return (
@@ -78,11 +85,12 @@ export function HostDialog({
           }}
         >
           <DialogHeader closeLabel={t("common.close")}>
-            <DialogTitle>{choices ? t("net.addDomain") : t("net.menu.edit")}</DialogTitle>
-            {choices ? <DialogDescription>{t("net.addDomainBody")}</DialogDescription> : null}
+            <DialogTitle>{t(publish ? "net.addDomain" : "net.menu.edit")}</DialogTitle>
+            {publish ? <DialogDescription>{t("net.addDomainBody")}</DialogDescription> : null}
           </DialogHeader>
           <DialogBody>
             <div className="flex flex-col gap-4">
+              <Refusal problem={publish?.refusal} />
               <div className="flex flex-col gap-2">
                 <form.Field name="host">
                   {(f) => (
@@ -110,46 +118,90 @@ export function HostDialog({
                   }
                 </form.Subscribe>
               </div>
-              {choices ? (
+              {publish ? (
                 <form.Subscribe selector={(s) => s.values.host.trim().toLowerCase()}>
-                  {(host) => {
-                    const listeners = offered(gateways, host)
-                    return (
-                      <>
-                        {unread ? <Unusable errors={[unread]} /> : null}
-                        <GatewayChoice
-                          listeners={listeners}
-                          value={gateway}
-                          onChange={setGateway}
-                        />
-                        {gateway ? null : (
-                          <IssuerChoice host={host} value={issuer} onChange={setIssuer} />
-                        )}
-                      </>
-                    )
-                  }}
+                  {(host) => (
+                    <>
+                      {isHost(host) ? (
+                        <p className="text-sm">{t("net.anyoneOpens", host)}</p>
+                      ) : null}
+                      {unread ? <Unusable errors={[unread]} /> : null}
+                      <RouteChoices
+                        host={host}
+                        listeners={offered(gateways, host)}
+                        gateway={gateway}
+                        onGateway={setGateway}
+                        issuer={issuer}
+                        onIssuer={setIssuer}
+                      />
+                    </>
+                  )}
                 </form.Subscribe>
-              ) : null}
-              {choices && drafting ? (
-                <p className="type-meta text-secondary">{t("net.addDomainLater")}</p>
               ) : null}
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-              {t("edit.cancel")}
-            </Button>
             <form.Subscribe selector={(s) => valid(s.values.host)}>
               {(canSubmit) => (
-                <Button type="submit" size="sm" disabled={!canSubmit}>
-                  <ReviewWord />
-                </Button>
+                <>
+                  {publish ? (
+                    <YamlButton
+                      disabled={!canSubmit}
+                      onClick={() => review(form.state.values.host, true)}
+                    />
+                  ) : null}
+                  <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+                    {t("edit.cancel")}
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={!canSubmit}
+                    loading={publish?.deploying}
+                  >
+                    {t(publish ? "net.makePublic" : "draft.add")}
+                  </Button>
+                </>
               )}
             </form.Subscribe>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Which route and issuer serve the domain, folded; nothing when there is no choice. */
+function RouteChoices({
+  host,
+  listeners,
+  gateway,
+  onGateway,
+  issuer,
+  onIssuer,
+}: {
+  host: string
+  listeners: string[]
+  gateway: string
+  onGateway: (gateway: string) => void
+  issuer: string
+  onIssuer: (issuer: string) => void
+}) {
+  const t = useT()
+  const data = useQuery(clusterIssuersQuery).data
+  const others =
+    data && !data.error ? data.issuers.filter((i) => i.name !== data.default).length : 0
+  const routes = gateway !== "" || listeners.length > 0
+  if (!routes && others === 0) return null
+  return (
+    <FoldedFields
+      label={t("form.advanced")}
+      refused={gateway !== "" && !listeners.includes(gateway)}
+      className="gap-4 pt-2"
+    >
+      <GatewayChoice listeners={listeners} value={gateway} onChange={onGateway} />
+      {gateway ? null : <IssuerChoice host={host} value={issuer} onChange={onIssuer} />}
+    </FoldedFields>
   )
 }
 

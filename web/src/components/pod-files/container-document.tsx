@@ -295,7 +295,7 @@ function KeyDocument({
         path={path}
         tools={tools}
         draft={draft}
-        save={{ label: t("edit.review"), busy: false, disabled, run: save }}
+        save={{ label: t("action.save"), busy: false, disabled, run: save }}
         notice={
           problem === "stale" ? (
             <SaveProblem problem={problem} data={data} />
